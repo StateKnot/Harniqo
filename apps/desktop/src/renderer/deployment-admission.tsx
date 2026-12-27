@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DeploymentAdmission, HarnessDeployment } from '../shared/interface';
+import type { DeploymentAdmission, HarnessDeployment, ListedDeployment } from '../shared/interface';
 
 type Change = { mode: DeploymentAdmission['mode']; revision: number; key: string };
 type State = { id: string; busy: boolean; blockSubmit: boolean; eligibilityUnknown?: boolean; admission?: DeploymentAdmission;
@@ -17,7 +17,7 @@ const issueText: Record<string, string> = {
 };
 
 type ManagementSelection = { projectId: string; updated: (admission: DeploymentAdmission) => void; lost: () => void; changed: () => void };
-export function useDeploymentAdmission(id: string | undefined, onEligibility?: (deployment: HarnessDeployment) => void, management?: ManagementSelection) {
+export function useDeploymentAdmission(id: string | undefined, onDirectory?: (directory: {deployments: ListedDeployment[]; legacyDirectory?: true}) => void, management?: ManagementSelection) {
   const projectId = management?.projectId;
   const [state, setState] = useState<State>();
   const sequence = useRef(0);
@@ -65,7 +65,7 @@ export function useDeploymentAdmission(id: string | undefined, onEligibility?: (
       return;
     }
     const target = catalog?.ok ? catalog.deployments.find(item => item.id === id) : undefined;
-    if (target) onEligibility?.(target);
+    if (catalog?.ok) onDirectory?.(catalog);
     const mode = policy.ok ? policy.admission.mode : undefined;
     const next: State = { id, busy: false, eligibilityUnknown: target?.canSubmit === undefined,
       blockSubmit: mode === 'draining' || target?.canSubmit === false

@@ -386,6 +386,7 @@ async function run() {
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
   const sessionRefresh = await replaceSession();
+  await switchAdmissionTarget();
   const branch = await branchSession() && await branchSession(true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
@@ -1138,6 +1139,98 @@ async function executionIdentity() {
   if (calls!==3) throw Error('redundant identity request');
   tree.unmount();
   return true;
+}
+
+async function switchAdmissionTarget() {
+  const tree = createRoot(root);
+  const managed = {organizationId,projectId,id:deploymentId,sessionId,name:'托管助手',harness:'hermes' as const,canSubmit:true};
+  const external = {...managed,id:crypto.randomUUID(),sessionId:crypto.randomUUID(),name:'外部服务',harness:'opencode' as const};
+  const shared = {...managed,id:crypto.randomUUID(),sessionId:crypto.randomUUID(),name:'共享工具的助手'};
+  let paused = false;
+  let continueSwitch:(()=>void)|undefined;
+  const sent:string[] = [];
+  const previous = {readDeploymentAdmission:window.harniqo.readDeploymentAdmission,clearHarnessFiles:window.harniqo.clearHarnessFiles,
+    changeMcpAuthorization:api.changeMcpAuthorization,readSessionCapabilities:api.readSessionCapabilities};
+  let finishConsent:(()=>void)|undefined;
+  let externalReads=0;
+  const extra:Partial<DesktopInterface> = {
+    readSessionCapabilities:async id=>{
+      if (id===external.id) {
+        externalReads++;
+        const release: RuntimeRelease = {...fixtureRelease,harness:'opencode',profile:'external',
+          integration_mode:'external_native',stop_guarantee:'logical_turn'};
+        return {ok:true,capabilities:{release,deployment_revision_id:id,required_capabilities:['new_session'],
+          missing:[],disabled_by_policy:[]}};
+      }
+      if (id===shared.id) return {ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:id,
+        required_capabilities:['new_session','mcp_tools'],mcp:option.mcp!,missing:[],disabled_by_policy:[]}};
+      return {ok:true,capabilities:{release:fixtureRelease,deployment_revision_id:id,required_capabilities:['new_session','mcp_tools'],
+        mcp:option.mcp!,mcp_authorizations:[{installation_id:option.mcp![0]!.installation_id,scopes:['reports.read'],grant_id:null}],
+        missing:['mcp_tools'],disabled_by_policy:[]}};
+    },
+    changeMcpAuthorization:async(id,sid)=>{
+      if (id!==managed.id || sid!==managed.sessionId) throw Error('consent sent to wrong target');
+      await new Promise<void>(resolve=>{finishConsent=resolve;});
+      return {ok:false,error:'mcp_consent_cancelled'};
+    },
+    clearHarnessFiles:async()=>{
+      if (sent.length) await new Promise<void>(resolve=>{continueSwitch=resolve;});
+      return {ok:true,files:[]};
+    },
+    listHarnessDeployments:async()=>({ok:true,deployments:paused ? [{...managed,canSubmit:false},external,shared] : [managed]}),
+    listHarnessRuns:async()=>({ok:true,runs:[],nextCursor:null}),
+    readDeploymentAdmission:async id=>({ok:true,admission:{id,mode:paused && id===managed.id?'draining':'accepting',
+      revision:paused?2:1,canManage:false}}),
+    startHarnessRun:async(id,input,_key,_handles,expected)=>{
+      sent.push([id,expected,input].join('/'));
+      return denied;
+    },
+  };
+  Object.assign(api,extra);
+  tree.render(<Workbench/>);
+  const selector = ()=>root.querySelector<HTMLSelectElement>('#harness-deployment')!;
+  const input = ()=>root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  await until('managed target accepts work',()=>selector()?.value===managed.id && enabled('刷新接单状态'));
+  await until('source requires personal consent',()=>enabled('授权此工具'));
+  click('授权此工具');
+  await until('browser authorization pending',()=>!!finishConsent && textIncludes('请在系统浏览器中完成授权'));
+  paused = true;
+  click('刷新接单状态');
+  await until('paused deployment and newly eligible peer share the same directory',()=>textIncludes('暂停接单')
+    && input().disabled && Array.from(selector().options).some(o=>o.value===external.id));
+  selector().value = shared.id;
+  selector().dispatchEvent(new Event('change',{bubbles:true}));
+  await until('deployment with same installation waits for authorization',()=>textIncludes(shared.sessionId)
+    && textIncludes('另一会话正在处理工具授权') && textIncludes('正在处理授权…') && !enabled('下发指令'));
+  selector().value = external.id;
+  selector().dispatchEvent(new Event('change',{bubbles:true}));
+  await until('external target ready',()=>textIncludes(external.sessionId) && !input().disabled && textIncludes('允许接单'));
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input(),'只发给外部部署');
+  input().dispatchEvent(new Event('input',{bubbles:true}));
+  await until('independent external submission enabled during managed consent',()=>enabled('下发指令'));
+  click('下发指令');
+  await until('peer handles its own instruction',()=>sent.length>0 && !input().disabled);
+  if (sent.join()!==[external.id,external.sessionId,'只发给外部部署'].join('/') || input().value!=='只发给外部部署') {
+    throw Error('submission changed deployment, session or draft');
+  }
+  const before = externalReads;
+  finishConsent!();
+  await new Promise(resolve=>setTimeout(resolve,40));
+  if (!enabled('下发指令') || externalReads!==before || textIncludes('未完成授权，可重新发起') || sent.length!==1) {
+    throw Error('late consent failure disrupted a different deployment');
+  }
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input(),'');
+  input().dispatchEvent(new Event('input',{bubbles:true}));
+  await until('rejected draft can be cleared',()=>!selector().disabled);
+  selector().value = shared.id;
+  selector().dispatchEvent(new Event('change',{bubbles:true}));
+  await until('deployment change is clearing the old file scope',()=>!!continueSwitch && selector().disabled);
+  if (!input().disabled) throw Error('draft can be edited and lost while changing deployment');
+  continueSwitch!();
+  await until('switch completes with no implicit submission',()=>textIncludes(shared.sessionId)
+    && !input().disabled && !input().value && sent.length===1);
+  tree.unmount();
+  Object.assign(api,previous);
 }
 
 async function replaceSession() {

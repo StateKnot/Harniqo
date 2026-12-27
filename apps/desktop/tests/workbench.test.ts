@@ -545,6 +545,50 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
   assert.equal(lookups, 1);
 });
 
+test('late deployment directory cannot reopen a paused target or erase a newly available peer', async t => {
+  let announce!: () => void, resume!: () => void;
+  const ready = new Promise<void>(resolve=>{ announce=resolve; });
+  const release = new Promise<void>(resolve=>{ resume=resolve; });
+  const target = {id:deployment,name:'Hermes',harness:'hermes',organization_id:org,project_id:project,
+    session_id:firstSession,configuration_revision_id:revision,deployment_revision_id:revision,
+    input_snapshot_id:revision,budget_policy_id:revision,can_submit:true};
+  const peer = {...target,id:otherSession,name:'OpenCode',harness:'opencode',session_id:key};
+  const posts: string[] = [];
+  let reads = 0;
+  const transport: typeof fetch = async (url,init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if (path === '/v1/workbench/deployments') {
+      if (++reads === 1) {
+        announce();
+        await release;
+        return Response.json({deployments:[target]});
+      }
+      return Response.json({deployments:[{...target,can_submit:false},peer]});
+    }
+    if (init?.method === 'POST' && path.endsWith('/runs')) {
+      posts.push(path);
+      return Response.json({run_id:run,initial_state:'accepted'},{status:202});
+    }
+    assert.fail('unexpected request');
+  };
+  const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build);
+  t.after(()=>client.close());
+  const prior = client.list();
+  await ready;
+  const fresh = await client.list();
+  assert.ok(fresh.ok && fresh.deployments.length === 2);
+  resume();
+  const late = await prior;
+  const paused = await client.start(deployment,'do not submit',key,[],firstSession);
+  const active = await client.start(peer.id,'submit once',revision,[],peer.session_id);
+  assert.deepEqual(posts,['/v1/organizations/'+org+'/projects/'+project+'/sessions/'+peer.session_id+'/runs']);
+  assert.deepEqual(paused,{ok:false,error:'deployment_changed'});
+  assert.ok(active.ok && active.run.deploymentId === peer.id);
+  assert.deepEqual(late,{ok:false,error:'deployment_changed'});
+});
+
 test('business access tokens are never used on an HTTP origin or after sign-out', async () => {
   const transport: typeof fetch = async () => assert.fail('must not send credentials');
   const untrusted = new DesktopWorkbench('http://platform.example.invalid:10050', 'fixture-token', Date.now() + 60_000, transport, build);

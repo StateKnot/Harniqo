@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canAuthorizeMcp, REQUIREMENTS, type HarnessDeployment, type RequiredCapability, type RuntimeRelease,
   type SessionCapabilities, type WorkspaceResult } from '../shared/interface';
 import { PageButtons, usePages } from './directory-pages';
@@ -134,23 +134,33 @@ export function useTaskCapabilities(deployment:HarnessDeployment|undefined,hasFi
 export function useCapabilities(deployment:HarnessDeployment|undefined,hasFiles:boolean) {
   const [chosen,setChosen]=useState<RequiredCapability[]>([]);
   const checks=useTaskCapabilities(deployment,hasFiles,chosen);
-  const [consent,setConsent]=useState<{target:HarnessDeployment;busy:boolean;text:string}>();
-  const busy=!!consent?.busy;
+  const [consent,setConsent]=useState<{target:HarnessDeployment;installation:string;busy:boolean;text:string}>();
+  // Only one browser flow may run. Other sessions can still submit unless
+  // they use the same installation or their capabilities are not yet known.
+  function affected(target:HarnessDeployment,installation:string) {
+    return deployment?.sessionId===target.sessionId || !checks.data?.ok
+      || !!checks.data.capabilities.mcp?.some(pin=>pin.installation_id===installation);
+  }
+  const currentScope=useRef(affected);
+  useLayoutEffect(()=>{ currentScope.current=affected; });
+  const authorizing=!!consent?.busy;
+  const busy=authorizing && affected(consent.target,consent.installation);
   async function changeConsent(installation:string,grant:string|null) {
-    if(!deployment || busy) return;
-    setConsent({target:deployment,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
+    if(!deployment || authorizing) return;
+    setConsent({target:deployment,installation,busy:true,text:grant ? '正在撤销授权…' : '请在系统浏览器中完成授权。'});
     const result=await window.harniqo.changeMcpAuthorization(deployment.id,deployment.sessionId,installation,grant)
       .catch(()=>({ok:false as const,error:'unavailable'}));
     const text=result.ok ? result.status==='authorized' ? '授权已保存，请核对指令后下发。'
       : result.status==='cleanup_pending' ? '已停止此授权的调用，上游凭据正在清理。' : '个人授权已撤销。'
       : result.error==='mcp_consent_cancelled' ? '未完成授权，可重新发起。'
       : '未能确认授权变更，已重新查询。请核对当前状态。';
-    setConsent({target:deployment,busy:false,text});
-    checks.refresh();
+    setConsent({target:deployment,installation,busy:false,text});
+    if (currentScope.current(deployment,installation)) checks.refresh();
   }
-  return {...checks,chosen,setChosen,busy,changeConsent,
-    consentMessage:consent && consent.target===deployment ? consent.text : undefined,ready:!busy && checks.ready,
-    refresh:()=>{setConsent(undefined);checks.refresh();}};
+  return {...checks,chosen,setChosen,busy,authorizing,changeConsent,
+    consentMessage:consent && consent.target.sessionId===deployment?.sessionId ? consent.text : undefined,
+    ready:!busy && checks.ready,
+    refresh:()=>{if (!authorizing) setConsent(undefined);checks.refresh();}};
 }
 
 export function CapabilityChecks({checks,disabled,message}:{
@@ -174,6 +184,8 @@ export function CapabilityChecks({checks,disabled,message}:{
   return <fieldset className="runtime-checks" disabled={disabled||checks.busy}>
     <legend>本次任务必需能力</legend>
     {checks.consentMessage && <p role="status">{checks.consentMessage}</p>}
+    {checks.authorizing && !checks.consentMessage && (checks.busy || grants?.length) ?
+      <p role="status">另一会话正在处理工具授权，请等它结束后再变更授权。</p> : null}
     {!data ? <p>正在核对部署能力…</p> : !data.ok ? <p role="alert">{message(data.error)}</p> : <>
       {release ? <Release item={release} current={current}/> : <p>当前版本没有匹配的能力证据。</p>}
       {data.capabilities.mcp?.map(pin => {
@@ -181,7 +193,7 @@ export function CapabilityChecks({checks,disabled,message}:{
         return <p key={pin.installation_id}>
           MCP · <bdi>{pin.name}</bdi> {pin.version} · {pin.tools.join('、')}
           {grant && (grant.grant_id || canAuthorize) ? <> · {grant.grant_id ? '已个人授权' : '需个人授权'} OAuth · {grant.scopes.join('、')}{' '}
-            <button type="button" className="secondary" onClick={()=>void checks.changeConsent(pin.installation_id,grant.grant_id)}>
+            <button type="button" className="secondary" disabled={checks.authorizing} onClick={()=>void checks.changeConsent(pin.installation_id,grant.grant_id)}>
               {grant.grant_id ? '撤销个人授权' : '授权此工具'}
             </button></>
             : !canAuthorize || data.capabilities.missing.includes('mcp_tools') ? '（当前不可用）' : '（按部署授权，可由助手调用）'}

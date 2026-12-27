@@ -283,8 +283,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   const admission = useDeploymentAdmission(deployment?.id, fresh => {
-    setDirectory(current => current.status === 'loaded'
-      ? { status: 'loaded', deployments: current.deployments.map(item => item.id === fresh.id ? { ...item, ...fresh } : item) } : current);
+    // The main process replaced all targets, including removed and newly eligible peers.
+    setDirectory(current => current.status === 'loaded' ? {status:'loaded', ...fresh} : current);
   });
   const selectedIsTracked = selection !== undefined && selection.id === trackedRun?.id;
   const active = useRunDetail(trackedRun);
@@ -464,9 +464,10 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     if ((id === deploymentId && nextProject === project) || fileBusy || switching || submitting) return;
     if (nextProject !== project && (hasDraft || !projects.has(nextProject))) return;
     if (id && !projects.get(nextProject)?.some(item => item.id === id)) return;
-    setFileBusy(true);
+    // Lock the old composer until the main process releases its file scope.
+    setSwitching(true);
     const cleared = await window.harniqo.clearHarnessFiles().catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-    setFileBusy(false);
+    setSwitching(false);
     if (!cleared.ok) { setFileError(cleared.error); return; }
     setFiles([]);
     setFileError(undefined);
@@ -857,7 +858,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <textarea aria-label="原部署草稿" rows={3} readOnly value={draft} />
         {files.map(file => <bdi key={file.handle}>{file.name}</bdi>)}
         {fileError && <p role="alert">{errorMessage(fileError)}</p>}
-        <button type="button" disabled={fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
+        <button type="button" disabled={switching || fileBusy || submitting} onClick={() => void changeDeployment('')}>放弃原部署草稿和附件</button>
       </div>}
       {catalog.status === 'loaded' && catalog.deployments.length > 0 && <div className="workbench-form" key={project}>
         {root?.recoveryUnavailable && <p role="alert">{errors.submission_storage_unavailable}</p>}
@@ -1047,7 +1048,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           <button type="button" onClick={()=>goTo('workbench-targets')}>返回指令区</button>
         </div>
         <CapabilityChecks checks={checks} disabled={submitting||switching||fileBusy} message={errorMessage}/>
-        <AdmissionControls deployment={deployment} control={admission} disabled={submitting || fileBusy} />
+        <AdmissionControls deployment={deployment} control={admission} disabled={switching || submitting || fileBusy} />
         <ProjectBudget key={deployment.id} deploymentId={deployment.id} activeRun={activeRun}
           rejected={execution.status === 'rejected'} />
         <RetentionPanel key={deployment.projectId} projectId={deployment.projectId} />

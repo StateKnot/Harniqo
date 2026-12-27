@@ -989,6 +989,7 @@ export class DesktopWorkbench {
   private readonly terminalReaders = new Map<string, string>();
   private approvals = new Map<string, ReturnType<typeof parseApproval>>();
   private questions = new Map<string, ReturnType<typeof parseQuestion>>();
+  private directoryRead = 0;
   private taskRead = 0;
   private taskCache: {path:string;tag:string;data:Record<string,unknown>} | undefined;
   private taskRecords: TaskRecord[] = [];
@@ -1318,6 +1319,7 @@ export class DesktopWorkbench {
   }
 
   list() {
+    const ticket = ++this.directoryRead;
     return this.result(async () => {
       await this.negotiate();
       let legacy = false;
@@ -1337,6 +1339,9 @@ export class DesktopWorkbench {
         throw new WorkbenchError('invalid_workbench_response');
       }
       this.signal.signal.throwIfAborted();
+      // Admission refreshes and project selection both reload this directory.
+      // A delayed response must not restore a previous session or its grants.
+      if (ticket !== this.directoryRead) throw new WorkbenchError('deployment_changed');
       const rows = body.deployments.map(parseTarget);
       const org = this.project?.split('/')[0] ?? rows[0]?.organization_id;
       if (new Set(rows.map(row => row.id)).size !== rows.length || rows.some(row => row.organization_id !== org)) {
