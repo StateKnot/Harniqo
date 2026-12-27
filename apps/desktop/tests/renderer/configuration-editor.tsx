@@ -3462,7 +3462,18 @@ async function configureDatasets() {
   let historyReply:'ok'|'offline'|'changed'='ok';
   const experimentReads:string[]=[];
   const missingRun=crypto.randomUUID();
+  const observed=reportFixture(experiment.manifest).progress.items[0]!.retry!;
+  let measuredAttempt=observed.attempt_id,allocationAttempt=observed.first_attempt_id;
+  let served:string|undefined='replacement-model';
   const extra:Partial<DesktopInterface>={
+    readHarnessRunUsage:async id=>{
+      if(id!==experiment.manifest.draft.experiment_id) return denied;
+      return {ok:true,nextCursor:null,records:[{id:crypto.randomUUID(),attemptId:measuredAttempt,
+        nativeRunId:'run_'+'a'.repeat(32),recordedAt:experiment.created_at,...(served&&{model:served}),
+        cost:'unknown',measurement:{source:'hermes_admission_usage',tokens:{total:77}}}],
+        environments:[{id:crypto.randomUUID(),attemptId:allocationAttempt,source:'platform_allocation',
+          durationMs:450,cost:'unknown'}]};
+    },
     listApprovals:async()=>{
       const trial=execution.items.find(t=>t.run_id===runForApproval);
       const entry={runId:runForApproval,projectId,runtimeId,digest,summary:'重试后待写入的报告',
@@ -4038,6 +4049,23 @@ async function configureDatasets() {
   await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
     && textIncludes('首次已确认未下发') && textIncludes('当前费用')
     && textIncludes('执行来源与轨迹') && textIncludes('输入 SHA-256') && textIncludes('Harbor') && textIncludes('ATIF'));
+  root.querySelector<HTMLElement>('.report-detail .run-usage summary')!.click();
+  const usageText=()=>root.querySelector('.report-detail .run-usage')?.textContent??'';
+  await until('retry model drift visible',()=>usageText().includes('计划模型 · model-a')&&
+    usageText().includes('replacement-model')&&usageText().includes('上报模型与计划不一致')&&
+    usageText().includes('首次')&&usageText().includes('重试'));
+  measuredAttempt=observed.first_attempt_id;
+  click('刷新用量');
+  await until('undispatched attempt cannot report model usage',()=>usageText().includes('用量与试验记录不一致')&&
+    !usageText().includes('replacement-model')&&textIncludes('报告样本回复'));
+  measuredAttempt=observed.attempt_id;
+  served=undefined;
+  click('刷新用量');
+  await until('missing model stays unknown',()=>usageText().includes('未上报')&&!usageText().includes('上报模型与计划不一致'));
+  allocationAttempt=crypto.randomUUID();
+  click('刷新用量');
+  await until('foreign environment cost suppressed',()=>usageText().includes('用量与试验记录不一致')&&
+    !usageText().includes('环境占用时长')&&textIncludes('当前费用'));
   click('导出脱敏轨迹');
   await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
   click('收起试验 1');

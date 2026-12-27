@@ -29,13 +29,18 @@ const sourceNames:Record<HarnessUsageRecord['measurement']['source'],string>={
   unavailable:'未取得原生计数',
 };
 
-function Observation({ record }: { record: HarnessUsageRecord }) {
+type TrialUsage = { first: string | null; retry: string | null; model: string | undefined };
+
+function Observation({ record, trial }: { record: HarnessUsageRecord; trial: TrialUsage | undefined }) {
   const { measurement } = record;
   const tokens = measurement.source !== 'unavailable' ? measurement.tokens : undefined;
   const format = (value?: number) => value === undefined ? '未知' : counts.format(value);
   return <li>
     <dl className="run-usage-fields">
-      <div><dt>模型</dt><dd><bdi>{record.model ?? '未上报'}</bdi></dd></div>
+      {trial && <div><dt>执行尝试</dt><dd>{trial.retry ? '重试' : '首次'}</dd></div>}
+      <div><dt>{trial ? '上报模型' : '模型'}</dt><dd><bdi>{record.model ?? '未上报'}</bdi>
+        {trial?.model && record.model && trial.model !== record.model && <p role="alert">上报模型与计划不一致。</p>}
+      </dd></div>
       <div><dt>用量来源</dt><dd>{sourceNames[measurement.source]}</dd></div>
       <div><dt>输入 tokens</dt><dd>{format(tokens?.input)}</dd></div>
       <div><dt>输出 tokens</dt><dd>{format(tokens?.output)}</dd></div>
@@ -51,11 +56,12 @@ function Observation({ record }: { record: HarnessUsageRecord }) {
   </li>;
 }
 
-function Allocation({ record }: { record: HarnessEnvironmentUsage }) {
+function Allocation({ record, trial }: { record: HarnessEnvironmentUsage; trial: TrialUsage | undefined }) {
   const { allocatedAt, releasedAt, durationMs, limits } = record;
   const time = (value: string) => <time dateTime={value}>{recordedTime.format(new Date(value))}</time>;
   return <li>
     <dl className="run-usage-fields">
+      {trial && <div><dt>执行尝试</dt><dd>{record.attemptId === trial.retry ? '重试' : '首次'}</dd></div>}
       <div><dt>环境占用时长</dt><dd>{durationMs === undefined ? '未知' : counts.format(durationMs) + ' 毫秒'}</dd></div>
       <div><dt>分配时间</dt><dd>{allocatedAt ? time(allocatedAt) : '未知'}</dd></div>
       <div><dt>释放时间</dt><dd>{releasedAt ? time(releasedAt) : '等待释放'}</dd></div>
@@ -120,7 +126,9 @@ const issues: Record<string, string> = {
   invalid_workbench_response: '平台返回的用量记录无法读取。',
 };
 
-function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: string | null; terminal: boolean; next: (cursor: string) => void }) {
+function UsagePage({ runId, cursor, terminal, next, trial }: {
+  runId: string; cursor: string | null; terminal: boolean; next: (cursor: string) => void; trial: TrialUsage | undefined;
+}) {
   const [page, setPage] = useState<WorkspaceResult<HarnessUsagePage>>();
   useEffect(() => {
     let current = true;
@@ -131,6 +139,12 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
   }, [runId, cursor]);
   if (!page) return <p role="status">正在读取用量…</p>;
   if (!page.ok) return <p role="alert">{issues[page.error] ?? '未能读取这次运行的用量。'}</p>;
+  // A retry is allowed only before dispatch or start authorization. The
+  // original attempt can consume a workspace, but cannot have a native call.
+  if (trial && (page.records.some(r => r.attemptId !== (trial.retry ?? trial.first)) ||
+      page.environments?.some(r => r.attemptId !== trial.first && r.attemptId !== trial.retry))) {
+    return <p role="alert">用量与试验记录不一致，已隐藏本页用量。请刷新实验报告。</p>;
+  }
   if (!page.spend && !page.gateway && !page.records.length && !page.environments?.length) return <p>{cursor ? '后续没有用量记录。' : terminal
     ? '这次运行没有用量记录，token 数和费用均未知。' : '这次运行尚无用量记录。'}</p>;
   return <>
@@ -138,14 +152,16 @@ function UsagePage({ runId, cursor, terminal, next }: { runId: string; cursor: s
     {page.gateway ? <Gateway budget={page.gateway} /> : <p>没有受管模型网关记录，无法确认调用次数和输出限制。</p>}
     {!page.records.length && <p>{page.spend?.state === 'settled' ? '尚无模型用量记录，token 数未知。' : '尚无模型用量记录，token 数和模型费用均未知。'}</p>}
     <ul className="run-usage-records">
-      {page.records.map(record => <Observation key={record.id} record={record} />)}
-      {page.environments?.map(record => <Allocation key={record.id} record={record} />)}
+      {page.records.map(record => <Observation key={record.id} record={record} trial={trial} />)}
+      {page.environments?.map(record => <Allocation key={record.id} record={record} trial={trial} />)}
     </ul>
     {page.nextCursor && <button type="button" onClick={() => next(page.nextCursor!)}>下一页用量</button>}
   </>;
 }
 
-export function RunUsage({ runId, terminal, failed = false }: { runId: string; terminal: boolean; failed?: boolean }) {
+export function RunUsage({ runId, terminal, failed = false, trial }: {
+  runId: string; terminal: boolean; failed?: boolean; trial?: TrialUsage;
+}) {
   const [open, setOpen] = useState(failed);
   useEffect(() => { if (failed) setOpen(true); }, [failed]);
   const [refresh, setRefresh] = useState(0);
@@ -154,10 +170,11 @@ export function RunUsage({ runId, terminal, failed = false }: { runId: string; t
   return <details className="run-usage" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>本次用量</summary>
     {open && <>
+      {trial && <p>计划模型 · <bdi>{trial.model ?? '未固定'}</bdi></p>}
       <button type="button" onClick={() => setRefresh(value => value + 1)}>刷新用量</button>
       {cursor && <button type="button" onClick={() => setCursors([null])}>用量首页</button>}
       {cursors.length > 1 && <button type="button" onClick={() => setCursors(previous => previous.slice(0, -1))}>上一页用量</button>}
-      <UsagePage key={String(cursor) + '/' + refresh + '/' + terminal} runId={runId} cursor={cursor} terminal={terminal}
+      <UsagePage key={runId + '/' + cursor + '/' + refresh + '/' + terminal} trial={trial} runId={runId} cursor={cursor} terminal={terminal}
         next={value => setCursors(previous => [...previous.slice(-31), value])} />
     </>}
   </details>;

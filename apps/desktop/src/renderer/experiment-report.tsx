@@ -75,7 +75,8 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
   const [usage,setUsage]=useState<ExperimentUsage>();
   const [baseline,pin]=useState<Baseline>();
   const [error,setError]=useState('');
-  const runId=report.progress.items[row.ordinal-1]!.run_id!;
+  const status=report.progress.items[row.ordinal-1]!;
+  const runId=status.run_id!;
   const id=report.progress.experiment_id;
   useEffect(()=>{
     let active=true;
@@ -110,7 +111,8 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
       <RunTimeline run={run} labels={states}/>
       <ExportFile report={report} row={row} opts={opts}/>
       <RunActivity run={run}/>
-      <RunUsage runId={runId} terminal={['failed','succeeded','cancelled'].includes(run.state)}/>
+      <RunUsage runId={runId} terminal={['failed','succeeded','cancelled'].includes(run.state)}
+        trial={{first:row.first_attempt_id,retry:status.retry?.attempt_id??null,model:plan.candidates[row.candidate-1]?.pin?.model}}/>
       <ArtifactList onAccessLost={denied} runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
     </>}
     {usage&&<><p>当前费用 · {new Date(usage.as_of).toLocaleString()}</p>

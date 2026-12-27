@@ -17,7 +17,7 @@ function observation(attemptId: string, tokens?: Record<string, number>) {
     model: 'test-model', recorded_at: at, ...(tokens && { tokens }) };
 }
 
-async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>, harness: 'hermes' | 'opencode' | 'octop' = 'hermes') {
+async function fixture(usage: (url: URL, init: RequestInit) => Response | Promise<Response>, harness: 'hermes' | 'openclaw' | 'opencode' | 'octop' = 'hermes') {
   const workspace = new DesktopWorkbench('https://business.example.invalid', 'test-token', Date.now() + 60_000,
     async (input, init = {}) => {
       const url = new URL(String(input));
@@ -66,6 +66,31 @@ test('Octop rejects cross-runtime measurements and partial or contradictory coun
   for (const change of [{source:'opencode_message_usage'}, {model:undefined}, {tokens:{total:11}},
     {tokens:{input:5,output:6,total:5}}]) {
     const workspace=await fixture(()=>Response.json({run_id:run,records:[{...base,...change}],next_cursor:null}),'octop');
+    assert.deepEqual(await workspace.usage(run,undefined),{ok:false,error:'invalid_workbench_response'});
+  }
+});
+
+test('only the bound Harness can supply measured tokens, including after paging', async () => {
+  const origins={hermes:'hermes_admission_usage',openclaw:'openclaw_history_usage',
+    opencode:'opencode_message_usage',octop:'octop_service_usage'};
+  for(const harness of ['hermes','openclaw','opencode','octop'] as const) {
+    let source=origins[harness];
+    const workspace=await fixture(url=>Response.json(url.searchParams.has('cursor')
+      ?{run_id:run,records:[{...observation(second,{input:2,output:3,total:5}),source}],next_cursor:null}
+      :{run_id:run,records:[observation(first)],next_cursor:first}),harness);
+    const page=await workspace.usage(run,undefined);
+    assert.ok(page.ok && page.records[0]?.measurement.source==='unavailable');
+    for(source of Object.values(origins)) {
+      const result=await workspace.usage(run,page.nextCursor);
+      if(source===origins[harness]) assert.ok(result.ok && result.records[0]?.measurement.source===source);
+      else assert.deepEqual(result,{ok:false,error:'invalid_workbench_response'},harness+' / '+source);
+    }
+  }
+});
+
+test('native totals cannot be smaller than an observed count, even when rates are unknown',async()=>{
+  for(const tokens of [{input:4,total:3},{output:2,total:1}]) {
+    const workspace=await fixture(()=>Response.json({run_id:run,records:[observation(first,tokens)],next_cursor:null}));
     assert.deepEqual(await workspace.usage(run,undefined),{ok:false,error:'invalid_workbench_response'});
   }
 });

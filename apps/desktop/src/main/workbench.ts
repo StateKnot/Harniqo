@@ -742,6 +742,13 @@ function environmentUsage(value: unknown): HarnessEnvironmentUsage {
     } }) };
 }
 
+const usageHarness: Record<Exclude<HarnessUsageRecord['measurement']['source'], 'unavailable'>, HarnessDeployment['harness']> = {
+  hermes_admission_usage: 'hermes',
+  openclaw_history_usage: 'openclaw',
+  opencode_message_usage: 'opencode',
+  octop_service_usage: 'octop',
+};
+
 function usageRecord(value: unknown): HarnessUsageRecord {
   const raw = object(value);
   if (raw.category !== 'model'
@@ -763,6 +770,8 @@ function usageRecord(value: unknown): HarnessUsageRecord {
         || !Number.isSafeInteger(count) || count < 0) throw new WorkbenchError('invalid_workbench_response');
       tokens[field] = count;
     }
+    if (tokens.total !== undefined && (tokens.total < (tokens.input ?? 0) || tokens.total < (tokens.output ?? 0)))
+      throw new WorkbenchError('invalid_workbench_response');
     if (raw.source === 'octop_service_usage' && (raw.model === undefined || !tokens.input || !tokens.output
       || tokens.total !== tokens.input + tokens.output)) throw new WorkbenchError('invalid_workbench_response');
     measurement = { source: raw.source, tokens };
@@ -3652,7 +3661,7 @@ export class DesktopWorkbench {
       }
       const records = response.records.map(usageRecord);
       if (records.some(r => r.measurement.source !== 'unavailable' &&
-        (r.measurement.source === 'octop_service_usage') !== (location.target.harness === 'octop'))) {
+        usageHarness[r.measurement.source] !== location.target.harness)) {
         throw new WorkbenchError('invalid_workbench_response');
       }
       if (response.environments !== undefined && (!Array.isArray(response.environments)

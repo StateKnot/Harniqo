@@ -457,6 +457,13 @@ async function main() {
       assert.ok(bill.ok && 'usage' in bill,bill.ok?'usage':bill.error);
       assert.equal(bill.usage.items[0]!.run_id,runId);
       assert.equal(bill.usage.items[0]!.attempts[0]!.attempt_id,attemptId);
+      // The worker claimed the environment but this trial was cancelled before native start.
+      const allocation=await client.usage(runId,undefined);
+      assert.ok(allocation.ok,allocation.ok?'usage':allocation.error);
+      assert.deepEqual(allocation.environments?.map(a=>a.attemptId),[attemptId]);
+      assert.deepEqual(allocation.records,[]);
+      assert.equal(allocation.nextCursor,null);
+      console.log(JSON.stringify({scope:'M6-06 cancelled trial usage',allocationMatched:true,modelRecords:0}));
       const source={...request,sha256:manifest.sha256,asOf:usage.as_of};
       assert.deepEqual(await client.experiment({...source,action:'exportExperiment',ledger:true},async()=>output),
         {ok:true,exported:true});
