@@ -1,0 +1,30 @@
+{
+  "task": "M2-07 / M8-02",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "9094094d49c7b6fd2d3138024775a0f306c2592f",
+  "parent_status": {
+    "M2-07": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "coverage": [
+    "D04"
+  ],
+  "environment": "macOS arm64, Node 24.22.1. Real temporary input files and snapshot copies. Controlled picker responses, directory and transport.",
+  "regression": "After a submission permission change followed by restoration, returning an absent path reached file handling instead of rejecting the changed deployment.",
+  "checks": [
+    "The main process discards new paths after submission or upload permission changes, session replacement and project reassignment, even when the original directory is restored.",
+    "While copying the selected file, a directory change triggered cancellation and batch cleanup. Cancelling the next picker kept the earlier selection. An unchanged refresh allowed a fresh selection of the second file. Both file names contain spaces and Chinese characters.",
+    "TypeScript checks and 89 file, workbench and project cases passed. These include lost upload receipts and verified download. The source inventory passed."
+  ],
+  "limits": [
+    "Native system dialogs, live storage and harnesses, and installed desktop workflows on the four OS combinations remain open.",
+    "On the earlier revision c66350c0 the GitHub macOS 26 arm64 job 160897418086 ended cancelled with no step results. This record does not count that job as passed."
+  ],
+  "private_log_sha256": {
+    "m802-picker-scope-red.log": "409f1808bf005091e1f28400b4fa693ff2c7d5fa58a0fb468d502fa97dc24068",
+    "m802-picker-scope-fixed.log": "e6330e5fe871308897a3819c5b77d299ee54da617dea2de439a61a85df2cc89b",
+    "m802-picker-regression.log": "73acfbbeb538bbb51ca8b2ed4b1c468f30dd55fbd2508e723b7e77ca459cd130",
+    "m802-picker-source.log": "a602c712f4a5a44019f1a39003f0674fa8ee2fe4187d6fdbb10050ade5f06251"
+  }
+}
