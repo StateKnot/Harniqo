@@ -27,7 +27,10 @@ cp "$receipt" "$out/ubuntu-test-release.json"
 trap 'sudo -n dpkg --purge harniqo-desktop' EXIT
 sudo -n dpkg --install "$deb"
 test "$(dpkg-query -W -f='${Status} ${Version}' harniqo-desktop)" = "install ok installed $version"
-test "$(stat -c '%u:%g:%a' "$app")" = 0:0:755
+for path in /opt/harniqo-desktop "$app"; do
+    stat -c '%n %u:%g %a' "$path"
+    test "$(stat -c '%u:%g:%a' "$path")" = 0:0:755
+done
 unsafe=$(find /opt/harniqo-desktop \( ! -user root -o -perm /6022 \) -print -quit)
 test -z "$unsafe"
 desktop-file-validate "$launcher"

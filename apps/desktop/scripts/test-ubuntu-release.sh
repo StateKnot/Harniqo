@@ -29,7 +29,9 @@ dpkg-deb -x "$repo/$deb" extracted
 dpkg-deb -e "$repo/$deb" control
 sh -n control/postinst
 sh -n control/postrm
-test -x extracted/opt/harniqo-desktop/Harniqo
+# The builder owns the extracted directory, so -x alone misses owner-only access.
+test "$(stat -c %a extracted/opt/harniqo-desktop)" = 755
+test "$(stat -c %a extracted/opt/harniqo-desktop/Harniqo)" = 755
 test -s extracted/opt/harniqo-desktop/resources/app.asar
 for name in LICENSE LICENSES.chromium.html; do
     cmp "$repo/$name" "extracted/opt/harniqo-desktop/$name"

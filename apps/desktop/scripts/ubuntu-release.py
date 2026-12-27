@@ -70,6 +70,8 @@ def package(root, repo, bundle, info, revision, email):
     version = f"{info['version']}-{revision}"
     target = root/'opt'/NAME
     shutil.copytree(bundle,target,symlinks=True)
+    # copytree preserves the packager's private root mode. rglob only visits children.
+    target.chmod(0o755)
     for filename, field in [('NOTICE.txt', 'noticeSha256'), ('sbom.cdx.json', 'sbomSha256')]:
         check(sha(target/'resources'/filename) == info[field], 'unexpected distribution document')
     for file in target.rglob('*'):
