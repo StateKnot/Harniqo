@@ -62,6 +62,12 @@ function executionAttempts(row,status) {
   const first=row ? row.first_attempt_id : (status.retry?.first_attempt_id??status.attempt_id);
   const ids=[first,status.retry?.attempt_id].filter(Boolean);
   const waiting=status.state==='waiting_approval'||status.state==='waiting_input';
+  // Human review opens only after every assigned automatic grade has finished.
+  // A verifier error is reviewable, but a queued or absent result is not.
+  if(status.review_count || status.reviews) {
+    const finished=v=>['passed','failed','verifier_error'].includes(v?.state);
+    check(finished(status.verification)&&(!status.judge||finished(status.judge)));
+  }
   check((status.run_id||!ids.length)&&(!status.attempt_id||ids.at(-1)===status.attempt_id)&&
     (!waiting||status.attempt_id)&&
     (!status.verification||(status.state==='succeeded'&&status.attempt_id))&&(!status.judge||status.verification)&&

@@ -1871,6 +1871,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     if(p===path+'/'+manifest.draft.experiment_id+'/report') {
       const data=reportFixture(manifest);
       if(wrongGrade==='denominator') data.summary.final.planned=120;
+      if(wrongGrade==='reviewed'||wrongGrade==='reviewWithoutGrade') {
+        data.progress.items[wrongGrade==='reviewed'?0:144]!.review_count=2;
+        data.summary.reviewed=1;
+      }
       // Trial 145 is outside the 30 bills embedded in the live report.
       if(wrongGrade.startsWith('late')) {
         const trial=data.progress.items[144]!;
@@ -2202,7 +2206,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     wrongGrade='';
     assert.equal((await client.experiment(exchange,save)).ok,false);
     assert.throws(()=>readFileSync(file),{code:'ENOENT'});
+    wrongGrade='reviewWithoutGrade';
+    assert.equal((await client.experiment(reportAction)).ok,false,'ungraded trial cannot own two reviews');
+    wrongGrade='reviewed';
     assert.ok((await client.experiment(reportAction)).ok);
+    wrongGrade='';
     assert.deepEqual(await client.experiment(exchange,save),{ok:true,exported:true});
     const bytes=readFileSync(file,'utf8');
     assert.doesNotMatch(bytes,/private-|Service A|model-a|endpoint_ref|price_version|settlement_id|author_id|task-1|fixture-token/);
@@ -2215,6 +2223,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(exported.report.totals.grading.combined_amount,'0.17');
     assert.equal(exported.report.summary.first.passed,0);
     assert.equal(exported.report.summary.final.passed,1);
+    assert.equal(exported.report.summary.reviewed,1);
+    assert.equal(exported.report.execution[0].reviews,2);
     assert.equal(exported.report.ledger,undefined);
     const audit=resolve(files,'audit.json');
     // All six pages agree with the report, but their attempts add up to 901 ms.
@@ -2261,6 +2271,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(offline.final,exported.report.summary.final);
     assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
+    const shifted=structuredClone(exported);
+    shifted.report.execution[0].reviews=0;
+    shifted.report.execution[144].reviews=2;
+    const shiftedFile=resolve(files,'moved-reviews.json');
+    writeFileSync(shiftedFile,JSON.stringify(shifted));
+    assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
+    const unexpectedJudge=structuredClone(exported);
+    unexpectedJudge.report.execution[0].judge={id:org,state:'verifier_error'};
+    writeFileSync(shiftedFile,JSON.stringify(unexpectedJudge));
+    assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
     wrongGrade='lateMissing';
     assert.ok((await client.experiment(reportAction)).ok);
     const detail=await client.experiment({...read,action:'usage',after:144,reportAsOf:exchange.asOf});

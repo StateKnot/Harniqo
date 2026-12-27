@@ -181,6 +181,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   const excluded=filter==='ungradedFirst'?'first':filter==='ungradedFinal'?'final':undefined;
   const mixed=filter==='mixedFirst'||filter==='mixedFinal'?mixedGroups(rows,filter==='mixedFirst'?'first':'final'):null;
   const judgeError=(r:ReportTrial)=>report.progress.items[r.ordinal-1]!.judge?.state==='verifier_error';
+  const reviews=(r:ReportTrial)=>report.progress.items[r.ordinal-1]!.review_count??0;
   const key=query.trim().toLowerCase();
   const matching=rows.filter(r=>filter==='all'||filter===r.final||
     mixed?.has(groupKey(r))||(filter==='judgeError'&&judgeError(r))||
@@ -189,7 +190,8 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     (filter==='unobserved'&&samples.has(r.ordinal)&&samples.get(r.ordinal)?.observation!=='observed')||
     (filter==='conflict'&&conflict(r,report))||
     (filter==='retry'&&report.progress.items[r.ordinal-1]!.retry)||
-    (filter==='assisted'&&(r.answers+r.decisions>0||report.progress.items[r.ordinal-1]!.review_count))||
+    (filter==='assisted'&&(r.answers+r.decisions>0||reviews(r)))||
+    (filter==='decisions'&&r.decisions>0)||(filter==='answers'&&r.answers>0)||(filter==='reviewed'&&reviews(r)>0)||
     (filter==='undelivered'&&r.final==='passed'&&r.delivery!=='verified'));
   const visible=key?matching.filter(r=>{
     const t=report.progress.items[r.ordinal-1]!;
@@ -247,6 +249,9 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         </optgroup>
         {samples.size>0&&<><option value="marked">故障样本</option><option value="unobserved">尚未确认的故障样本</option></>}
         <option value="undelivered">通过但未确认交付</option><option value="assisted">人工介入或人审</option>
+        <option value="decisions">有审批 · {rows.filter(r=>r.decisions).length} 项</option>
+        <option value="answers">有回答 · {rows.filter(r=>r.answers).length} 项</option>
+        <option value="reviewed">已人审 · {rows.filter(reviews).length} 项</option>
         <option value="conflict">评分冲突 · {rows.filter(r=>conflict(r,report)).length} 项</option>
         <option value="judgeError">附加模型评审异常 · {rows.filter(judgeError).length} 项</option>
         <option value="mixedFirst">首次结果有分歧的组</option>
@@ -270,6 +275,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
         return count?[`${name} ${count} 项`]:[];
       }).join(' · ')}
     </p>}
+    <p>当前筛选共审批 {visible.reduce((n,r)=>n+r.decisions,0)} 次 · 回答 {visible.reduce((n,r)=>n+r.answers,0)} 次 · 人审 {visible.reduce((n,r)=>n+reviews(r),0)} 次</p>
     <p>当前筛选的累计耗时（毫秒，括号内为有记录的项数）</p>
     <div className="report-times">{times.map(k=>{
       const observed=visible.flatMap(i=>i[k]===null?[]:[i[k]]);

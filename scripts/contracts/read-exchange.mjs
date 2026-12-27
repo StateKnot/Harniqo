@@ -27,7 +27,8 @@ export function inspect(doc,trace) {
     m.tasks.length*width!==n||m.tasks.some((t,i)=>t.position!==i+1)||n!==r.items.length||n!==rows.length||
     !isDeepStrictEqual(r.summary,experimentSummary(r.items,{items:rows}))) throw Error();
   for(const [i,t] of m.trials.entries()) {
-    const v=rows[i],item=r.items[i];
+    const v=rows[i],item=r.items[i],task=m.tasks[t.task-1];
+    if(v.reviews && !!v.judge!==(task.verifier!=='judge'&&!!task.judge)) throw Error();
     if(t.ordinal!==i+1||item.ordinal!==t.ordinal||v.ordinal!==t.ordinal||
       t.task!==Math.floor(i/width)+1||t.candidate!==Math.floor((i%width)/m.draft.repetitions)+1||
       t.repetition!==i%m.draft.repetitions+1||item.task!==t.task||item.candidate!==t.candidate||

@@ -101,7 +101,7 @@ function Metrics({title,sample}:{title:string;sample:Sample}) {
     <th scope="row">{title}<br/>{purposes[m.draft.purpose]} · v{m.dataset.version}<br/>{new Date(u.as_of).toLocaleString()}</th>
     <td>{s.first.passed} / {s.first.valid}</td><td>{s.final.passed} / {s.final.valid}</td>
     <td>{s.final.delivered} / {s.final.planned}</td><td>{s.final.valid} / {s.final.planned}</td>
-    <td>{s.retries} / {s.assisted}</td><td>{known===null?'未知':known+' '+u.currency}</td>
+    <td>{s.retries} / {s.assisted} / {s.reviewed}</td><td>{known===null?'未知':known+' '+u.currency}</td>
   </tr>;
 }
 
@@ -122,7 +122,7 @@ function Comparison({current,reference}:{current:Sample;reference:Sample}) {
       s.report.items.some(t=>t.final==='grading'||t.final==='pending'))&&<p>部分试验尚未结束，统计可能变化。</p>}
     <table aria-label="历史实验结果对比">
       <thead><tr><th>实验与采样时间</th><th>首次通过 / 有效</th><th>最终通过 / 有效</th><th>交付 / 计划</th>
-        <th>有效 / 计划</th><th>重试 / 人工介入项数</th><th>已结算</th></tr></thead>
+        <th>有效 / 计划</th><th>重试 / 审批或回答 / 人审项数</th><th>已结算</th></tr></thead>
       <tbody><Metrics title="当前" sample={current}/><Metrics title="历史" sample={reference}/></tbody>
     </table>
     <p>已结算仅含有账单的执行与评分费用。不同币种分别展示，未结算和未知费用未计入。</p>

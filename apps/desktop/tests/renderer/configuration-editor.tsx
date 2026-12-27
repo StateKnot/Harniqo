@@ -3466,12 +3466,15 @@ async function configureDatasets() {
         const report=reportFixture(experiment.manifest);
         report.progress.items[0]!.judge={id:crypto.randomUUID(),state:'failed',reason:'rubric_mismatch',checks:[true,false]};
         report.summary.conflicts=1;
+        report.progress.items[0]!.review_count=2;
+        report.summary.reviewed=1;
         if(withRepetitions) {
           // #1 passed only on retry. The same task failed on #2 and was cancelled on #3.
           Object.assign(report.progress.items[1]!,{state:'succeeded',run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
             verification:{id:crypto.randomUUID(),state:'failed',reason:'text_mismatch'},
             judge:{id:failedJudge,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'}});
-          Object.assign(report.items[1]!,{first:'task_failed',final:'task_failed',archived:true,
+          report.summary.assisted=1;
+          Object.assign(report.items[1]!,{first:'task_failed',final:'task_failed',archived:true,answers:1,decisions:2,
             first_attempt_id:report.progress.items[1]!.attempt_id});
           for(const group of [report.summary,report.summary.candidates[0]!]) {
             group.first.valid=1;
@@ -3874,6 +3877,8 @@ async function configureDatasets() {
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
   await until('report comparison and drift',()=>textIncludes('评分规则或版本')&&textIncludes('执行配置、模型或环境')
     &&textIncludes('earlier-model')&&root.querySelectorAll('table[aria-label="按部署对比候选"] tbody tr').length===3);
+  const interventionCounts=[...root.querySelectorAll('table[aria-label="历史实验结果对比"] tbody tr td:nth-child(6)')];
+  if(interventionCounts.map(cell=>cell.textContent).join()!=='1 / 0 / 1,1 / 0 / 0') throw Error('human review counted as assistance');
   const refreshHistory=()=>Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button'))
     .find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
   const baseline=structuredClone(experiment.manifest);
@@ -3981,6 +3986,15 @@ async function configureDatasets() {
   const revised=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   revised.value='mixedFirst';revised.dispatchEvent(new Event('change',{bubbles:true}));
   await until('retry excluded from first',()=>textIncludes('首次结果有分歧的任务与候选共 0 组')&&!enabled('查看试验 1'));
+  for(const [filter,ordinal,counts] of [
+    ['reviewed',1,'审批 0 次 · 回答 0 次 · 人审 2 次'],
+    ['decisions',2,'审批 2 次 · 回答 1 次 · 人审 0 次'],
+    ['answers',2,'审批 2 次 · 回答 1 次 · 人审 0 次'],
+  ] as const) {
+    revised.value=filter;revised.dispatchEvent(new Event('change',{bubbles:true}));
+    await until('separate intervention counts '+filter,()=>enabled('查看试验 '+ordinal)&&!enabled('查看试验 '+(3-ordinal))
+      && textIncludes('已人审 · 1 项')&&textIncludes('当前筛选共'+counts)&&textIncludes('1 / 180'));
+  }
   revised.value='judgeError';revised.dispatchEvent(new Event('change',{bubbles:true}));
   locate(failedJudge);
   await until('judge failure scoped to its primary result',()=>enabled('查看试验 2')&&!enabled('查看试验 1')
