@@ -73,6 +73,12 @@ support. **返回输入框** makes no promise of native continuity. Neither acti
 sends anything. A follow-up appends to the current Session, even if you were
 reading an earlier turn. Check **会话与执行身份** for the actual recovery mode.
 
+If the deployment switches to a new session, the workbench clears the old
+reply while fetching authorized history. Check the session ID before using
+**将草稿和附件用于当前会话**. This keeps the draft in the editor. Only
+**下发指令** sends it. Previous sessions in **运行历史** are read-only.
+Choose **返回当前会话** to resume writing.
+
 Use **任务与审批** for task search, tool approvals and questions, **对比与评测**
 for comparisons and experiments, and **部署与管理** for deployments, team and
 runtime information. **指令** returns to the target selectors.

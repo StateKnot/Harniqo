@@ -1,0 +1,33 @@
+{
+  "task": "M3-02 / M8-02",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "64c7fecdf1ca47a592510e50cad7ed964d0712cf",
+  "parent_status": {
+    "M3-02": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "coverage": [
+    "D02"
+  ],
+  "environment": "macOS arm64. Node 24.22.1 and an isolated Electron test window with controlled desktop responses. No live model, server, or installed app.",
+  "regression": "Changing the session on an existing deployment could expose the previous run and history before a new history response arrived.",
+  "checks": [
+    "The existing workbench rendered a controlled Hermes and OpenCode pair. Three distinct commands went to the selected deployment and session in order A, B, A. Returning to A exposed its own earlier reply.",
+    "After replacing the root session, the client cleared prior history immediately and retained the unsent draft. Explicit transfer did not enable a send while the read was pending or denied.",
+    "After access was restored, the prior session was available as read-only history. Returning to the new session preserved the draft. Only the user-initiated fourth send used the replacement session.",
+    "The full configuration editor workflow, including project switching, branch receipt recovery and permissions, passed. TypeScript checks and the source inventory passed."
+  ],
+  "limits": [
+    "The controlled workflow verifies UI selection and submission routing. It does not prove native continuity, unauthorized account reopening on installed clients, or a production deployment.",
+    "Vite reported the existing test bundle size warning. No release approval."
+  ],
+  "private_log_sha256": {
+    "m802-resume-scope-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-resume-scope-red.log": "9eaa074f5d79c0f727e31059ad00c696bd4a3c67ed34b75fe263cf227a3d9225",
+    "m802-resume-scope-fixed.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-resume-restore-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-resume-restore.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-resume-source.log": "6af7060cfb418d46e74d09d42e4744873e25323aa9461a4f4e73553d2dc60a29"
+  }
+}
