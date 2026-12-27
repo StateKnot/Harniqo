@@ -899,7 +899,8 @@ async function longHistory() {
   }
   const attachment = {id:crypto.randomUUID(),runId:runs[1]!.id,snapshotId:crypto.randomUUID(),
     sha256:'e'.repeat(64),name:'历史附件.txt',sizeBytes:32,mediaType:'text/plain'};
-  let inputsRead=0, denyDownload=false, delayHistory=false;
+  let inputsRead=0, delayHistory=false;
+  let downloadError:'history_not_found'|'access_denied'|undefined;
   let releasePage:(()=>void)|undefined;
   let liveReader: string | undefined;
   const waitingReaders=new Set<string>();
@@ -967,7 +968,7 @@ async function longHistory() {
     saveHarnessArtifact:async(id,file,ref)=>{
       if(id!==attachment.runId || file!==attachment.id || ref.sha256!==attachment.sha256 ||
         !('snapshotId' in ref) || ref.snapshotId!==attachment.snapshotId) throw Error('wrong historical save');
-      return denyDownload ? denied : {ok:true,saved:true};
+      return downloadError ? {ok:false,error:downloadError} : {ok:true,saved:true};
     },
   };
   Object.assign(api, extra);
@@ -1165,10 +1166,23 @@ async function longHistory() {
   await until('reopened after timeline denial',()=>textIncludes('archived-model') && !!inputs());
   inputs()!.click();
   await until('bound download reloaded',()=>textIncludes(attachment.name) && enabled('保存文件'));
+  click('预览');
+  await until('preview before interrupted save',()=>textIncludes('历史输入内容'));
+  downloadError='history_not_found';
+  click('保存文件');
+  await until('missing resumed input retires its preview and history',()=>textIncludes('此记录已不可用')
+    && !textIncludes('历史输入内容') && !textIncludes(attachment.name) && !row(1) && !enabled('下发指令'));
+  if(input.value!==draft || submissions) throw Error('missing attachment changed or sent the local draft');
+  click('刷新历史');
+  await until('history available again',()=>!!row(1));
+  row(1)!.click();
+  await until('reopened after missing input',()=>!!inputs());
+  inputs()!.click();
+  await until('bound attachment available again',()=>textIncludes(attachment.name) && enabled('保存文件'));
   delayHistory=true;
   click('刷新历史');
   await until('pending page',()=>!!releasePage);
-  denyDownload=true;
+  downloadError='access_denied';
   click('保存文件');
   await until('download denial clears selection',()=>textIncludes('当前账号无权') && !root.querySelector('.workbench-run'));
   releasePage!();

@@ -502,6 +502,8 @@ test('submitted inputs stay bound to the listed run and snapshot and must verify
   const bound={snapshotId,sha256:digest};
   let snapshot={id:snapshotId,files:[file]};
   let current=runId,corrupt=false,downloads=0;
+  let removedOnResume=false;
+  const ranges:(string|null)[]=[];
   const workspace=new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async(input,init)=>{
     const url=new URL(String(input));
     assert.equal(url.origin,origin);
@@ -512,6 +514,14 @@ test('submitted inputs stay bound to the listed run and snapshot and must verify
     if(url.pathname===route) return Response.json({run_id:current,scope,snapshot});
     assert.equal(url.pathname,route+'/'+fileId+'/content');
     downloads++;
+    if(removedOnResume) {
+      const range=new Headers(init?.headers).get('range');
+      ranges.push(range);
+      if(range) return Response.json({code:'NOT_FOUND'},{status:404});
+      return new Response(bytes.slice(0,7),{headers:{
+        etag:'"'+digest+'"','accept-ranges':'bytes','content-length':String(metadata.size_bytes),
+      }});
+    }
     return new Response(corrupt?'damaged':bytes);
   },build);
   try {
@@ -549,6 +559,14 @@ test('submitted inputs stay bound to the listed run and snapshot and must verify
     corrupt=false;
     assert.deepEqual(await workspace.saveArtifact(runId,fileId,async()=>destination,bound),{ok:true,saved:true});
     assert.equal(await readFile(destination,'utf8'),bytes);
+    removedOnResume=true;
+    await writeFile(destination,'existing local file');
+    assert.deepEqual(await preview(),{ok:false,error:'history_not_found'});
+    assert.equal(rendered,1);
+    assert.deepEqual(await workspace.saveArtifact(runId,fileId,async()=>destination,bound),{ok:false,error:'history_not_found'});
+    assert.deepEqual(ranges,[null,'bytes=7-',null,'bytes=7-']);
+    assert.equal(await readFile(destination,'utf8'),'existing local file');
+    assert.deepEqual(await readdir(directory),['brief.txt']);
   } finally { workspace.close();await rm(directory,{recursive:true,force:true}); }
 });
 

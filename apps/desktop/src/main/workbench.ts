@@ -1185,7 +1185,8 @@ export class DesktopWorkbench {
       await response.body?.cancel();
       throw new WorkbenchError('files_unavailable');
     }
-    if (response.status === 404 && expectedStatus === 200) {
+    // A resumed read has the same visibility rules as the original request.
+    if (response.status === 404 && (expectedStatus === 200 || expectedStatus === 206)) {
       const problem = await jsonResponse(response);
       if (problem.code === 'NOT_FOUND') throw new WorkbenchError('history_not_found');
       throw new WorkbenchError('business_unavailable');
