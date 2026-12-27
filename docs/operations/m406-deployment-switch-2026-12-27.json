@@ -1,0 +1,46 @@
+{
+  "task": "M4-06",
+  "related": [
+    "M4-07",
+    "AC-15"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "related_status": {
+    "M4-07": "IMPLEMENTED"
+  },
+  "phase": "consolidated_acceptance",
+  "source": "9c0d3eec020e01d16d89012c3548e1401a170e5c",
+  "environment": "macOS arm64, Node 24.22.1。主进程使用受控传输，Electron 工作台使用受控桌面接口。没有访问模型或真实部署。",
+  "before": [
+    "首次测试编译使用了项目目标版本不支持的 Promise.withResolvers，改用现有 Promise API。",
+    "较旧部署目录晚到，覆盖已暂停的目标并移除新目标。向两个目标各尝试提交一次，受控传输收到的是已暂停目标的请求。",
+    "刷新接单状态时，窗口只更新原条目，新部署没有出现在列表。",
+    "托管部署的工具授权等待导致独立外部部署无法下发。",
+    "切换期间清理旧附件尚未完成时，原输入框可以编辑，切换完成会清空内容。"
+  ],
+  "verified": [
+    "乱序响应被拒绝。暂停目标未产生下发请求，新目标收到一次，符合指定会话。",
+    "刷新接单后，工作台目录与主进程采用相同响应。授权中共享安装的会话继续等待，独立 OpenCode 会话只下发一次。模拟拒绝后保留草稿，旧授权取消未刷新外部能力或重发。",
+    "延迟释放文件范围时旧输入框锁定，切换后可编辑。主进程工作台 57/57，Electron 窗口及三项 TypeScript 编译检查通过，源码检查通过。"
+  ],
+  "remaining": [
+    "指定环境 SSH 两条入口均超时。真实部署身份、升级回退与故障隔离、三种正式 Harness 及三端安装版待验。既有 Vite 大分块提示仍在，未批准发行。"
+  ],
+  "private_report_sha256": {
+    "m406-directory-red.log": "9df5ecafb898142bed116fdf850208e250acc58ccb5bc506de2746e2e31f0bb7",
+    "m406-directory-race.log": "359d66907320516e6298de4ad740e6bb9a6446c8c3ef173009facd20c687664b",
+    "m406-directory-fixed.log": "6676e3ddbe56c4037831eccc364a52d2f20e071ccb1bb5eaf8ecad2b43cb7f2d",
+    "m406-peer-red.log": "2144e044548e841cefb9dc295c7760724e77bf7b2599d288a7571746627b059a",
+    "m406-peer-sync.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m406-peer-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m406-switch-red.log": "7526b3afb580e80f0e29397ca2e175074334cd8dbb3303ce55d1292b9a276ee8",
+    "m406-switch-fixed.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m406-switch-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m406-switch-source.log": "c393228648f4e1904bf173e5e6ac7b7b8ab2c357b3b0565c01990320fac33727",
+    "m407-consent-red.log": "c878e76bb349184d252a48de072b9630061ddf87e6ba77d1c5305dcd016da06d",
+    "m407-consent-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m407-consent-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m407-consent-fixed.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m407-main-suite.log": "4d8b3e2e1d332c6e21c6620b40c2aad0ac871c620923f09f3bde44dc77bd5d20"
+  }
+}
