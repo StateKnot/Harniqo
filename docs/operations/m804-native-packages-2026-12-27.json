@@ -1,0 +1,122 @@
+{
+  "task": "M8-04",
+  "related": [
+    "M8-01",
+    "M1-01"
+  ],
+  "cases": [
+    "AC-26"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "6f8d744ea7e7875fd7869e36851ec52c0125b645",
+  "pr_merge": "36b44fdba390686f8bf4c9ef88986d1f3fe305b4",
+  "shared_tree": "6ff1bd4b52b9602310b405d5b68139832dc12f52",
+  "checks": [
+    "After binding the Electron and Chromium notices to the SBOM, checked the MSIX on a native Windows Server 2025 x64 host with an ephemeral test signer. Two Windows release tests passed. MakeAppx unpacked the signed MSIX. Checked identity and launch entry in the manifest, byte digests of all other input files, signer fingerprints and application archive.",
+    "The unpacked MSIX, installed Ubuntu deb and both macOS user installations checked NOTICE, CycloneDX SBOM, Electron license and target-specific Chromium notices via verifyInventory. The Windows internal build ran separately.",
+    "The manual build used the branch SHA. Existing PR checks used a different commit with the same Git tree. All five build receipts agree on sourceInputHash. Each SBOM retains its own target and commit."
+  ],
+  "windows_msix": {
+    "job": 161153863061,
+    "run": 52117322883,
+    "private_extract_sha256": "349c4b3a41fd94862bdc5a653014c2b2d4891f379d8def081dede55a25eb6bf5",
+    "packageFormat": "msix",
+    "appId": "org.harniqo.desktop",
+    "appName": "Harniqo",
+    "version": "0.1.0",
+    "sourceCommit": "6f8d744ea7e7875fd7869e36851ec52c0125b645",
+    "sourceDirty": false,
+    "sourceInputHash": "0b614369670a2d207c2e949b03aee4034e13446d08f579ee458cd8b7165f3281",
+    "noticeSha256": "44e7faf430755a5a7c99dc9ec8d59a88446bae1d1f1e81a6720bb2d6b2161c34",
+    "sbomSha256": "8311fcb8fa6f52746085742c86252003c437b165a34b0dc7a261b95c96ac6de1",
+    "platform": "win32",
+    "arch": "x64",
+    "packageName": "StateKnot.Harniqo",
+    "checkOnly": true,
+    "publisher": "CN=Harniqo Packaging Test",
+    "sdk": "10.0.26100.0",
+    "signerSha256": "9968D96AFD263E8713360E4723FB0F6CBF949A96C4D807786B7803295522FEBB",
+    "timestampVerified": false,
+    "packageVersion": "0.1.0.0",
+    "payloadFiles": 79,
+    "sha256": "f7855ca7628416c9e5aac01e208126fea9ffc45b4a0f3cbd1113722ead6981f3",
+    "asarSha256": "04a58ec38f21602b7fe05aebeb91450d3ce0b0915bde499112264b0a9d1e4ed1"
+  },
+  "native": [
+    {
+      "job": 160962650880,
+      "run": 52057514664,
+      "private_extract_sha256": "7f71f9a2267aa8323bc42a6e53c9b13fb83d6515757448c5d1cc1275c2db958a",
+      "sourceCommit": "36b44fdba390686f8bf4c9ef88986d1f3fe305b4",
+      "sourceInputHash": "0b614369670a2d207c2e949b03aee4034e13446d08f579ee458cd8b7165f3281",
+      "noticeSha256": "44e7faf430755a5a7c99dc9ec8d59a88446bae1d1f1e81a6720bb2d6b2161c34",
+      "sbomSha256": "11eddfdd99f7462676ce739e52d987d0298700c730720913602ea62f8a44b43a",
+      "target": "win32-x64",
+      "rendered": true,
+      "sandbox": true,
+      "scope": "Windows Server 2025 packaged internal launch without installation",
+      "installed": false
+    },
+    {
+      "job": 160962650618,
+      "run": 52057514664,
+      "private_extract_sha256": "df9bd1f6004c83c59508b9a9804675dc1b72e45d072c0362e4dcd4ad491b62f8",
+      "sourceCommit": "36b44fdba390686f8bf4c9ef88986d1f3fe305b4",
+      "sourceInputHash": "0b614369670a2d207c2e949b03aee4034e13446d08f579ee458cd8b7165f3281",
+      "noticeSha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+      "sbomSha256": "c09764c7cba82dea245434720916d7d90be639d8e9b0e03aa0d5d2d775b4fe8c",
+      "target": "darwin-arm64",
+      "rendered": true,
+      "sandbox": true,
+      "scope": "macos-arm64-user-bundle-install",
+      "osVersion": "26.7.3",
+      "osBuild": "25G342",
+      "asar": "1f57001be73676b477d65c0543f2c422c9e2ea5a666c1117127ba0318c1881ac",
+      "signing": "ad-hoc-local"
+    },
+    {
+      "job": 160962650931,
+      "run": 52057514664,
+      "private_extract_sha256": "d199fcd9cd1bae6fadb46f41871040cdacffdec97054ceadaada1786e846d123",
+      "sourceCommit": "36b44fdba390686f8bf4c9ef88986d1f3fe305b4",
+      "sourceInputHash": "0b614369670a2d207c2e949b03aee4034e13446d08f579ee458cd8b7165f3281",
+      "noticeSha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+      "sbomSha256": "bf17d944beff14b086b3a37ced5c4fd86bdb636cc2a97b47a18173cde394446d",
+      "target": "darwin-x64",
+      "rendered": true,
+      "sandbox": true,
+      "scope": "macos-x64-user-bundle-install",
+      "osVersion": "15.8.3",
+      "osBuild": "24H241",
+      "asar": "5f1461bb7c038541de37f12ca00003b21e82def53227709ae992cd0ad3decf97",
+      "signing": "ad-hoc-local"
+    },
+    {
+      "job": 160962650919,
+      "run": 52057514664,
+      "private_extract_sha256": "fba911d688dd880d46ed12251f4681d4cbce2ed72c8d05c3e49ed6aeb4d8e41f",
+      "sourceCommit": "36b44fdba390686f8bf4c9ef88986d1f3fe305b4",
+      "sourceInputHash": "0b614369670a2d207c2e949b03aee4034e13446d08f579ee458cd8b7165f3281",
+      "noticeSha256": "44e7faf430755a5a7c99dc9ec8d59a88446bae1d1f1e81a6720bb2d6b2161c34",
+      "sbomSha256": "9b006cede5108dbbb4f3f560b7f5ddce3beebfbb928cd1729a83ae2102a2dac9",
+      "target": "linux-x64",
+      "rendered": true,
+      "sandbox": true,
+      "task": "M1-01",
+      "version": "0.1.0-1",
+      "installerSha256": "8e3267cbacc5bdebec02b1d1d6735b06905d3a92402cd24dd3993ed55333c5a4",
+      "asarSha256": "d260d28769dc3cf10f538b632a6b98d9ac103e9e0bdea5d0b8536d3a5da25596",
+      "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+      "purged": true,
+      "testKey": true,
+      "releaseAccepted": false
+    }
+  ],
+  "limitations": [
+    "The test-signed MSIX was discarded. No Windows 11 installation, production timestamp or publisher trust. No notarized Mac installer or production APT release.",
+    "Desktop login, live Harness tasks, updates and rollback remain open. Material checks do not grant redistribution approval. VM and tenant isolation still require the designated deployment."
+  ]
+}
