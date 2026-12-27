@@ -89,6 +89,10 @@ apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
 HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.integration.ts
 ```
 
+桌面恢复模式还会在一次性测试库中插入延迟执行的触发器，在指令事务提交前仅断开本次连接。依次检查 503、五类记录全部回滚、客户端查询原命令返回 404、同键重试成功后丢失响应、再次查询和同键回放。最终命令、运行、首条事件、队列作业、预算预留各一份，改动指令后沿用请求键返回 409。真实模型和存储恢复点模式不注入数据库断线。
+
+生产环境收到 503 时，先用原请求键查询该会话的提交回执。收到回执就打开原运行，确认查无记录时才以同键同内容重试。无法查询时保留原请求键和输入快照，以免重复执行。
+
 要复现长任务断流，在上述桌面恢复命令前再设置 `HARNIQO_TEST_LONG_STREAM=1`。仅用于一次性数据库和受控原生执行端。该模式为测试部署设置 32 KiB 输出额度，桌面主进程读取 Runner 持久化的 1,001 段带编号的中文预览。首次 HTTPS 订阅在第二段的第一个汉字中途断开，重连请求中的游标与 Last-Event-ID 必须相同。测试核对剩余 1,000 条在 5 秒内补齐、完整文本逐段相符，并继续走原任务的取消和费用核对。仅计从再次读取到预览恢复的时间，正式负载参见[容量与故障用例](../../scripts/qualification/capacity/README.md)。
 
 ## 后台 Hermes Worker

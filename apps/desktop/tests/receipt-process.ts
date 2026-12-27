@@ -128,7 +128,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history,
-    approval, rerun, cancellation, stream, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, stream, disconnect, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   if(stream) return checkLongStream(origin,bearer,stream);
@@ -610,8 +610,10 @@ async function main() {
       assert.equal(pendingTicket, undefined);
       const files = await client.chooseFiles(id, async () => [join(dir, 'input.txt')]);
       assert.ok(files.ok, files.ok ? '' : files.error);
-      const result = await client.start(id, prompt, key, files.files.map(file => file.handle), sessionId,
+      const submit = () => client.start(id, prompt, key, files.files.map(file => file.handle), sessionId,
         false, ['clarification']);
+      if(disconnect) assert.deepEqual(await submit(), {ok:false, error:'business_unavailable'});
+      const result = await submit();
       if (quota) {
         assert.deepEqual(result, {ok:false, error:'upload_quota_exceeded'});
         assert.deepEqual(await client.readUpload(key), {ok:true,

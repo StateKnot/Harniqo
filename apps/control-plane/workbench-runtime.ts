@@ -88,6 +88,11 @@ export async function loadWorkbench(
     lock_timeout: 4000, idle_in_transaction_session_timeout: 10000,
   });
   pool.on('error', () => console.error('Harniqo workbench lost an idle database connection.'));
+  // pg-pool removes its idle error handler during checkout. A socket failure
+  // also emits an error on the client, independently of the rejected query.
+  const disconnected = () => console.error('Harniqo workbench lost an active database connection.');
+  pool.on('acquire', client => client.on('error', disconnected));
+  pool.on('release', (_error, client) => client.off('error', disconnected));
   const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
   let producer: Awaited<ReturnType<typeof startWorkbenchProducer>> | undefined;
   let assets: ObjectStore | undefined;

@@ -234,7 +234,13 @@ export class WorkbenchProblem extends Error {
 }
 
 function problemCode(error: unknown): ProblemCode {
+  // If PostgreSQL closes during COMMIT, the driver's ROLLBACK can report a
+  // connection failure without the original SQLSTATE. Acceptance is unknown.
+  if (error instanceof Error && (error.message === 'Connection terminated unexpectedly'
+    || error.message === 'Client has encountered a connection error and is not queryable')) return 'UPSTREAM_UNAVAILABLE';
   if (error instanceof Error && 'code' in error) {
+    if (typeof error.code === 'string' && (/^08[A-Z0-9]{3}$/u.test(error.code)
+      || ['57P01','57P02','57P03','ECONNREFUSED','ECONNRESET','ETIMEDOUT'].includes(error.code))) return 'UPSTREAM_UNAVAILABLE';
     if (error.code==='HQ108') return 'QUOTA_EXCEEDED';
     if (error.code==='HQ109') return 'IDEMPOTENCY_CONFLICT';
     if (error.code==='HQ400') return 'VALIDATION_FAILED';

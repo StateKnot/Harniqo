@@ -359,8 +359,24 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     workbench.writeDiagnostic = line => diagnostics.push(JSON.parse(line));
     server = createControlPlane(discovery, tls, workbench);
     // AC-04: lose the HTTPS reply only after acceptRun has committed.
+    const submissionCounts=async()=> (await sql<{commands:number;runs:number;events:number;jobs:number;holds:number}>`SELECT
+        (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
+        (SELECT count(*) FROM harniqo.runs)::int AS runs,
+        (SELECT count(*) FROM harniqo.run_events)::int AS events,
+        (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
+        (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`.execute(owner)).rows[0];
     let dropSubmission: string | undefined;
+    const disconnectTest = !liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1';
+    const beforeRetry:unknown[]=[];
     if (!liveCredentials) server.addHook('onSend', async (request, reply, payload) => {
+      if(disconnectTest && dropSubmission && request.headers['idempotency-key']===dropSubmission) {
+        if(request.url===sessionPath+'/runs' && reply.statusCode!==202) {
+          const {code,retry_class}=JSON.parse(String(payload));
+          beforeRetry.push({status:reply.statusCode,code,retry_class,...await submissionCounts()});
+        } else if(request.url===sessionPath+'/run-submissions:lookup') {
+          beforeRetry.push({lookup:reply.statusCode});
+        }
+      }
       if (dropSubmission && request.headers['idempotency-key'] === dropSubmission && reply.statusCode === 202) {
         dropSubmission = undefined;
         reply.hijack();
@@ -704,7 +720,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     }
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');
-    async function desktopPhase(phase: {key: string; quota?:true} | {expected: {id: string; reply: string}} |
+    async function desktopPhase(phase: {key: string; quota?:true; disconnect?:boolean} | {expected: {id: string; reply: string}} |
       {history:{runId:string;attemptId:string} & ({state:'waiting_input';question:string} |
         {state:'waiting_approval'} | {state:'succeeded';reply:string;nativeRunId:string;nativeSessionId:string})} |
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
@@ -762,7 +778,31 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           WHERE id IN (${sql.join(slots)}) AND state='prepared'`.execute(owner);
         assert.equal(expired.numAffectedRows,16n);
         console.log(JSON.stringify({scope:'M3-04 attachment quota',pending:slots.length,editable:true,lookup:missing.status}));
-        await desktopPhase({key});
+        if(disconnectTest) {
+          // Only the disposable route-test database. At COMMIT all writers have
+          // returned, including the queue. Disconnect this backend exactly once.
+          await sql`CREATE SEQUENCE harniqo.disconnect_fixture`.execute(owner);
+          await sql`GRANT USAGE ON SEQUENCE harniqo.disconnect_fixture TO harniqo_control`.execute(owner);
+          await sql`CREATE FUNCTION harniqo.disconnect_before_commit() RETURNS trigger LANGUAGE plpgsql AS $body$
+            BEGIN
+              IF current_database()='harniqo_workbench_route_test' AND current_user='harniqo_control'
+                AND nextval('harniqo.disconnect_fixture')=1 THEN
+                PERFORM pg_terminate_backend(pg_backend_pid());
+              END IF;
+              RETURN NEW;
+            END $body$`.execute(owner);
+          await sql`CREATE CONSTRAINT TRIGGER disconnect_submission AFTER INSERT ON harniqo.runs
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION harniqo.disconnect_before_commit()`.execute(owner);
+          try {
+            await desktopPhase({key,disconnect:true});
+            assert.deepEqual(beforeRetry,[{status:503,code:'UPSTREAM_UNAVAILABLE',retry_class:'idempotent_transport',
+              commands:0,runs:0,events:0,jobs:0,holds:0},{lookup:404}]);
+          } finally {
+            await sql`DROP TRIGGER disconnect_submission ON harniqo.runs`.execute(owner);
+            await sql`DROP FUNCTION harniqo.disconnect_before_commit()`.execute(owner);
+            await sql`DROP SEQUENCE harniqo.disconnect_fixture`.execute(owner);
+          }
+        } else await desktopPhase({key});
       } else await assert.rejects(http(sessionPath + '/runs', bearer, submission, key), TypeError);
       assert.equal(dropSubmission, undefined);
       const lookup = await http(sessionPath + '/run-submissions:lookup', bearer, undefined, key);
@@ -792,14 +832,10 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const conflict = await http(sessionPath + '/runs', bearer, { ...submission, prompt: 'different instruction' }, key);
       assert.equal(conflict.status, 409);
       assert.partialDeepStrictEqual(await conflict.json(), { code: 'IDEMPOTENCY_CONFLICT' });
-      const { rows } = await sql`SELECT
-        (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
-        (SELECT count(*) FROM harniqo.runs)::int AS runs,
-        (SELECT count(*) FROM harniqo.run_events)::int AS events,
-        (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
-        (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`.execute(owner);
-      assert.deepEqual(rows[0], { commands: 1, runs: 1, events: 1, jobs: 1, holds: 1 });
-      console.log(JSON.stringify({scope:'AC-04',lostReply:true,lookupBeforeRetry:true,conflict:409,...rows[0]}));
+      const committed=await submissionCounts();
+      assert.deepEqual(committed, { commands: 1, runs: 1, events: 1, jobs: 1, holds: 1 });
+      console.log(JSON.stringify({scope:'AC-04',lostReply:true,lookupBeforeRetry:true,conflict:409,...committed}));
+      if(disconnectTest) console.log(JSON.stringify({scope:'M8-03 precommit disconnect',beforeRetry,committed}));
     }
     const requestId = accepted.headers.get('x-request-id');
     assert.match(requestId ?? '', /^[a-f0-9-]{36}$/);
