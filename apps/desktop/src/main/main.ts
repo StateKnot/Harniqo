@@ -17,7 +17,7 @@ import {
   READ_DEPLOYMENT_CONFIGURATION_CHANNEL, LIST_DEPLOYMENT_CONFIGURATION_OPTIONS_CHANNEL, SAVE_DEPLOYMENT_DRAFT_CHANNEL, PUBLISH_DEPLOYMENT_REVISION_CHANNEL,
   LIST_MANAGEMENT_PROJECTS_CHANNEL, CREATE_PROJECT_DEPLOYMENT_CHANNEL, MCP_SECRET_CHANNEL, LIST_MCP_INSTALLATIONS_CHANNEL, LIST_PROJECT_DEPLOYMENTS_CHANNEL, DEPLOYMENT_ROLLOUT_CHANNEL, READ_DEPLOYMENT_LIFECYCLE_CHANNEL, READ_DEPLOYMENT_ADMISSION_CHANNEL, SET_DEPLOYMENT_ADMISSION_CHANNEL, READ_HARNESS_RUN_EVENTS_CHANNEL, READ_HARNESS_RUN_USAGE_CHANNEL, FOLLOW_HARNESS_RUN_CHANNEL, UNFOLLOW_HARNESS_RUN_CHANNEL, LIST_WORKBENCH_PROJECTS_CHANNEL, SELECT_WORKBENCH_PROJECT_CHANNEL, LIST_HARNESS_DEPLOYMENTS_CHANNEL, LIST_RUNTIME_RELEASES_CHANNEL, READ_SESSION_CAPABILITIES_CHANNEL, CHANGE_MCP_AUTHORIZATION_CHANNEL, LIST_TASKS_CHANNEL, MARK_TASK_READ_CHANNEL, LIST_QUESTIONS_CHANNEL, ANSWER_QUESTION_CHANNEL, LIST_APPROVALS_CHANNEL, RESPOND_APPROVAL_CHANNEL, LIST_SESSION_BRANCHES_CHANNEL, READ_SESSION_BRANCH_CHANNEL, READ_BRANCH_INPUTS_CHANNEL, CREATE_SESSION_BRANCH_CHANNEL, LIST_HARNESS_RUNS_CHANNEL, PLATFORM_PROBE_CHANNEL, READ_HARNESS_RUN_CHANNEL, RUNTIME_INFO_CHANNEL,
   RECOVER_HARNESS_SUBMISSION_CHANNEL, READ_HARNESS_UPLOAD_CHANNEL, EDIT_HARNESS_UPLOAD_CHANNEL, SELECT_HARNESS_FILES_CHANNEL, REMOVE_HARNESS_FILE_CHANNEL, CLEAR_HARNESS_FILES_CHANNEL,
-  LIST_HARNESS_INPUTS_CHANNEL, LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
+  LIST_HARNESS_INPUTS_CHANNEL, LIST_HARNESS_ARTIFACTS_CHANNEL, PREVIEW_HARNESS_ARTIFACT_CHANNEL, SAVE_HARNESS_ARTIFACT_CHANNEL, SIGN_IN_CHANNEL, SIGN_OUT_CHANNEL, LOGIN_CHANGED_CHANNEL, TASK_NOTICE_CHANNEL, START_HARNESS_RUN_CHANNEL, RERUN_HARNESS_RUN_CHANNEL, STOP_HARNESS_RUN_CHANNEL,
 } from '../shared/interface';
 import type { BuildInfo, MainRuntimeInfo, PlatformProbe, SignInResult } from '../shared/interface';
 import { EnvironmentStore, type ActiveEnvironment } from './environments';
@@ -301,19 +301,24 @@ async function configureAssets(): Promise<void> {
       let notice: Notification | undefined;
       workbench = new DesktopWorkbench(apiOrigin, signedIn.accessToken, signedIn.expiresAt, fetchApi, runtime, {
         available: () => available,
-        show(body) {
+        show(body, projectId, runId) {
           if (!window || window.isDestroyed() || window.isFocused() || !available) return;
           notice?.close();
           const owner = window;
-          notice = new Notification({ title: 'Harniqo', body });
-          notice.once('failed', () => { available = false; });
-          notice.once('click', () => {
-            if (owner.isDestroyed()) return;
+          const sent = new Notification({ title: 'Harniqo', body });
+          notice = sent;
+          sent.once('failed', () => {
+            if (notice === sent) { available = false; notice = undefined; }
+          });
+          sent.once('click', () => {
+            if (notice !== sent || activeLogin !== current || owner.isDestroyed() || owner.webContents.isDestroyed()) return;
+            notice = undefined;
             if (owner.isMinimized()) owner.restore();
             owner.show();
             owner.focus();
+            owner.webContents.send(TASK_NOTICE_CHANNEL, projectId, runId);
           });
-          notice.show();
+          sent.show();
         },
         close() { notice?.close(); notice = undefined; },
       }, current, {

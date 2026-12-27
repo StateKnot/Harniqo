@@ -896,7 +896,7 @@ function parseAlert(value: unknown) {
   const run = identifier(row.run_id);
   const project = identifier(row.project_id);
   return {
-    project, key: identifier(row.event_id)+'/'+configurationNumber(row.revision,1),
+    project, run, key: identifier(row.event_id)+'/'+configurationNumber(row.revision,1),
     waiting: state === 'waiting_input' || state === 'waiting_approval',
     body: '项目 '+project.slice(0,8)+' · 任务 '+run.slice(0,8)+' · '+taskAlerts[state as keyof typeof taskAlerts],
   };
@@ -1026,7 +1026,7 @@ export class DesktopWorkbench {
     private expiry: number,
     private readonly transport: typeof fetch,
     private readonly build: { sourceCommit: string; appVersion: string },
-    private readonly notifications?: {available(): boolean; show(body: string): void; close(): void},
+    private readonly notifications?: {available(): boolean; show(body: string, projectId:string, runId:string): void; close(): void},
     private readonly login?: import('./login-session').DesktopLogin,
     private readonly cursorOwner?: CursorOwner,
   ) {
@@ -1945,7 +1945,7 @@ export class DesktopWorkbench {
         notificationsAvailable = !!this.notifications?.available();
         const first = fresh.find(a => a.waiting) ?? fresh[0];
         if (first && notificationsAvailable) {
-          this.notifications!.show(first.body + (fresh.length>1 ? ' · 另有 '+(fresh.length-1)+' 项更新' : ''));
+          this.notifications!.show(first.body + (fresh.length>1 ? ' · 另有 '+(fresh.length-1)+' 项更新' : ''), first.project, first.run);
           this.noticeKeys = fresh.map(alert => alert.key);
         }
       } catch { notificationsAvailable = false; }

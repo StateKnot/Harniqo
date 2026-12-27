@@ -141,6 +141,7 @@ export interface DesktopInterface {
   readonly probePlatform: (origin: string) => Promise<PlatformProbe>;
   readonly signIn: (origin: string, confirmation?: IdentityConfirmation) => Promise<SignInResult>;
   readonly signOut: () => Promise<'revoked' | 'local_only' | 'clear_failed'>;
+  readonly onTaskNotice: (listener: (projectId:string,runId:string) => void) => () => void;
   readonly onLoginChanged: (listener: (account?: SignedInAccount) => void) => () => void;
   readonly listManagementProjects: (cursor?: string) => Promise<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>;
   readonly createProjectDeployment: (projectId: string, name: string, key: string) => Promise<WorkspaceResult<{ deployment: { id: string; name: string } }>>;
@@ -605,6 +606,7 @@ export type SignInResult = { readonly account: SignedInAccount } |
 export const RUNTIME_INFO_CHANNEL = 'harniqo:runtime-info';
 export const PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 export const SIGN_IN_CHANNEL = 'harniqo:sign-in';
+export const TASK_NOTICE_CHANNEL = 'harniqo:task-notice';
 export const LOGIN_CHANGED_CHANNEL = 'harniqo:login-changed';
 export const SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 export const LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';

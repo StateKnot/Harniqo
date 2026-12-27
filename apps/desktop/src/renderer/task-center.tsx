@@ -1,5 +1,5 @@
 import { PendingLink, PendingInbox } from './pending-navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { HARNESS_LABELS, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
 import { diagnostics, labels as instanceLabels } from './deployment-preparations';
 import { PageButtons, usePages } from './directory-pages';
@@ -141,6 +141,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
 }
 
 type TaskCenterProps = Actions & {
+  projectId: string | undefined;
   archiveVersion?:number; removed?:(action:string)=>void;
   labels:Labels; message:Message; children:ReactNode; changed:()=>void;
 };
@@ -166,9 +167,15 @@ export function TaskCenter({ready,...props}:TaskCenterProps & {ready:boolean}) {
   return ready ? <TaskResults {...props} navigation={navigation}/> : null;
 }
 
-function TaskResults({navigation,labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}:
+function TaskResults({navigation,projectId,labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}:
   TaskCenterProps & {navigation:ReturnType<typeof useTaskNavigation>}) {
-  const {expanded,setExpanded,draft,setDraft,text,setText,filter,setFilter,pages,selected,setSelected}=navigation;
+  // A notification has its own lookup. Keep the original search draft, page
+  // stack and selection, but reauthorize both views on each switch.
+  const lookup = useTaskNavigation();
+  const noticeTarget = useRef('');
+  const center = useRef<HTMLElement>(null);
+  const {expanded,setExpanded,draft,setDraft,text,setText,filter,setFilter,pages,selected,setSelected} =
+    lookup.expanded ? lookup : navigation;
   const [page,setPage] = useState<TaskPage>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -177,6 +184,27 @@ function TaskResults({navigation,labels,message,children,changed,stopControls,re
   const [refresh,setRefresh] = useState(0);
   const reload = () => setRefresh(n=>n+1);
   const generation = useRef(0);
+  function switchLookup(id: string) {
+    generation.current++;
+    setPage(undefined);
+    setNotice('');
+    setError('');
+    setLast(undefined);
+    noticeTarget.current = id;
+    lookup.pages.first();
+    lookup.setFilter('all');
+    lookup.setText(id);
+    lookup.setDraft(id);
+    lookup.setSelected(id);
+    lookup.setExpanded(!!id);
+    reload();
+    center.current?.focus({preventScroll:true});
+    center.current?.scrollIntoView({block:'start'});
+  }
+  const openNotice = useEffectEvent((project:string, id:string) => {
+    if (project === projectId) switchLookup(id);
+  });
+  useEffect(() => window.harniqo.onTaskNotice((project,id) => openNotice(project,id)), []);
   const discard = useCallback((reason:string) => {
     generation.current++;
     setPage(undefined);
@@ -184,7 +212,7 @@ function TaskResults({navigation,labels,message,children,changed,stopControls,re
     setSelected('');
     setNotice(message(reason));
     setRefresh(n=>n+1);
-  },[message]);
+  },[message,setSelected]);
   const offline = error === 'business_unavailable';
   const current = page?.items.find(item=>item.id===selected);
   useEffect(() => {
@@ -201,7 +229,11 @@ function TaskResults({navigation,labels,message,children,changed,stopControls,re
       if (!active || version !== generation.current) return;
       setError(result.ok ? '' : result.error);
       if (result.ok) {
-        setPage(result);
+        // Search also matches command text. A mention of the ID in another
+        // command must never be presented as the notification's destination.
+        setPage(noticeTarget.current && text === noticeTarget.current
+          ? {...result, items:result.items.filter(item=>item.id===text && item.projectId===projectId)}
+          : result);
         setLast(Date.now());
       } else if (result.error !== 'business_unavailable') {
         setPage(undefined);
@@ -225,11 +257,12 @@ function TaskResults({navigation,labels,message,children,changed,stopControls,re
     reload();
   }
 
-  return <section aria-label="任务中心" className="task-center">
+  return <section ref={center} tabIndex={-1} aria-label="任务中心" className="task-center">
     <div className="workbench-heading">
       <h3>任务中心 {page && <span>{page.unreadCount} 条未读</span>}</h3>
-      <button type="button" aria-expanded={expanded} onClick={() => {setExpanded(!expanded);reload();}}>
-        {expanded ? '收起任务' : '查看全部会话任务'}</button>
+      {lookup.expanded ? <button type="button" onClick={()=>switchLookup('')}>返回原任务列表</button>
+        : <button type="button" aria-expanded={expanded} onClick={() => {setExpanded(!expanded);reload();}}>
+          {expanded ? '收起任务' : '查看全部会话任务'}</button>}
     </div>
     {error && <div role="status">
       <p>{offline ? '连接中断，云端任务可能仍在执行。' + (last ? '仅显示上次同步状态 · '+new Date(last).toLocaleTimeString() : '') : message(error)}</p>

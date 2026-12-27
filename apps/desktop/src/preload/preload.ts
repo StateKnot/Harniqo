@@ -7,6 +7,7 @@ const channel: typeof import('../shared/interface').RUNTIME_INFO_CHANNEL = 'harn
 const probeChannel: typeof import('../shared/interface').PLATFORM_PROBE_CHANNEL = 'harniqo:platform-probe';
 const environmentsChannel: typeof import('../shared/interface').ENVIRONMENTS_CHANNEL = 'harniqo:environments';
 const signInChannel: typeof import('../shared/interface').SIGN_IN_CHANNEL = 'harniqo:sign-in';
+const taskNoticeChannel: typeof import('../shared/interface').TASK_NOTICE_CHANNEL = 'harniqo:task-notice';
 const loginChangedChannel: typeof import('../shared/interface').LOGIN_CHANGED_CHANNEL = 'harniqo:login-changed';
 const signOutChannel: typeof import('../shared/interface').SIGN_OUT_CHANNEL = 'harniqo:sign-out';
 const managementProjectsChannel: typeof import('../shared/interface').LIST_MANAGEMENT_PROJECTS_CHANNEL = 'harniqo:list-management-projects';
@@ -99,6 +100,11 @@ const desktop: DesktopInterface = Object.freeze({
   signOut: async () => {
     if (!navigator.userActivation.isActive) throw new Error('user_action_required');
     return ipcRenderer.invoke(signOutChannel);
+  },
+  onTaskNotice: (listener: (projectId:string,runId:string) => void) => {
+    const receive = (_event: Electron.IpcRendererEvent, projectId:string, runId:string) => listener(projectId,runId);
+    ipcRenderer.on(taskNoticeChannel,receive);
+    return () => { ipcRenderer.removeListener(taskNoticeChannel,receive); };
   },
   onLoginChanged: (listener: (account?: import('../shared/interface').SignedInAccount) => void) => {
     const receive = (_event: Electron.IpcRendererEvent, account?: import('../shared/interface').SignedInAccount) => listener(account);

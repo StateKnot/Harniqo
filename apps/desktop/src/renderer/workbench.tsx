@@ -1059,7 +1059,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
           </section>}
           <div id="workspace-tasks" tabIndex={-1}>
-            <TaskCenter ready={directory.status === 'loaded'} archiveVersion={archiveVersion} removed={dispositionChanged}
+            <TaskCenter projectId={currentProjectId} ready={directory.status === 'loaded'} archiveVersion={archiveVersion} removed={dispositionChanged}
               stopControls={(run,task)=>stopControls(run,true,task)} refreshHistory={refreshHistory} labels={statusLabels} message={errorMessage} changed={() => setCatalogAttempt(n => n+1)}>
               <QuestionInbox waiting={run?.state === 'waiting_input' || active.detail?.run?.state === 'waiting_input'} />
               <ToolApprovals waiting={run?.state === 'waiting_approval'} />

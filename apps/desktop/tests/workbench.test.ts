@@ -1268,7 +1268,11 @@ test('task page revalidates the authorized snapshot, scopes cleanup and emits on
     assert.fail('unexpected task route');
   };
   const client = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,transport,build,
-    {available:()=>available,show:value=>notices.push(value),close:()=>{closed=true;}});
+    {available:()=>available,show:(value,projectId,runId)=>{
+      assert.equal(projectId,project);
+      assert.equal(runId,run);
+      notices.push(value);
+    },close:()=>{closed=true;}});
   assert.equal((await client.markTaskRead(run,3)).ok,false);
   assert.equal((await client.listTasks('bogus','')).ok,false);
   const tasks = await client.listTasks('all','');

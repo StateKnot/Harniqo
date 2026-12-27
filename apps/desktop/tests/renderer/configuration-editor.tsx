@@ -188,6 +188,7 @@ let retired=false;
 let revoked=false;
 const oldRef=crypto.randomUUID(), oldOption=crypto.randomUUID(), oldRelease=crypto.randomUUID(), oldConfig=crypto.randomUUID();
 Object.assign(api, {
+  onTaskNotice:()=>()=>{},
   listWorkbenchProjects:async()=>{
     const result = await window.harniqo.listHarnessDeployments();
     if (!result.ok) return result;
@@ -198,7 +199,7 @@ Object.assign(api, {
     const result = await window.harniqo.listHarnessDeployments();
     return result.ok ? {ok:true, deployments:result.deployments.filter(item=>item.organizationId+'/'+item.projectId===scope)} : result;
   },
-} satisfies Pick<DesktopInterface,'listWorkbenchProjects'|'selectWorkbenchProject'>);
+} satisfies Pick<DesktopInterface,'listWorkbenchProjects'|'selectWorkbenchProject'|'onTaskNotice'>);
 Object.defineProperty(window, 'harniqo', { value: api });
 const tree=createRoot(root);
 tree.render(<DeploymentConfigurationPanel projectId={projectId} deploymentId={deploymentId}
@@ -2053,6 +2054,8 @@ async function taskCenter() {
   let diagnosticError:''|'diagnostic_expired'|'access_denied'='';
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
   const archiveOrg=crypto.randomUUID();
+  let notify: ((project:string,run:string)=>void) | undefined;
+  const opened:string[]=[];
   const preview={ticket:crypto.randomUUID(),json:'{"format":"harniqo.diagnostic.v1","execution":{"state":"failed"}}',sha256:'b'.repeat(64)};
   const reportId=crypto.randomUUID();
   let reportCleared=false,purged=false,removedInput=false,removedArtifact=false,historyCleared=false,auditCleared=false;
@@ -2063,6 +2066,10 @@ async function taskCenter() {
     listHarnessDeployments:async()=>({ok:true,deployments:[]}),
     listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
     listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    onTaskNotice: listener => {
+      notify = listener;
+      return () => { notify = undefined; };
+    },
     exportTaskData:async(id,key)=>{
       if(id!==second.id||key!==archiveKey) throw Error('unexpected export');
       exportsRequested++;
@@ -2124,6 +2131,11 @@ async function taskCenter() {
     listTasks:async(filter,text)=>{
       if (revoked) return {ok:false,error:'access_denied'};
       if (offline) return {ok:false,error:'business_unavailable'};
+      if (text===second.id) {
+        opened.push(text);
+        return {ok:true,items:[{...viewer,promptPreview:'只读指令提到 '+text},second],
+          notificationsAvailable:true,nextCursor:null,unreadCount:2};
+      }
       const items = [first,second,waiting,shared,viewer].filter(t=>((t.id===second.id&&archived)===(filter==='archived'))&&(text.startsWith('session:') ? text==='session:'+t.sessionId : t.promptPreview.includes(text)) && (filter!=='attention'||t.state==='failed'));
       return {ok:true,items,notificationsAvailable:false,nextCursor:null,unreadCount:2-markers.length};
     },
@@ -2172,9 +2184,31 @@ async function taskCenter() {
   Object.assign(api,extra);
   tree.render(<Workbench/>);
   await until('unread across sessions',()=>textIncludes('2 条未读'));
+  if (!notify) throw Error('missing task notification navigation');
+  notify(crypto.randomUUID(),second.id);
+  await new Promise(resolve=>setTimeout(resolve,25));
+  if (opened.length || textIncludes('旧会话任务')) throw Error('foreign project notice opened');
   click('查看全部会话任务');
   await until('system notifications denied',()=>textIncludes('系统通知不可用') && textIncludes('旧会话任务'));
   const choose = (name:string) => Array.from(root.querySelectorAll('button')).find(node=>node.textContent?.includes(name))!.click();
+  const searchBox=()=>root.querySelector<HTMLInputElement>('[aria-label="搜索任务"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(searchBox(),'暂未提交的搜索条件');
+  searchBox().dispatchEvent(new Event('input',{bubbles:true}));
+  notify(projectId,second.id);
+  await until('click opens authorized exact run',()=>textIncludes('旧会话真实结果字段')
+    && !textIncludes('只读指令') && document.activeElement?.getAttribute('aria-label')==='任务中心');
+  if (opened.join()!==second.id || markers.length || attempts.length) throw Error('unexpected notification side effect');
+  click('返回原任务列表');
+  await until('notification return preserves search draft',()=>textIncludes('只读指令')
+    && !textIncludes('旧会话真实结果字段') && searchBox().value==='暂未提交的搜索条件');
+  revoked=true;
+  notify(projectId,second.id);
+  await until('revoked notice cannot reopen cached result',()=>textIncludes('当前账号无权')
+    && !textIncludes('旧会话任务') && !root.querySelector('[aria-label="任务详情"]'));
+  revoked=false;
+  click('返回原任务列表');
+  await until('return after revoked notice',()=>textIncludes('只读指令'));
+  click('重置筛选');
   choose('只读指令');
   await until('shared task',()=>textIncludes('项目共享 · 提交人') && textIncludes('下发指令'));
   if(textIncludes('代停运行') || textIncludes('取消运行') || textIncludes('会话数据 · 导出、归档与清理')) throw Error('unexpected shared action');
@@ -2441,6 +2475,7 @@ async function taskCenter() {
   click('刷新任务');
   await until('no revoked data',()=>textIncludes('当前账号无权') && !textIncludes('报表任务') && !textIncludes('任务失败原因'));
   tree.unmount();
+  if (notify !== undefined) throw Error('task notification listener survived logout');
   return true;
 }
 
