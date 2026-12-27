@@ -2318,7 +2318,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   wrongGrade='blocked';
   const drift=await client.experiment(rerun);
   assert.ok(drift.ok&&'manifest' in drift&&drift.manifest.blockers.includes('source_candidates'));
-  assert.equal((await client.experiment({...confirm,sha256:drift.manifest.sha256})).ok,false);
+  assert.deepEqual(await client.experiment({...confirm,sha256:drift.manifest.sha256}),{ok:false,error:'invalid_workbench_input'});
   wrongGrade='';
   const next=await client.experiment(rerun);
   assert.ok(next.ok&&'manifest' in next);
@@ -2327,6 +2327,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.deepEqual(next.manifest.draft.rerun_of,{experiment_id:read.id,sha256:manifest.sha256});
   assert.equal((await client.experiment(rerunConfirm)).ok,false);
   assert.deepEqual(await client.experiment(rerunConfirm),{ok:true,experiment:{...experiment,manifest:next.manifest}});
+  assert.deepEqual(await client.experiment(rerunConfirm),{ok:false,error:'invalid_workbench_input'});
   assert.equal(keys.length,4);
   assert.ok(keys[2]&&keys[2]===keys[3]&&keys[2]!==keys[0]);
   assert.deepEqual(bodies[2],bodies[3]);

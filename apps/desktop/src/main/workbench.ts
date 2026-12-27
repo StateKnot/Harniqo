@@ -926,7 +926,7 @@ export class DesktopWorkbench {
     if(previous?.sha256===next.sha256) next.trialIds=previous.trialIds;
     this.reviewedExperiments.set(plan.draft.experiment_id,next);
   }
-  private experimentPreview:{manifest?:ExperimentManifest;key:string;targets?:Target[]}|undefined;
+  private experimentPreview:{manifest?:ExperimentManifest;key:string;targets?:Target[]}|'changed'|undefined;
   private evaluationScopes=new Map<string,EvaluationProject>();
   private datasetDraft:{preview:DatasetPreview;dataset:DatasetImport;key:string}|undefined;
   private comparisonScopes=new Map<string,Pick<Target,'organization_id'|'project_id'>>();
@@ -1352,7 +1352,8 @@ export class DesktopWorkbench {
       // revive an earlier confirmation or an outstanding preview request.
       const changed=(t:Target)=>!isDeepStrictEqual(indexed.get(t.id),t);
       if (this.comparisonPreview?.targets.some(changed)) this.comparisonPreview=undefined;
-      if (this.experimentPreview?.targets?.some(changed)) this.experimentPreview=undefined;
+      const review=this.experimentPreview;
+      if (review!=='changed' && review?.targets?.some(changed)) this.experimentPreview='changed';
       this.targets = indexed;
       for (const [session, { target }] of this.branches) {
         const root = indexed.get(target.id);
@@ -2826,8 +2827,8 @@ export class DesktopWorkbench {
       }
       const current=this.experimentPreview;
       if(request.action!=='confirm') throw invalid();
-      if(!current?.manifest) throw new WorkbenchError('experiment_changed');
-      if(current.manifest.blockers.length||current.manifest.sha256!==request.sha256
+      if(current==='changed') throw new WorkbenchError('experiment_changed');
+      if(!current?.manifest||current.manifest.blockers.length||current.manifest.sha256!==request.sha256
         || projectPath(current.manifest.dataset)!==projectPath(scope)) throw invalid();
       const experiment=await post('',{draft:current.manifest.draft,sha256:current.manifest.sha256},current.key);
       if(!validExperiment(experiment)||!isDeepStrictEqual(experiment.manifest,current.manifest)||
