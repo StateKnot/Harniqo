@@ -160,7 +160,7 @@ export async function stepHermes({config, platform, a, local, save, input, readI
     if (local.inputDigest ? local.inputDigest!==manifestDigest : files.length>0) throw Error('native_input_changed');
     await prepareInputs(id,execution,async()=>({
       snapshotId:value.input_snapshot_id,
-      files:files.map(file=>({...file,read:requestSignal=>readInputFile(file,requestSignal,info.components)})),
+      files:files.map(file=>({...file,read:(requestSignal,offset)=>readInputFile(file,requestSignal,info.components,offset)})),
     }),signal);
     const attached = await execution.hermes.attach(id.nativeSessionId,undefined,signal);
     if (attached.nativeSessionId !== id.nativeSessionId || !await execution.assertLive(signal)) throw Error('native_binding_changed');

@@ -3393,12 +3393,22 @@
         },
         "responses": {
           "200": {
-            "description": "Verified input bytes, streamed only to the assigned Runner. Check the full digest before use.",
+            "description": "Full file or requested suffix from the frozen input. Verify the assembled size and SHA-256 before use.",
             "content": {
               "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Harniqo-Input-Offset": {
+                "description": "Echoed only for a suffix. Without this header the response starts at byte zero. Reject an unexpected or mismatched echo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 67108863
                 }
               }
             }
@@ -3421,6 +3431,17 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Identifier"
+            }
+          },
+          {
+            "name": "X-Harniqo-Input-Offset",
+            "in": "header",
+            "required": false,
+            "description": "Optional positive start byte confirmed by the assigned connector. Must be less than the frozen file size. Omit for the entire file.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 67108863
             }
           }
         ],

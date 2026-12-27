@@ -6,7 +6,7 @@ import { checkedBytes } from '../workbench-assets/store.ts';
 import { matchesLog, type NativeLog, validNativeText, validToolId, validToolName } from '../workbench-connector/event-protocol.ts';
 import {claimVerification,verificationMaterial,verificationArtifact,finishVerification} from './verification.ts';
 import { assignmentArtifacts } from './artifacts.ts';
-import { validArtifacts, validManifest, type ExecutionFile, FILE_MAX_BYTES } from '../workbench-connector/file-protocol.ts';
+import { inputSuffix, validArtifacts, validManifest, type ExecutionFile, FILE_MAX_BYTES } from '../workbench-connector/file-protocol.ts';
 import { TLSSocket } from 'node:tls';
 import type { Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -247,6 +247,9 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
     if (!assets) fail('UPSTREAM_UNAVAILABLE');
     const lookup=()=>readAssignmentInput(db,peer(req),epoch,body.build_id,policy,id(req.params),body.binding,id(req.params,'file_id'));
     const row=await lookup();
+    const start=req.headers['x-harniqo-input-offset'];
+    if (start!==undefined && (typeof start!=='string'||!/^[1-9][0-9]{0,7}$/.test(start)||Number(start)>=row.byteSize))
+      fail('VALIDATION_FAILED');
     const controller=new AbortController();
     reply.raw.once('close',()=>controller.abort());
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
@@ -257,7 +260,8 @@ export function createRunnerApi({ tls, authority, platform, db, operator, assets
     });
     // Chunked framing withholds the final HTTP terminator until checksum and
     // current assignment authority have both been rechecked.
-    return reply.type('application/octet-stream').send(Readable.from(stream,{objectMode:false,signal}));
+    if (start!==undefined) reply.header('x-harniqo-input-offset',String(start));
+    return reply.type('application/octet-stream').send(Readable.from(start===undefined ? stream : inputSuffix(stream,Number(start)),{objectMode:false,signal}));
   });
   app.post(path + 'artifacts', {bodyLimit:65536}, async req => {
     const b=req.body;

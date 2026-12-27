@@ -138,7 +138,7 @@ export async function startSupervisor(config,{signal,existingOnly=false,onIssue=
     const run=async()=>{
       if (!target?.connector) throw Error('restore_assigned_connector');
       await stepHermes({config,platform,a,local,connector:target.connector,signal:op,stopping,save:item=>update(a,item),
-        readInputFile:(file,signal,components)=>call(base+'input/'+file.uploadId,{...leaseRequest,components},{signal,binary:true,timeout:30000}),
+        readInputFile:(file,signal,components,inputOffset)=>call(base+'input/'+file.uploadId,{...leaseRequest,components},{signal,binary:true,inputOffset,timeout:30000}),
         sendEvents:batch=>call('/runner/v1/events:batch',batch,{signal:op}),
         publish:async(files,artifacts)=>{
           const missing=async()=>{

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:https';
+import { buffer } from 'node:stream/consumers';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -94,8 +95,17 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
     const brokerKey=randomBytes(32);
     const vmKeys=new Map([[createHash('sha256').update(brokerKey).digest('hex'),brokerKey]]);
     server=createRunnerApi({db:runner,vmKeys,assets:unreliable,authority,tls:{cert,key},platform:env.platform,pollMs:300});
+    const transfers:{offset:string|null;sent:number}[]=[];
     const receipts:string[]=[];
     server.addHook('onSend',async (req,reply,payload)=>{
+      // Simulate a Runner link that drops twice after 130000 bytes, well
+      // before a full connector chunk. Allow the third response to finish.
+      if (req.url.endsWith('/input/'+uploadedId) && reply.statusCode===200) {
+        const data=await buffer(payload as AsyncIterable<Uint8Array>);
+        const sent=transfers.length<2 ? Math.min(130000,data.length) : data.length;
+        transfers.push({offset:req.headers['x-harniqo-input-offset']?.toString()??null,sent});
+        return data.subarray(0,sent);
+      }
       if (req.url==='/runner/v1/events:batch' && reply.statusCode===200) {
         receipts.push(String(payload));
         if (receipts.length===1) {reply.code(503);return '{}';}
@@ -294,6 +304,8 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
       assert.ok(!['cancelled','failed'].includes(item.run.state),item.run.state);return false;
     });
     assert.equal(starts,1);
+    assert.deepEqual(transfers,[{offset:null,sent:130000},{offset:'130000',sent:130000},{offset:'260000',sent:40123}]);
+    console.log(JSON.stringify({scope:'M2-07 frozen input replay',transfers,starts,verified:inputBytes.length}));
     assert.ok(stops>=1);
     const {events:feed}=await client(env.projectUrl+'/runs/'+run_id+'/events?after=0&limit=100') as {events:{
       source?:{type:string;payload:{text?:string}};platform?:{type:string;payload:{state?:string;activity_state?:string}}}[]};

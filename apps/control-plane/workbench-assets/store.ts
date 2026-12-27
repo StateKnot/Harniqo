@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
-import { validFileLabel } from '../workbench-connector/file-protocol.ts';
+import { inputSuffix, validFileLabel } from '../workbench-connector/file-protocol.ts';
 import { RunStoreError } from '../workbench-store/index.ts';
 import type { Principal, ProjectPrincipal } from '../workbench-store/index.ts';
 import { ObjectStoreError } from './object-store.ts';
@@ -355,7 +355,10 @@ export function createInputSnapshotLoader(db:Db,store:ObjectStore):InputSnapshot
     const rows=await scoped(db,identity,async tx=>{await assigned(tx,identity);return snapshot(tx,identity,identity.inputSnapshotId);});
     return {snapshotId:identity.inputSnapshotId,files:rows.map(row=>({uploadId:row.id,filename:row.filename,
       mediaType:row.media_type,byteSize:row.size_bytes,sha256:row.sha256,
-      async read(readSignal:AbortSignal) {await authorize();return checkedBytes(await store.get(row.object_key!,readSignal),row,readSignal,authorize);},
+      async read(readSignal:AbortSignal,offset:number) {
+        await authorize();
+        return inputSuffix(checkedBytes(await store.get(row.object_key!,readSignal),row,readSignal,authorize),offset);
+      },
     }))};
   };
 }

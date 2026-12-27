@@ -4,13 +4,14 @@ import { pipeline } from 'node:stream/promises';
 import { request } from 'node:https';
 import { open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inputSuffix } from '../../control-plane/workbench-connector/file-protocol.ts';
 import { privateFile } from './state.mjs';
 
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 export function transport(origin, trustedPlatformCa) {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password) throw Error('invalid_runner_origin');
-  return async function post(path, body, { identity, token, signal, timeout=12000, binary=false, upload }={}) {
+  return async function post(path, body, { identity, token, signal, timeout=12000, binary=false, inputOffset=0, upload }={}) {
     const bytes = Buffer.from(JSON.stringify(body));
     const limit = path.endsWith('/complete') ? 12*1024*1024+8192 : path==='/runner/v1/events:batch' ? 512*1024 : 65536;
     if (!path.startsWith('/runner/v1/') || bytes.length > limit) throw Error('invalid_request');
@@ -20,6 +21,7 @@ export function transport(origin, trustedPlatformCa) {
       headers:upload ? {'content-type':'application/octet-stream','content-length':upload.byteSize,accept:'application/json',
         'x-harniqo-build-id':body.build_id,'x-harniqo-platform-epoch':body.binding.platform_epoch,
         'x-harniqo-lease-generation':String(body.binding.lease_generation)} : {'content-type':'application/json', accept:binary?'application/octet-stream':'application/json','content-length':bytes.length,
+        ...(inputOffset ? {'x-harniqo-input-offset':String(inputOffset)} : {}),
         ...(token ? {authorization:'Bearer '+token} : {})} };
     return await new Promise((resolve,reject) => {
       const req = request(new URL(path,url),options,async res => {
@@ -32,7 +34,10 @@ export function transport(origin, trustedPlatformCa) {
           if (binary) {
             if (res.statusCode!==200 || res.headers['content-type']!=='application/octet-stream'
               || res.headers['content-encoding']) throw Error('invalid_input_stream');
-            resolve(res);
+            const echoed=res.headers['x-harniqo-input-offset'];
+            if (echoed!==undefined && (!inputOffset || echoed!==String(inputOffset))) throw Error('invalid_input_offset');
+            // Old control planes ignore the request header and send the full file.
+            resolve(inputOffset && echoed===undefined ? inputSuffix(res,inputOffset) : res);
             return;
           }
           const pieces = [];

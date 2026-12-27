@@ -12,12 +12,11 @@ export async function prepareInputs(identity: AssignmentIdentity, execution: Aut
     let offset = progress.files.find(f => f.uploadId === file.uploadId)?.offset;
     if (offset === undefined || offset > file.byteSize) throw new Error('execution_input_offset_mismatch');
     if (offset === file.byteSize) continue;
-    let read = 0;
-    for await (const raw of await file.read(signal)) {
+    for await (const raw of await file.read(signal, offset)) {
       signal.throwIfAborted();
-      const data = Buffer.from(raw); const start = Math.max(0, offset - read); read += data.length;
-      if (read > file.byteSize) throw new Error('execution_input_size_mismatch');
-      for (let index = start; index < data.length; index += FILE_CHUNK_BYTES) {
+      const data = Buffer.from(raw);
+      if (offset + data.length > file.byteSize) throw new Error('execution_input_size_mismatch');
+      for (let index = 0; index < data.length; index += FILE_CHUNK_BYTES) {
         const chunk = data.subarray(index, index + FILE_CHUNK_BYTES);
         const receipt = await execution.files.write(file.uploadId, offset, chunk.toString('base64'), signal);
         if (receipt.offset !== offset + chunk.length) throw new Error('execution_input_offset_mismatch');

@@ -51,6 +51,8 @@ OpenAPI API 路径仍为 `/v1`，它与契约草稿 SemVer 是不同维度。Sch
 
 执行连接器通过双向 TLS 返回 `ExecutionComponents`。新指令及每个输入文件使用 `RunnerInputRequest`，包含原租约、Runner 构建标识和连接器声明的两个组件。执行代理须满足平台最低版本，两个组件均须支持当前契约和受支持的软件版本系列。控制面在读取前复核。旧版仅带租约的请求返回 `VERSION_INCOMPATIBLE`。构建摘要用于标识实际模块，不能单独证明镜像可信。已有执行的停止、回执查询和回收沿用原授权。[协调升级](../../deploy/workbench/runner-api.md#execution-component-upgrade)
 
+`POST /runner/v1/assignments/{assignment_id}/input/{file_id}` 可携带 `X-Harniqo-Input-Offset`。仅传连接器对当前 Attempt、快照和文件确认的已写字节数，十进制正整数且小于文件长度。首次请求省略，已写完的文件直接核验。响应为 200，回显相同偏移时正文从该字节开始，未回显时从文件起点开始。意外或不匹配的回显须拒绝。每次请求均核对当前租约和完整对象，连接器封存前再核对组装后的文件长度及 SHA-256。
+
 项目部署管理入口先读取 `GET /v1/workbench/deployment-projects` 列出当前组织中可管理的项目，再读取 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments` 选择该项目中的部署。两者都支持 UUID 游标和每页 1–50 项。管理目录包含没有个人会话的管理员和没有部署的项目；个人工作台目录继续按本人的会话和执行权限返回。
 
 平台使用 `GET /v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/admission` 返回当前接单策略、修订和当前成员的管理权限。获准成员使用 `PUT`、`Idempotency-Key` 和 `expected_revision` 变更策略。排空状态下，新命令收到 `DEPLOYMENT_DRAINING`，已受理命令可继续执行、取消及用原键查询。同键重放返回原操作回执；最新策略从 GET 读取。陈旧修订返回 `REVISION_CONFLICT`。恢复接单后仍须通过实际运行端健康和授权检查。

@@ -38,6 +38,15 @@ export function artifactManifest(files: readonly ExecutionFile[]): string {
   return JSON.stringify([...files].sort((a, b) => a.uploadId.localeCompare(b.uploadId)).map(file =>
     [file.uploadId, file.filename, file.mediaType, file.byteSize, file.sha256]));
 }
+// Consume the entire checked source, including the prefix. The connector
+// verifies the assembled snapshot again before exposing it to the Harness.
+export async function* inputSuffix(source: AsyncIterable<Uint8Array>, offset: number) {
+  for await (const chunk of source) {
+    if (offset < chunk.byteLength) yield chunk.subarray(offset);
+    offset = Math.max(0, offset - chunk.byteLength);
+  }
+}
+
 export function validChunk(data: unknown): data is string {
   if (typeof data !== 'string' || data.length > Math.ceil(FILE_CHUNK_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)) return false;
   const bytes = Buffer.from(data, 'base64');

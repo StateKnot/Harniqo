@@ -16,7 +16,9 @@ export type { AssignmentIdentity, HermesJob } from './store.ts';
 
 export type ExecutionArtifact = ExecutionFile & { read(signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> };
 export type InputSnapshotLoader = (identity: Readonly<AssignmentIdentity>, signal: AbortSignal) =>
-  Promise<{ snapshotId: string; files: ExecutionArtifact[] }>;
+  Promise<{ snapshotId: string; files: (ExecutionFile & {
+    read(signal: AbortSignal, offset: number): Promise<AsyncIterable<Uint8Array>>;
+  })[] }>;
 export type ArtifactPublisher = (identity: Readonly<AssignmentIdentity>, artifacts: ExecutionArtifact[], signal: AbortSignal) => Promise<void>;
 
 export type AuthorizedExecution = {
