@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-27",
+  "task": "M5-06",
+  "status": "IN_PROGRESS",
+  "related": {
+    "M4-07": "IMPLEMENTED",
+    "M0-07": "IN_PROGRESS"
+  },
+  "source": "2b55e7d7ef12e0c70ad8276d0399adc2a725d248",
+  "environment": {
+    "platform": "macOS 26.6.2 arm64",
+    "node": "24.22.1",
+    "python": "3.12.13",
+    "electron": "45.2.1"
+  },
+  "scope": "Local controlled evidence and an isolated unsigned app launch. No installed client, real Harness, model, VM or billing acceptance.",
+  "regression": {
+    "matrix_and_host_tests_passed": 16,
+    "contract_fixtures_passed": 631,
+    "release_notes_check": "passed",
+    "cases": [
+      "file",
+      "code",
+      "approval"
+    ],
+    "commands": [
+      "check",
+      "preview",
+      "match",
+      "preflight",
+      "verify"
+    ],
+    "checked": [
+      "Independently reviewed support digest and source, separate effective and platform configuration bindings, exact native release/model and required capabilities.",
+      "Distinct session, workspace, run and attempt identities, recorded served model, input and exported output and artifact hashes."
+    ],
+    "rejected": [
+      "Missing or inconsistent platform binding, stale source, unsupported selected candidate, policy mismatch.",
+      "Reused execution identities, missing or mismatched model, changed input or output, truncated artifact list, mismatched metrics attempt."
+    ]
+  },
+  "unsigned_package": {
+    "rendered": true,
+    "isolation_checked": true,
+    "connection": "disconnected",
+    "installed": false,
+    "receipt_sha256": "57ecc22a7e3c1187f28c732519ed1761ef6a03bbf3e8582cb57aa0e15764ab1b",
+    "asar_sha256": "6925e9c56e573e2b025000138a4912529ef70d965cf23d645aa902d12dc77d38"
+  },
+  "prior_ci": {
+    "source": "5e88a1f38606440b6fd914e0c67e5b415644dc0e",
+    "desktop_run": 52044096827,
+    "contract_run": 52044096842,
+    "result": "Both workflows failed. Hosted macOS arm64 packaging and macOS contract jobs cancelled before executing steps. Local results are separate."
+  },
+  "remaining": [
+    "Both SSH routes timed out. Before changes verify recovery point, source, migration 135, resources, isolation and installed M2 path.",
+    "Obtain reviewed evidence for three installed stable native integrations, then run all three comparisons, failures, cancellation, artifact and approval checks, independent scoring, event and charge reconciliation and desktop reuse/export. M6-08 still requires 180 real trials."
+  ]
+}
