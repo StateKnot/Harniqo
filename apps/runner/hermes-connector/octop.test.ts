@@ -293,6 +293,31 @@ for (const mode of ['changed','outside','lost','disabled']) test('Octop fences a
   assert.equal(s.decisions.length,mode==='lost'?1:0);
 });
 
+test('Octop can recheck a write followed by a reasoning-only history projection',async t=>{
+  const {settings:s,input,open,observe}=await runtime(t,true);
+  const {nativeRunId:id}=await open().start(input);
+  const waiting=await observe(id);
+  assert.equal(waiting.status,'waiting_for_approval');
+  assert.ok(waiting.approval);
+  const projection={role:'assistant',content:[{type:'thinking',thinking:'fixture'}]};
+  s.lines.push(projection);
+  const client=open();
+  assert.deepEqual(await observe(id),waiting);
+  s.lines.push(message('assistant','unexpected reply'));
+  await assert.rejects(client.respondApproval(id,input.nativeSessionId,waiting.approval,'allow',Date.now()+4000),
+    /octop_reply_unconfirmed/u);
+  assert.deepEqual(s.decisions,[]);
+  s.lines.pop();
+  await client.respondApproval(id,input.nativeSessionId,waiting.approval,'allow',Date.now()+4000);
+  const completed=await observe(id);
+  assert.equal(completed.status,'completed');
+  assert.equal(completed.output,'reply-1');
+  assert.deepEqual(s.decisions,['approve']);
+  client.writerExited(id,input.nativeSessionId);
+  projection.content[0]!.thinking='changed';
+  assert.equal(await client.hasNativeSession(input.nativeSessionId,AbortSignal.timeout(2000)),false);
+});
+
 test('Octop refuses to submit an approval if ownership changes during pending history lookup',async t=>{
   const {settings:s,input,open,observe}=await runtime(t,true);
   const {nativeRunId:id}=await open().start(input);

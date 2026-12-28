@@ -51,7 +51,7 @@
     "test": "apps/runner/hermes-connector/octop.test.ts",
     "guide": "deploy/workbench/octop.md",
     "limitations": "完整服务，按用户、专家与线程绑定。停止不保证撤回供应商请求。",
-    "adapter_sha256": "bd27351179208086835242ec737821782ff8e01ae5adde14462365fe6e3d1363",
+    "adapter_sha256": "5b245b6f4cf42e4d86a94f2186cd59360bbc465f15e5bf7efa3daf86db8f745f",
     "adapter_version": "0.1.0"
   },
   {

@@ -51,7 +51,11 @@ type Line={role:'user'|'assistant'|'internal';text:string;writes?:string[];call?
 function line(message:Json,files:boolean):Line {
   const role=message.role;
   const identity=role==='assistant'?{call:messageKey(message.id)}:{};
-  if (files && (role==='tool' || (role==='assistant' && list(message.content).some(b=>b.type==='tool_use')))) {
+  // Octop may project an additional reasoning-only row after the pending
+  // tool call. Bind it to the history digest without treating it as a reply.
+  const assistant=files && role==='assistant'?list(message.content):[];
+  if (files && (role==='tool' || assistant.some(b=>b.type==='tool_use')
+    || (assistant.length>0 && assistant.every(b=>b.type==='thinking')))) {
     const blocks=list(message.content);
     if (!blocks.length) throw invalid();
     for (const block of blocks) {
