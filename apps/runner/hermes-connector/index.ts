@@ -494,7 +494,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
         if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
         if (stored.observedRun?.status === 'completed' || stored.phase === 'terminal') return stored.observedRun;
         const deadline = stored.phase === 'running' && !stored.stopRequested
-          && (!stored.observedRun || ['queued','running','waiting_for_approval'].includes(stored.observedRun.status))
+          // A queued or unobserved admission can dispatch after a native owner restart.
+          && (stored.observedRun?.status === 'running' || stored.observedRun?.status === 'waiting_for_approval')
           && await options.authority.deadlineStopped?.(assignment, signal);
         const native: HermesRun = deadline ? {
           nativeRunId: stored.nativeRunId, nativeSessionId: assignment.nativeSessionId,

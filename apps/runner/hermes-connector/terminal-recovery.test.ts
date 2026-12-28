@@ -36,7 +36,7 @@ before(async () => {
 });
 after(async () => { if (directory) await rm(directory, { recursive: true, force: true }); });
 
-async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'running') {
+async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'running' | 'queued') {
   const root = join(directory, randomUUID()); const state = join(root, 'state'); const workspace = join(root, 'workspace');
   await mkdir(state, { recursive: true, mode: 0o700 }); await mkdir(workspace, { mode: 0o700 });
   initializeConnectorState(state);
@@ -48,7 +48,7 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
     !['runId', 'commandId', 'attemptId', 'leaseGeneration', 'nativeSessionId', 'inputSnapshotId'].includes(name))) as HermesConnectorOptions['binding'];
   const nativeRunId = 'run_' + 'e'.repeat(32);
   const counts = { authorize: 0, attach: 0, start: 0, inspect: 0, reply: 0, stop: 0 };
-  const current = { deadline: false, expired: false, nativeAlive: true, loseStop: false, stopAllowed: true };
+  const current = { resume: false, matches: true, acknowledged: 0, deadline: false, expired: false, nativeAlive: true, loseStop: false, stopAllowed: true };
   const profile: HermesConnectorOptions = {
     tls: { ca, cert, key }, controllerFingerprint256: new X509Certificate(clientCert).fingerprint256,
     binding, stateDirectory: state, ...(withFiles ? { workspaceDirectory: workspace } : {}),
@@ -58,7 +58,8 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
         return { expiresAt: Date.now() + 30_000 }; },
       async deadlineStopped(actual) { assert.deepEqual(actual,identity); return current.deadline; },
       async authorizeStop() { return current.stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
-      async hasNativeSession() { assert.fail('recovery cannot attach a session'); },
+      async hasNativeSession() { assert.ok(current.resume); return true; },
+      async retireUnstarted() { assert.ok(current.resume); return true; },
       async confirmTerminal() { assert.fail('recovery must use the existing stop authority'); },
       async requestStop(a, id) {
         assert.deepEqual(a, identity); assert.equal(id, nativeRunId); counts.stop++; current.nativeAlive = false;
@@ -67,6 +68,18 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
       },
     },
     hermes: {
+      async verifyHistory(session, expected) {
+        assert.ok(current.resume);
+        assert.equal(session, identity.nativeSessionId);
+        const turns = [...expected];
+        assert.equal(turns.length, 1);
+        return current.matches && turns[0]!.matchesInput('one exact run');
+      },
+      async acknowledgeDeadline(id, session) {
+        assert.equal(id, nativeRunId); assert.equal(session, identity.nativeSessionId);
+        current.acknowledged++;
+        return true;
+      },
       async attach(nativeSessionId) { counts.attach++; return { nativeSessionId }; },
       async start() { counts.start++; return { nativeRunId, replayed: false }; },
       async inspect(id, nativeSessionId) {
@@ -195,4 +208,38 @@ test('a host-enforced deadline survives connector restart and a lost stop acknow
     assert.equal(f.counts.start, 1);
     assert.equal(f.counts.stop, 2);
   } finally { await f.close(); }
+});
+
+test('host exit cannot settle a queued admission which could still dispatch on native restart', async () => {
+  const f = await fixture(false, 'queued');
+  try {
+    assert.equal((await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal)).status, 'queued');
+    f.current.expired = true; f.current.nativeAlive = false; f.current.deadline = true;
+    await f.restart();
+    const recovered = await f.open(f.identity, f.signal); assert.ok(recovered);
+    await assert.rejects(recovered.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal));
+    assert.equal(await recovered.confirmTerminal(f.nativeRunId, f.signal), null);
+    assert.equal(f.counts.stop, 0);
+  } finally { await f.close(); }
+});
+
+test('only a new admission with verified history can close the prior deadline in Hermes', async t => {
+  for (const matches of [false, true]) await t.test('history matches=' + matches, async () => {
+    const f = await fixture(false, 'running');
+    try {
+      await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal);
+      f.current.deadline = true; f.current.nativeAlive = false;
+      await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal);
+      assert.ok(await f.execution.confirmTerminal(f.nativeRunId, f.signal));
+      await f.restart();
+      assert.equal(f.current.acknowledged, 0);
+      f.current.resume = true; f.current.matches = matches;
+      const next = await f.open({ ...f.identity, runId: randomUUID(), commandId: randomUUID(),
+        attemptId: randomUUID(), leaseGeneration: 2 }, f.signal);
+      assert.ok(next);
+      assert.equal(await next.hasNativeSession(f.signal), matches);
+      assert.equal(f.current.acknowledged, matches ? 1 : 0);
+      assert.equal(f.counts.start, 1);
+    } finally { await f.close(); }
+  });
 });

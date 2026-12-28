@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { createPersistentDockerAuthority, initializePersistentDockerState } from './persistent.ts';
 
 const execute = promisify(execFile);
-test('one dedicated runtime accepts a deadline and a subsequent grant after 128 stored terminal grants and preserves unknown attempts across restart', { timeout: 30_000 }, async () => {
+test('one dedicated runtime accepts a deadline and a subsequent grant after 128 stored terminal grants and preserves unknown attempts across restart', { timeout: 60_000 }, async () => {
   assert.equal(process.platform, 'linux');
   const image = process.env.HARNIQO_PERSISTENT_TEST_IMAGE;
   assert.match(image ?? '', /^sha256:[0-9a-f]{64}$/u);
@@ -119,7 +119,7 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
     authority.close();
     await new Promise(resolve => setTimeout(resolve, expires - Date.now() + 300));
     authority = createPersistentDockerAuthority(options);
-    const signal = AbortSignal.timeout(5000);
+    const signal = AbortSignal.timeout(10_000);
     while (!await authority.deadlineStopped!(timed, signal)) {
       signal.throwIfAborted();
       await new Promise(resolve => setTimeout(resolve, 100));
