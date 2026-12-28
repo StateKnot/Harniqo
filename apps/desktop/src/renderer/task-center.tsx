@@ -121,7 +121,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
     {issue && <p role="alert">{message(issue)}</p>}
     {!issue && !run && <p>正在读取任务…</p>}
     {run && <>
-      <RunProgress run={run} label={labels[run.state]} disconnected={offline || !!issue}/>
+      <RunProgress run={run} harness={task.harness} label={labels[run.state]} disconnected={offline || !!issue}/>
       <div className="workbench-turn"><h4>下发指令</h4><p>{run.prompt ?? task.promptPreview}</p></div>
       {!run.historyRemoved && !offline && !issue && <RunInputs onAccessLost={discard} key={run.id} runId={run.id} projectId={task.projectId} message={message}/>}
       {run.message && <p>{run.message}</p>}

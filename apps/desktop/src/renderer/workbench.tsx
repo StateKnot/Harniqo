@@ -1049,7 +1049,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </div>}
           <div aria-live="polite" tabIndex={-1}>
             {!run && !detail?.issue && <p>正在读取运行详情…</p>}
-            {run && <RunProgress run={run} disconnected={detail?.issue === 'business_unavailable'} label={statusLabels[run.state]} />}
+            {run && <RunProgress run={run} harness={deployment.harness} disconnected={detail?.issue === 'business_unavailable'} label={statusLabels[run.state]} />}
             {run && <PendingLink run={run.id} state={run.state} attempt={run.identity?.attemptId} label="查看本次待办"/>}
             {run?.message && <p className="workbench-run-message">{run.message}</p>}
             {run?.preview && !isTerminal(run.state) && <div className="workbench-turn">

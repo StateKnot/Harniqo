@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useRunPage } from './use-run-page';
-import type { HarnessRun, RunEvent, RunEventsPage } from '../shared/interface';
+import type { HarnessDeployment, HarnessRun, RunEvent, RunEventsPage } from '../shared/interface';
 
 const toolOutcomes = { succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消' } as const;
 const captureIssues = {
@@ -11,7 +11,9 @@ const captureIssues = {
 
 const childStates = { started:'开始', completed:'完成', failed:'失败', timeout:'超时', cancelled:'已取消', unknown:'结果未知' };
 
-export function RunProgress({run, disconnected, label}: {run:HarnessRun; disconnected:boolean; label:string}) {
+export function RunProgress({run, disconnected, label, harness}: {
+  run:HarnessRun; disconnected:boolean; label:string; harness?:HarnessDeployment['harness'];
+}) {
   const tools = run.activeTools ?? [];
   const children = run.activeChildren ?? [];
   const live = !disconnected && run.state === 'running';
@@ -26,6 +28,8 @@ export function RunProgress({run, disconnected, label}: {run:HarnessRun; disconn
   }
   return <>
     <p className="workbench-run-status">{status}</p>
+    {!disconnected && harness === 'hermes' && run.state === 'cancelled' && run.identity?.nativeRunId &&
+      <p>在同一会话继续对话时，Hermes 可能需要等待最多 5 分钟才能释放会话锁。下一条指令受理后无需重发。</p>}
     {live && (tools.length > 0 || children.length > 0) && <ul aria-label="当前执行步骤">
       {tools.map(tool => <li key={'tool-' + tool.callId}><bdi>{tool.name}</bdi> · <bdi>{tool.callId}</bdi></li>)}
       {children.map(id => <li key={'child-' + id}>子任务 · <bdi>{id}</bdi></li>)}

@@ -872,6 +872,14 @@ async function retainedActivity() {
   await until('approval overrides last observation', () => textIncludes('等待审批') && !textIncludes('read_file'));
   tree.render(<RunProgress run={executing} disconnected label="执行中" />);
   await until('disconnect suppresses stale activity', () => textIncludes('状态未知') && !textIncludes('read_file') && !textIncludes('sa-0'));
+  const cancelled = { ...live, state: 'cancelled' as const,
+    identity: { sessionId, workspaceId:crypto.randomUUID(), inputSnapshotId:crypto.randomUUID(), nativeRunId:'native-turn' } };
+  tree.render(<RunProgress run={cancelled} harness="hermes" disconnected={false} label="已取消"/>);
+  await until('Hermes interrupted session', () => textIncludes('最多 5 分钟') && textIncludes('无需重发'));
+  tree.render(<RunProgress run={cancelled} harness="opencode" disconnected={false} label="已取消"/>);
+  await until('other runtimes have no Hermes delay', () => !textIncludes('会话锁'));
+  tree.render(<RunProgress run={{...live,state:'cancelled'}} harness="hermes" disconnected={false} label="启动前已取消"/>);
+  await until('no native admission', () => textIncludes('启动前已取消') && !textIncludes('会话锁'));
   tree.render(<RunActivity run={{ ...run, activityState: 'truncated', eventsPruned: true,
     tools: [{ callId: 'read_attachment', outcome: 'succeeded', elapsedMs: 15 }] }} />);
   await until('history gap and retained tools', () => textIncludes('记录有缺口') && textIncludes('已过保留期')
