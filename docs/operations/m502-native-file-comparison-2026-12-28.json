@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-28",
+  "task": "M5-02",
+  "related_tasks": [
+    "M5-01",
+    "M5-03",
+    "M5-04",
+    "M5-05",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-17"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "7c8efec2aee1908372fb6df5e8980f675e161e2a",
+  "previous": "600797658aae6fdeead312bf46ebc974a41d48ca",
+  "defect": {
+    "symptom": "The operator CLI timed out at 90 seconds on runtime add-comparison-worker. The PostgreSQL migrator was idle in a transaction after BEGIN, waiting for the client, with no blocking PID. No comparison had started.",
+    "cause": "The entry module awaited main(), which awaited manageRuntime(), which awaited the same entry module to load validateSeed. Importing manageRuntime directly in prior coverage missed this entry point.",
+    "fix": "Moved seed validation to a module without CLI startup dependencies. Retained the bootstrap export and the existing input checks.",
+    "regression": "Spawned the actual CLI with private fixture files and a stub database connection. Before, Node exited with code 13 for an unsettled top-level await. After, it returned INVALID_SEED and exited with code 1. The macOS runtime matrix and provisioning tests passed 28/28 after enabling the required loopback listener. Initial sandbox run refused the local bind.",
+    "private_sha256": {
+      "cli_before": "5c46f8ac0c144cc9e8d8c0e84821493a6866bce14ad1df7d67747598285753a2",
+      "cli_after": "f3cd9b4b1c9a56f3c7cfeca41fa11a652f06519158e65c7b76a2b0c051ec8914",
+      "regression": "7a0fae1a53f3e8e5dd25df5fb8fc26be52e76b9794a4ac62f8993dcbfc91d2ad",
+      "site_timeout": "9cc1d0c3e61bdfbdf39d77bae366edb8c41d0081966b775360bd20a3018f39fc",
+      "fixture_network": "eedc966c003f8be95d77c54619a94c5e99b0fa6e6f2e8e1af213485d9f4f30a8"
+    }
+  },
+  "environment": "Designated Ubuntu amd64, Node 24.22.1, disposable PostgreSQL, object storage, test issuer, TLS API, shared Worker, mTLS, native Docker services and a preview fixture catalog. First fixture still expected the smaller bridge network. Corrected the temporary private forwarder to require the current internal network, container image, ID and subnet before resuming. No external port or persistent service changes.",
+  "procedure": [
+    "After the fix all three runtime pin-comparison and add-comparison-worker CLI calls completed against the temporary database. The configuration comparison was created with a single 89-byte snapshot and three independent dedicated slots. Kept the actual runtime differences and preview status. The disk value represents shared filesystem capacity, not a reserved quota. These isolated profile fixtures do not attest production limits.",
+    "Verified harness mode blocked the incompatible conditions and rejected creation with 422. Configuration mode reported the differences and no blockers. Repeated the create, start and choice commands with their original idempotency keys. Reopened the saved plan and observed all three candidates running at the same time.",
+    "Each run used the correct fresh session and workspace, one authorized native attempt and one release. The same immutable snapshot was read via native tools. Candidate details, release IDs, configuration hashes, output hashes, histories and the JSON report matched. Selected the first exact answer in candidate order in this test project. The selection appeared once in the export and makes no ranking claim."
+  ],
+  "result": {
+    "runs": [
+      {
+        "harness": "hermes",
+        "state": "succeeded",
+        "events": 14,
+        "seconds": 29.2,
+        "requests": 3,
+        "no_retries": true,
+        "read_all": true,
+        "exact": true,
+        "approvals": 0,
+        "outputs": 0,
+        "choice": 1,
+        "response_group": true
+      },
+      {
+        "harness": "openclaw",
+        "state": "succeeded",
+        "events": 15,
+        "seconds": 33.42,
+        "requests": 3,
+        "no_retries": true,
+        "read_all": true,
+        "exact": true,
+        "approvals": 0,
+        "outputs": 0,
+        "choice": 0,
+        "response_group": true
+      },
+      {
+        "harness": "opencode",
+        "state": "succeeded",
+        "events": 12,
+        "seconds": 21.25,
+        "requests": 3,
+        "no_retries": true,
+        "read_all": true,
+        "exact": true,
+        "approvals": 0,
+        "outputs": 0,
+        "choice": 0,
+        "response_group": true
+      }
+    ],
+    "calls": 9,
+    "differences": [
+      "parameters_sha256",
+      "environment_sha256",
+      "limits",
+      "required_capabilities",
+      "capabilities"
+    ],
+    "private_sha256": {
+      "bound.jsonl": "bc1ff3d52ec3906aac88fddc989c12eb318ccc318a5c4e88ec56af96cea64d70",
+      "checked.tsv": "b8dfb1b2c736e78d39d7ec3974eef66790aaf4e0b1c982722e2f9fcfcd5ce6d5",
+      "allocation.json": "361b45c182ad3fa1c01dcd6e56007ecab4284b02e3b5168718be1bff3fc5d267",
+      "roots.json": "1f193d80e9a9b8e9197175021ad056fe444b7e12ebc13441ec6b3f787363bd3a",
+      "tool.jsonl": "8db7d97f132ac99f331677a4ee7b75493b0c5aaad21339201666b30d1f701fcb",
+      "requests.jsonl": "c9bd59472f1b9ad73770a606d184fe97ab013288d42a5828a500bd03cee0eac1",
+      "comparison.json": "58c6b6324ddf22c706c856c01ecd5549b5382fa61326a00219f5a0e4bc4f7db6",
+      "progress.json": "772f59b96b7448eae473832905288817364fb4d850a6491471b6caca027beef2",
+      "runs.json": "c03e2579cb71af66908157b20a7b0f09c7cfbee9dc200c3f7ed4686ac5f4a8e0",
+      "result-0.json": "883e6df36eb47ed2d8d98d09254e9cef7cc0a983c2556891aad6ceb6e98b5599",
+      "result-1.json": "48cdd9ae9e51e156fed0e6c877461eaba159a68cd3f26c4ad9ddfc637cb62c6e",
+      "result-2.json": "67835b04323359ed4aa0239260f8f5676e7b5f2e2ea3b3a893d6ebef0876aefa",
+      "report.json": "eae87e96814c018c527253b17376c73b2dbd45acefd05a36417faca7c0e7ae4a",
+      "run.log": "2e81d51598616ebe51bba349cab65795441f35b31f89c9ef31a98c22c5832a3e",
+      "../start.py": "56be330dcb54a2ec6f8b8415859fb4f8ba13ab7eb50bfbb2a0c808895ec4f4ae",
+      "../site.py": "61ae4b60c43c35ab20f0e4a6ce493e11657b5121638917c087beaa67183dfb4f",
+      "../run.mjs": "d885e7dabb2eb83b9f5c86d64037a990e7943418fa788dece32ebe857c1248b6",
+      "../lifecycle.log": "76c1aff067eb773917f3e20f13ab9a3c1e771d56a4c55b7e9a10b935453c9105"
+    }
+  },
+  "model": "The approved AgentOS route and exact backend-header verification used in m407-gateway-backend-2026-12-28.json. Nine distinct gateway calls and three exact East=55,West=60 outputs. Group labels preserved. Gateway traffic through a buffered relay, so the durations are not comparative performance numbers.",
+  "limits": [
+    "M5-06 remains IN_PROGRESS. Fixture release catalog, no stable release attribution. This tests live API execution. No installed comparison UI, independent supplier invoice, production tenant isolation or complete AC-17 outcome is claimed.",
+    "The original report showed the split for Hermes and unknown splits for OpenClaw and OpenCode. The latter adapters supply totals when available. This run predates the total-count projection in migration 139 and is not proof of that fix. See the separate regression evidence."
+  ],
+  "cleanup": "Eight temporary containers released and site cleanup completed."
+}

@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-28",
+  "task": "M5-04",
+  "related_tasks": [
+    "M5-02",
+    "M5-03",
+    "M5-05",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-17"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "394358005b2180e03acdd04c908712e1ad89dd64",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "issue": "The preceding live three-way comparison could display split counts only. OpenCode and OpenClaw adapters report a total if available. The comparison metrics projection omitted that column.",
+  "change": "Migration 139 includes the actual Attempt total under the existing membership and retention rules. The renderer and JSON report keep the total independent of both split counters. Optional on older records. No inference of costs or missing counts. Coordinate the desktop and API upgrade before applying the new migration.",
+  "checks": {
+    "mac": "Node 24.22.1 macOS arm64, Electron 45.2.1. Desktop main, renderer, tests and control plane TypeScript passed. OpenAPI, JSON Schema, 632 contract cases and release checks passed. The initial renderer test failed. A second failure exposed a fixture that only set the total before reconnect. The corrected test checks both cards after reconnect, including an older record with a missing total.",
+    "server": "Temporary PostgreSQL 17 instance on the designated Ubuntu host. workbench-routes.integration.ts passed, including analysis and export of a 125-token total with no split, a missing total for another candidate, unknown model cost and later split 100/25. The test instance was released.",
+    "private_sha256": {
+      "renderer_before": "082146d83a94042aa0ffbb3c65e76d57b3058a7ad68b40040fd9281413f428e9",
+      "renderer_fixture": "53795f658d9b517a0c399c154d065b78e7e6006cf3a45964436bdc41ae2f98b6",
+      "renderer_after": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "contracts": "3cc9671e4ad5470b4fad7f05bed14e5cdf29c7ffa48574d76107ade318557487",
+      "routes": "b8e7394ff501843367469636d65a1d5bc033d34be4f8e0187a6b471ad144ac6d"
+    }
+  },
+  "fault_comparison": {
+    "scope": "Designated Ubuntu server, isolated HTTPS API and real dedicated native services. New PostgreSQL with migration 139. One three-candidate configuration Comparison with an identical marker prompt and no attachments. Preview releases. Controlled local HTTPS responder without a gateway key or paid calls.",
+    "procedure": [
+      "The Hermes response supplied a different model. The recorded failure category was model_mismatch. OpenClaw was cancelled only after its model request was observed and it was running. Submitted the same cancellation key twice. No discarded response appeared in either detail.",
+      "OpenCode completed independently. Its reported total of 127 survived in the JSON report and matched the actual usage row. Both split counters and costs remained unknown. Retried creation, start and selection with their respective original keys. The export had exactly one choice for OpenCode.",
+      "Three distinct sessions, workspaces and runtime instances, separate from the original three roots. Each candidate had one accepted, authorized native attempt and release. Rechecked the three API histories and matched the original comparison, snapshot, input, versions, run IDs, attempt IDs, status and output digests against the export."
+    ],
+    "runs": [
+      {
+        "harness": "hermes",
+        "state": "failed",
+        "events": 6,
+        "seconds": 14.88,
+        "requests": 1,
+        "choice": 0,
+        "total_tokens": null,
+        "input_tokens": null,
+        "output_tokens": null,
+        "model_cost": "unknown"
+      },
+      {
+        "harness": "openclaw",
+        "state": "cancelled",
+        "events": 7,
+        "seconds": 22.1,
+        "requests": 1,
+        "choice": 0,
+        "total_tokens": null,
+        "input_tokens": null,
+        "output_tokens": null,
+        "model_cost": "unknown"
+      },
+      {
+        "harness": "opencode",
+        "state": "succeeded",
+        "events": 8,
+        "seconds": 24.39,
+        "requests": 1,
+        "choice": 1,
+        "total_tokens": 127,
+        "input_tokens": null,
+        "output_tokens": null,
+        "model_cost": "unknown"
+      }
+    ],
+    "private_sha256": {
+      "markers": "975d39332e6659e37a4541fe764a5af5d8c6a6857bfb0f14b27cf314e4fce580",
+      "checked.tsv": "943c78cfeaf1ae6cfd1442525f4e0b36bdbd8d0520a79b3bbfb4cf8b78ceca78",
+      "allocation.json": "cdc7997c054c181fc8b4f46ee2ec745be34aa95590fc3225cf2a0a70f69b806f",
+      "roots.json": "188a92a28d8aea19c2720182b025c79afa2a3eaf33be4a50ccd64df7f6137aa0",
+      "comparison.json": "05b39aa0704d46de5d656e66482fae8de4cbf076478bda52d1296e0d62d1e6b3",
+      "progress.json": "3b6d2f83bd4c7a5b72fedf666a6592d7d6a68a70caa57de4af0bb56ae798eff5",
+      "runs.json": "ff6704746e6e879938bc228e60fa87e5135bedb32b14dad826774ac331003452",
+      "result-0.json": "f6765fd6aa7b9f9c5592925c4f5d3a62de8b38e1bcca832d7737bef207f1c0bc",
+      "result-1.json": "33217f8a490b7761ab4e0d0917b422585d7fc14df9a64b1d696917b8d3bff198",
+      "result-2.json": "0ba1221a9f65ee287d8f291b3170dd5fb1b1a21795d3ed095a33c4358c61c0e0",
+      "report.json": "ca19a829dc132e33ce20dcb30e215d6e397ef3271e1e4c169dd9d87480ddc9c2",
+      "run.log": "b8d5abd0d52834989d0cd6b4f84a64a71a3834b25523f924fb9ac80d9740dda3",
+      "../start.py": "b65b2bf7ec52079ac79fe2e9ba1dcf7a1d59ddabb1de5b1d45adb384938b3705",
+      "../relay.py": "a801d8828f556772e63638b4ef4d17a704730bf393b96853f791a94033d984df",
+      "../site.py": "95f7d62b43f002a4a38b4583086896e5fe3f2c79e01fb0105fb3e4a28183aff0",
+      "../run.mjs": "0e67c4358f33633a9a85e7f2aba608d726b76aa093c253f9c634b8a483a84c7f",
+      "../lifecycle.log": "a58640283005bbed6561ca5777ef9c73e2a83c884b2bb96e3a48bea5eb2ca8c3"
+    }
+  },
+  "cleanup": "All eight disposable containers released, temporary site cleaned up. No change to the persistent site or installed application.",
+  "limits": [
+    "The prior real gateway comparison and this controlled fault comparison are separate. No formal support, real charges or production promotion is inferred. The strict comparison mode rejected mismatched conditions in both.",
+    "Pending stable candidate qualification, installed desktop comparison and export, task classes, scoped preset revision and original snapshot rerun."
+  ]
+}
