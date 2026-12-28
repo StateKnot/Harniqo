@@ -1,0 +1,66 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-05",
+  "related": [
+    "M7-01",
+    "AC-03",
+    "AC-23"
+  ],
+  "phase": "集中验收 · 项目模型连接检查",
+  "parent_status": "IMPLEMENTED",
+  "source": "4e349b3cc3a29f810e69be33077e3f023558385b",
+  "private_log_sha256": {
+    "accept.py": "8444e28730866cc70108649cb1bb5540458bfe540fe1244f3281897f08ad6215",
+    "accept.mjs": "6c2bc79f991af08040519f7ab49cd69bc85a74fe1e363c907ff99e5ef3628342",
+    "combined.py": "3b591e44024eb698635a76d03f51e49d62f27567b2810953cc434e891ca67dd2",
+    "compose.py": "c2c504b405290928f2228c1c07a367a3de7f49ca76c299d53a4bd2b9c8bc6bc0",
+    "team.mjs": "ca80cd5b305a117a9c0016936a01bc1ea9bb69451f46c225087568ef192247bd",
+    "first.log": "e8aecee9fc8d430343d18656ca9ccf86bc36cef4850f01233bfd39f2b8681deb",
+    "unit-red.log": "073df8e81f4f98195157bf20daa8f39519e0ef151158a172d897e41afdb3abc0",
+    "unit.log": "24adda79e21044fef19cdc7f0606a9cd7770fc9a99c705a8622ee923c13bce5d",
+    "install.log": "f4b78b68c3fa152aa04e42e52b375074bb75e52a1e324a0caa172de5f51c8958",
+    "second.log": "172d8b72f49a8722254ba3fdca85972b8819cd317329866aeb119c4425dfc837",
+    "integrated.log": "65298e0784d021699230c8351b9359a84c86b70ddbd641e7e2908fcd53f70046",
+    "database.detail": "4004a9064810db694402e0ce98de8bae1679c64848f92c68fe4bd98271ad9a72",
+    "authorization.log": "dc704894afd34711d6cce25f69af2b1c3be78be7809a575d102375f6541fb87a",
+    "authorization.detail": "9ec10eb7b2bffb5f560a3172efc5f3786ee2f95f2a5d816e12a5ee042400eac3"
+  },
+  "base": "f863ef6c74384477361c7936faf9594e853c31a0",
+  "environment": {
+    "host": "macOS arm64, Node 24.22.1, Python 3.12.16, OpenSSL 3.6.3",
+    "openbao": "openbao/openbao@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f (linux/amd64 emulated)",
+    "postgres": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652 (linux/arm64)",
+    "fixture": "本机隔离容器与回环 HTTPS 模型替身。测试脚本指定 OpenSSL 3 路径，数据库由 Unix socket 改用回环连接。临时项目、账号和两份随机凭据，无外部模型调用。"
+  },
+  "checks": [
+    {
+      "case": "M7-01",
+      "before": "容器端口已发布但服务还未就绪时，首次读取 sys/seal-status 遇到 SSLEOFError 退出。新增的两个回归测试均复现失败。",
+      "after": "仅在就绪读取时对 TLS 提前关闭做有限重试，最多尝试 30 次。证书错误立即抛出，初始化请求中断时不重放。安装测试 10 项通过，实际容器随后初始化成功。"
+    },
+    {
+      "case": "M1-05 / OpenBao 轮换",
+      "method": "单网关进程以同一证书读取同一项目的两份独立引用。分别检查旧、新引用，拒绝授权，解除旧绑定后复验两者。",
+      "received": [
+        "old",
+        "new",
+        "new"
+      ],
+      "result": "撤销授权或解除绑定后旧引用均未触发上游请求，新引用仍成功。"
+    },
+    {
+      "case": "M1-05 / 连接检查期间管理员撤权",
+      "method": "复用 workbench-access/team-http 测试及真实 PostgreSQL 迁移、工作台路由 Fastify.inject、网关 checkModel 和 OpenBao。首检成功，第二次检查读出旧凭据后暂停，在项目管理接口撤权，保留存储绑定，恢复确认。再检查旧引用及替换引用。",
+      "received": [
+        "old",
+        "new"
+      ],
+      "result": "正在等待确认的请求和后续旧引用都未到达模型替身。新引用检查通过，PostgreSQL 已提交且管理接口读回 passed。组合测试 3 项通过、0 跳过。捕获的 Node 标准输出和错误输出未发现受检临时密钥和密码。"
+    }
+  ],
+  "cleanup": "隔离容器、卷、网络与生成凭据目录已回收。",
+  "remaining": [
+    "实际执行节点与桌面客户端的轮换撤权、全链路日志及导出脱敏",
+    "干净私有环境完整安装、真实对话和实验。此处只验到连接检查。"
+  ]
+}
