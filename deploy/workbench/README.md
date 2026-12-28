@@ -89,7 +89,12 @@ The platform allows at most 55 seconds from observation. Native timeout, stoppin
 
 Apply migrations through 067 before upgrading the API, worker, connector, desktop and Hermes image. Drain old writers before switching images. Earlier tool versions publish files without a prompt. Keep approval-dependent tasks off those images. New images deny publication if no responder is available.
 
-Project maintainers with deployment management permission can decide. To grant a separate approver access to the project inbox without giving them session or deployment management rights, use the existing bootstrap on the deployment host.
+Project maintainers and holders of the legacy deployment management grant can decide.
+Revoking only `approval-permission` leaves file approval available through that legacy grant.
+Check both grants before assuming a member can no longer decide. In the team roster,
+saving project roles replaces the legacy grant. Choose Operator for a member who
+should submit tasks without approving files or managing deployments.
+To grant a separate approver access to the project inbox without giving them session or deployment management rights, use the existing bootstrap on the deployment host.
 
 ```sh
 node deploy/workbench/bootstrap.mjs /absolute/private/workbench \

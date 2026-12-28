@@ -4376,13 +4376,14 @@ async function configureDatasets() {
 
 async function teamPanel() {
   const principal_id=crypto.randomUUID(), organization_id=crypto.randomUUID(), target=crypto.randomUUID();
+  const legacyManager=crypto.randomUUID();
   let changed=0, accepted=false, member=false, denied=false;
   const readTeam:DesktopInterface['readTeam']=async query=>{
     if(denied) return {ok:false,error:'access_denied'};
     const base={name:'测试组织',organization_id,principal_id,authority:member?'member' as const:'owner' as const,
       revision:accepted?2:1,next:null};
     if(query.section==='members') return {ok:true,page:{...base,section:'members',project_id:query.project_id??null,
-      items:[{id:target,authority:'member',roles:[]}]}};
+      items:[{id:target,authority:'member',roles:[]}, {id:legacyManager,authority:'member',roles:['operator','deployment_manager']}]}};
     if(query.section==='projects') return {ok:true,page:{...base,section:'projects',project_id:null,
       items:[{id:projectId,name:'客户端测试',manage:!member,roles:member?['viewer']:['maintainer']}]}};
     return {ok:true,page:{...base,section:'invitations',project_id:null,items:[]}};
@@ -4413,6 +4414,10 @@ async function teamPanel() {
   await until('permission loss clears audit rows',()=>textIncludes('没有查看此范围')&&!textIncludes(target));
   click('项目成员');
   await until('project invite',()=>textIncludes(target)&&textIncludes('邀请加入项目'));
+  const legacyRow=Array.from(root.querySelectorAll('.team-panel article')).find(item=>item.textContent?.includes(legacyManager));
+  if (!legacyRow?.textContent?.includes('含文件审批') || !legacyRow.textContent.includes('保存后')
+    || legacyRow.querySelector<HTMLInputElement>('input[name="approver"]')?.checked
+    || legacyRow.querySelector('input[name="deployment_manager"]')) throw Error('legacy approval grant not explained separately');
   if(textIncludes('设为管理员')) throw Error('organization controls in project roster');
   const toggle=()=>root.querySelector<HTMLElement>('.team-panel summary')!.click();
   toggle();

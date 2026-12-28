@@ -3,7 +3,7 @@ import {useRef,useState,type FormEvent} from 'react';
 import type {TeamAction, TeamMember, TeamPage, TeamQuery, ProjectRole} from '@harniqo/client/runtime';
 
 const roles={owner:'所有者',admin:'组织管理员',member:'普通成员',guest:'待加入',maintainer:'项目管理',
-  viewer:'查看',operator:'操作',approver:'审批',deployment_manager:'部署管理（既有授权）'};
+  viewer:'查看',operator:'操作',approver:'审批',deployment_manager:'旧版部署管理（含文件审批）'};
 const projectRoles:ProjectRole[]=['maintainer','operator','approver','viewer'];
 const labels=(list:(keyof typeof roles)[])=>list.map(role=>roles[role]).join('、');
 const errors:Record<string,string>={
@@ -26,6 +26,9 @@ function ProjectAccess({member,project,commit}:{member:TeamMember;project:string
       roles:selected.includes('maintainer')?['maintainer']:selected});
   }
   return <form onSubmit={save}>
+    {member.roles.includes('deployment_manager') && <p>
+      此成员目前可审批文件。保存后，所选角色会替换旧版部署管理授权。若要保留文件审批权，请勾选「审批」或「项目管理」。
+    </p>}
     {projectRoles.map(role=><label key={role}>
       <input type="checkbox" name={role} defaultChecked={member.roles.includes(role)}/>{roles[role]}
     </label>)}
