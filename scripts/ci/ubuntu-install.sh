@@ -39,6 +39,23 @@ test -s "$icon"
 test -s "$profile"
 xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app" \
     --installer "$deb" --release-receipt "$receipt" --receipt "$out/ubuntu-installed.json"
+(
+    cd "$GITHUB_WORKSPACE"
+    df -h .
+    export HARNIQO_TEST_CHROME
+    HARNIQO_TEST_CHROME="$(command -v google-chrome)"
+    "$HARNIQO_TEST_CHROME" --version
+    # Use temporary loopback realms only. The first two receipts also bind
+    # the installed ASAR to the exact package downloaded from the test repo.
+    export HARNIQO_TEST_RECEIPT_DIRECTORY="$out/ubuntu-login"
+    xvfb-run -a bash deploy/identity/qualify-keycloak.sh bash deploy/identity/qualify-desktop.sh \
+        "$app" "$deb" "$receipt"
+    # A second realm with a different client and audience must authorize
+    # real workbench calls, not just end at the logged-in screen.
+    xvfb-run -a bash deploy/identity/qualify-session.sh --installed-dataset "$app" |
+        jq -Rsce 'split("\n") | map(fromjson? | objects | select(.phase == "dataset"))
+          | if length == 1 then .[0] else error("expected one dataset receipt") end' > "$out/ubuntu-login/external.json"
+)
 trap - EXIT
 sudo -n dpkg --purge harniqo-desktop
 absent

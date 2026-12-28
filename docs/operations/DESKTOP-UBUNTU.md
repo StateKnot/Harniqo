@@ -22,7 +22,9 @@ python3 -B apps/desktop/scripts/ubuntu-release.py --key "$FINGERPRINT" \\
 
 [原生桌面工作流](../../.github/workflows/desktop.yml)在仓库内部变更的 Ubuntu 24.04 托管临时主机上，额外检查一次性 APT 快照下载的 deb。先拒绝已有同名安装，再通过 dpkg 安装。应用目录及启动程序须归 root 所有、权限为 0755，整个应用树不得有特权位或组、其他用户写权限。测试以普通用户从系统路径启动，在 Xvfb 下核对实际渲染、沙箱、分发材料、源码和安装包摘要，最后清除包和系统入口并检查残留。
 
-检查回执为 `ubuntu-test-release.json`、`ubuntu-installed.json` 和 `ubuntu-install-purge.json`，随内部构建证据归档。仅使用隔离的临时 APT 配置，系统信任库和系统软件源中不添加测试密钥或测试源。桌面会话、系统凭据、正式签名和渠道更新仍按原基线验收。
+安装后使用托管主机的 Chrome 和 Docker，按[临时身份服务步骤](../../deploy/identity/README.md)分别运行两种身份配置。自有身份通过 HTTP 和 HTTPS 发现，登录走 HTTPS，验证浏览器授权和本机退出。外部 OIDC 使用不同的身份域、客户端和受众，登录后在临时 PostgreSQL 项目发布两版任务集、重新打开 v1，核对实验和运行均为零。两站仅监听回环，不接入真实用户或模型。
+
+检查回执为 `ubuntu-test-release.json`、`ubuntu-installed.json`、`ubuntu-login/{http,https,external}.json` 和 `ubuntu-install-purge.json`，随内部构建证据归档。仅使用隔离的临时 APT 配置，系统信任库和系统软件源中不添加测试密钥或测试源。登录使用临时浏览器配置和进程级测试 CA，未启用记住账号。桌面会话、系统凭据、正式签名和渠道更新仍按原基线验收。
 
 ## 分发与升级
 

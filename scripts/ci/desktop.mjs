@@ -188,7 +188,21 @@ function ubuntuInstalled() {
   const testRelease = readJson(path.join(evidence, 'ubuntu-test-release.json'));
   assert.equal(smoke.installed.installerSha256, testRelease.sha256);
   assert.equal(smoke.installed.asarSha256, testRelease.asarSha256);
+  for (const scheme of ['http','https']) {
+    const login = readJson(path.join(evidence, 'ubuntu-login', scheme+'.json'));
+    verifySmoke(login, manifest, pkg);
+    assert.deepEqual(login.installed, smoke.installed);
+    assert.equal(login.runtime.packageFormat, 'deb');
+    assert.equal(login.probe.browserLogin, true);
+    assert.equal(login.probe.signedOutLocally, true);
+    assert.equal(login.probe.apiAddressRecovery, scheme==='http' ? true : undefined);
+  }
+  const external = readJson(path.join(evidence, 'ubuntu-login', 'external.json'));
+  assert.deepEqual(external, { phase:'dataset', revision:smoke.sourceCommit,
+    posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0,
+    publications:2, experiments:0, reopened:1, latest:2 });
   const result = { task: 'M1-01', source: smoke.sourceCommit, version: process.argv[3], ...smoke.installed,
+    standaloneLogin: ['http','https'], signedOutLocally:true, external,
     scope: 'ubuntu-24.04-amd64-dpkg-xvfb', purged: true, testKey: true, releaseAccepted: false };
   writeJson('ubuntu-install-purge.json', result);
   console.log(JSON.stringify(result));

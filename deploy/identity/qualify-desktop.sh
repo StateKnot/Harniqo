@@ -48,10 +48,12 @@ export HARNIQO_SMOKE_LOGIN_ISSUER="$HARNIQO_TEST_ISSUER"
 export HARNIQO_SMOKE_LOGIN_CLIENT_ID=harniqo-desktop
 receipt_dir="${HARNIQO_TEST_RECEIPT_DIRECTORY:-$work}"
 app_args=(--packaged)
-if [[ "$#" -eq 1 ]]; then
+if [[ "$#" -eq 3 ]]; then
+  app_args=(--app "$1" --installer "$2" --release-receipt "$3")
+elif [[ "$#" -eq 1 ]]; then
   app_args=(--app "$1")
-elif [[ "$#" -gt 1 ]]; then
-  printf 'Usage: %s [installed desktop executable]\n' "$0" >&2
+elif [[ "$#" -ne 0 ]]; then
+  printf 'Usage: %s [installed-executable [installer release-receipt]]\n' "$0" >&2
   exit 2
 fi
 for scheme in http https; do

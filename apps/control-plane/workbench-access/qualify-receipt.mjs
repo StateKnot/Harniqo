@@ -77,6 +77,9 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
   const allowed=['PATH','HOME','TMPDIR','LANG','NODE_EXTRA_CA_CERTS','HARNIQO_TEST_ISSUER',
     'HARNIQO_TEST_USERNAME','HARNIQO_TEST_PASSWORD_FILE','HARNIQO_TEST_CERT','HARNIQO_TEST_CHROME'];
   const env=Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  if(process.platform==='linux') {
+    for(const key of ['DISPLAY','XAUTHORITY']) if(process.env[key]) env[key]=process.env[key];
+  }
   const mode=process.env.HARNIQO_TEST_RECEIPT_MODE;
   const phases=mode==='--installed-dataset' ? ['dataset'] : mode==='--installed-version' ? ['version']
     : mode==='--installed-lookup' ? ['live'] : ['submit','recover'];
@@ -97,7 +100,7 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     if(code!==0 && /^[A-Z_]+$/.test(result.error)) console.error('FAIL',phase,result.error);
     assert.equal(code,0);
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
-      runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,workbench:{
+      runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
         deploymentId:profile.deploymentId,receipt:phase,submittedRuns:['recover','version','dataset'].includes(phase)?0:1,
         observed:phase==='dataset'?observed.dataset:phase==='version'?'upgrade_required':phase==='submit'?'unconfirmed':observed.run,
       }}});
