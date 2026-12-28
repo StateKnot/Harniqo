@@ -166,6 +166,15 @@ test('synthetic matrix, isolated rerun and all five fault traces reconcile indep
   const faults=await generate(dir,'reliability-1.json',matrix('reliability'));
   const result=await checkScale(dir);
   assert.equal(result.baseline.final.planned,180);
+  const receipt={manifest_sha256:original.manifest_sha256};
+  const reviewed={receipt,manifest:structuredClone(original.manifest)};
+  const checked=await checkScale(dir,reviewed);
+  assert.deepEqual(checked.reviewed,receipt);
+  assert.ok(!JSON.stringify(checked).includes(original.manifest.candidates[0].deployment_id));
+  await assert.rejects(checkScale(dir,{...reviewed,receipt:{manifest_sha256:replay.manifest_sha256}}),
+    /reviewed baseline mismatch/);
+  reviewed.manifest.candidates[0].pin.model_sha256='e'.repeat(64);
+  await assert.rejects(checkScale(dir,reviewed),/reviewed baseline mismatch/);
   // Even matching manifests, totals and bills cannot turn a blocked
   // deployment into 60 valid observations.
   for(const [name,source] of [['baseline.json',original],['rerun.json',replay]]) {

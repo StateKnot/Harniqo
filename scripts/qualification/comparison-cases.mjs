@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validComparisonDraft,validComparison,validComparisonReport,validComparisonRun } from '../../packages/client/runtime.ts';
-import { executionRequirements } from '../../packages/client/execution-requirements.ts';
 import { manifestHash } from '../../apps/control-plane/workbench-store/execution-manifest.ts';
-import { privateDirectory,privateJson,privateBytes } from '../../deploy/workbench/managed-host.mjs';
-import { verifiedSupport } from '../release/support.mjs';
+import { privateDirectory,privateJson } from '../../deploy/workbench/managed-host.mjs';
+import { reviewedSupport,supportedCandidate } from './candidate-support.mjs';
 
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -80,19 +78,6 @@ function matchReport(saved,report) {
   assert.ok(report.items.some(r=>r.choices && r.run_id));
 }
 
-const identity=['harness','harness_release_id','adapter_release_id','harness_version','adapter_version',
-  'image_digest','integration_mode','profile','stop_guarantee','model'];
-function checkCandidate(task,c,combinations) {
-  const matches=combinations.filter(({row})=>row.id===c.release_id &&
-    row.platform_configuration_sha256===c.configuration_sha256 && identity.every(k=>row[k]===c[k]));
-  assert.ok(matches.length===1);
-  // The approval task must actually be able to write receipt.txt. It has no input attachment.
-  const check=executionRequirements(c,!!task.files.length,task.require_approval,task.require_approval?'file':undefined);
-  assert.ok(!check.issues.size);
-  for(const capability of check.requirements)
-    assert.ok(matches[0].verified.includes(capability==='strong_stop'?'reliable_stop':capability));
-}
-
 function checkRun(saved,item,i,detail) {
   const {plan}=saved;
   const candidate=plan.candidates[i];
@@ -127,13 +112,12 @@ if(formal||match) {
       console.log(JSON.stringify({matched:task.id,report_id:report.report_id,scope:'saved inputs and exported identities only'}));
     } else {
       step='reviewed support matrix';
-      const source=execFileSync('git',['rev-parse','HEAD'],{cwd:new URL('../../',import.meta.url),encoding:'utf8'}).trim();
-      const bytes=await privateBytes(join(dir,'support.json'),16*1024*1024);
-      assert.ok(hash(bytes)===expected);
-      const {combinations}=verifiedSupport(JSON.parse(bytes),source);
+      const {source,combinations}=await reviewedSupport(dir,expected);
       for(const [i,c] of plan.candidates.entries()) {
         step='candidate '+(i+1)+' release, model, configuration or capability';
-        checkCandidate(task,c,combinations);
+        // The approval task must actually be able to write receipt.txt.
+        const check=supportedCandidate(c,combinations);
+        check(!!task.files.length,task.require_approval,task.require_approval?'file':undefined);
       }
       if(mode==='verify') {
         step='exported report';

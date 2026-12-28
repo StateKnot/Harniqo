@@ -44,6 +44,34 @@ function candidateDifferences(a:Candidate,b:Candidate) {
   return changes;
 }
 
+export function RerunChanges({source,preview}:{source:ExperimentManifest;preview:ExperimentManifest}) {
+  // Reruns preserve the original ordered root sessions. A missing pin can
+  // itself be the change, so do not match on a potentially replaced release.
+  const changes=preview.candidates.map((current,i)=>{
+    const before=source.candidates[i];
+    if(!before||same(before,current)) return null;
+    const a=before.pin,b=current.pin;
+    const labels=candidateDifferences(before,current);
+    if(before.deployment_id!==current.deployment_id) labels.push('部署');
+    if(a?.name!==b?.name && a && b) labels.push('部署名称');
+    return <li key={current.session_id}>
+      <strong>候选 {i+1} · <bdi>{b?.name??a?.name??current.deployment_id}</bdi></strong>
+      {' · '+(labels.join('、')||'候选记录或顺序')}
+      {(!a||!b)&&<div>{b?'当前配置已恢复':'当前配置不可用'}</div>}
+      {a&&b&&<>
+        {a.model!==b.model&&<div>模型 · <bdi>{a.model}</bdi> → <bdi>{b.model}</bdi></div>}
+        {(a.harness!==b.harness||a.harness_version!==b.harness_version)&&
+          <div>Harness · <bdi>{a.harness} {a.harness_version}</bdi> → <bdi>{b.harness} {b.harness_version}</bdi></div>}
+        {a.adapter_version!==b.adapter_version&&<div>Adapter · <bdi>{a.adapter_version}</bdi> → <bdi>{b.adapter_version}</bdi></div>}
+      </>}
+    </li>;
+  });
+  return <section aria-label="重跑候选变化">
+    <p>固定版本重跑已阻止。请恢复原配置后重新预检，或用当前配置新建实验。</p>
+    {changes.some(Boolean)&&<ul>{changes}</ul>}
+  </section>;
+}
+
 function differences(current:Sample,reference:Sample) {
   const a=current.manifest,b=reference.manifest;
   const changes=new Set<string>();

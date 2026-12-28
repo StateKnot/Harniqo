@@ -10,7 +10,7 @@ function requireEvidence(ok,reason) {
   if(!ok) throw new EvidenceError(reason);
 }
 
-export async function checkScale(directory) {
+export async function checkScale(directory,reviewed) {
   const names=await readdir(directory);
   const faults=names.filter(n=>/^reliability-[a-zA-Z0-9_-]+\.json$/.test(n)).sort();
   const identities=new Set(),observed=new Set();
@@ -69,6 +69,8 @@ export async function checkScale(directory) {
       const frozen={...m,draft:settings};
       if(kind==='baseline') {
         requireEvidence(!parent,'expected original baseline');
+        if(reviewed) requireEvidence(sha===reviewed.receipt.manifest_sha256 &&
+          isDeepStrictEqual(m,reviewed.manifest),'reviewed baseline mismatch');
         baseline={frozen,id,sha};
       } else requireEvidence(parent?.experiment_id===baseline.id&&parent.sha256===baseline.sha&&
           isDeepStrictEqual(frozen,baseline.frozen),'rerun lineage or frozen conditions');
@@ -99,12 +101,20 @@ export async function checkScale(directory) {
   const reliability=[];
   for(const name of faults) reliability.push(await verify(name,'reliability'));
   requireEvidence(points.every(p=>observed.has(p)),'missing reliability coverage');
-  return {structured_checks_only:true,baseline:original,rerun,reliability};
+  return {structured_checks_only:true,...(reviewed&&{reviewed:reviewed.receipt}),baseline:original,rerun,reliability};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) try {
-  if(process.argv.length!==3) throw Error();
-  console.log(JSON.stringify(await checkScale(process.argv[2]),null,2));
+  const [mode,directory,digest,...extra]=process.argv.slice(2);
+  let reviewed;
+  if(directory) {
+    if(!['preflight','verify'].includes(mode)||!digest||extra.length) throw Error();
+    const {preflight}=await import('./preflight.mjs');
+    try { reviewed=await preflight(directory,digest); }
+    catch(error) { throw new EvidenceError(error.message); }
+  } else if(!mode) throw Error();
+  const result=reviewed && mode==='preflight'?reviewed.receipt:await checkScale(directory??mode,reviewed);
+  console.log(JSON.stringify(result,null,2));
 } catch (error) {
   if(error instanceof EvidenceError) console.error(error.message);
   console.error('Cannot reconcile scale evidence. Check reports, ledgers, traces and fault coverage per evaluation/README.md.');

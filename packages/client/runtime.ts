@@ -403,6 +403,42 @@ export type ExperimentReport={
   format:'harniqo.report.v1';progress:ExperimentProgress;usage:ExperimentUsage;items:ReportTrial[];
   summary:ReturnType<typeof experimentSummary>;
 };
+// Keep the desktop export and the offline preflight on the same allowlist.
+// Hash model identifiers, including the judge, without exposing private names.
+export function exchangeManifest(plan:ExperimentManifest,digest:(value:string)=>string) {
+  const {draft,dataset,budget}=plan;
+  const {spend}=budget;
+  return {
+    draft,platform_epoch:plan.platform_epoch,initial_memory:plan.initial_memory,
+    dataset:{id:dataset.id,sha256:dataset.sha256,version:dataset.version,confidential:dataset.confidential},
+    tasks:plan.tasks.map(t=>({
+      position:t.position,input_sha256:t.input_sha256,files:t.files,require_approval:t.require_approval,
+      verifier:t.verifier,verifier_sha256:t.verifier_sha256,version_id:t.version_id,version_sha256:t.version_sha256,
+      judge:t.judge?{profile_id:t.judge.profile_id,model_sha256:digest(t.judge.model),criteria:t.judge.criteria,
+        verifier_sha256:t.judge.verifier_sha256,version_id:t.judge.version_id,version_sha256:t.judge.version_sha256}:null,
+    })),
+    candidates:plan.candidates.map(({pin:p,deployment_id,issues,accepts_files,estimate})=>({
+      deployment_id,issues,accepts_files,estimate,
+      pin:p?{
+        harness:['hermes','opencode','openclaw','octop'].includes(p.harness)?p.harness:'other',
+        harness_release_id:p.harness_release_id,adapter_release_id:p.adapter_release_id,release_id:p.release_id,
+        integration_mode:p.integration_mode,profile:p.profile,stage:p.stage,stop_guarantee:p.stop_guarantee,
+        deployment_revision_id:p.deployment_revision_id,configuration_revision_id:p.configuration_revision_id,
+        configuration_sha256:p.configuration_sha256,model_sha256:digest(p.model),image_digest:p.image_digest,
+        parameters_sha256:p.parameters_sha256,network_sha256:p.network_sha256,environment_sha256:p.environment_sha256,
+        limits:p.limits,approval_enabled:p.approval_enabled,tool_policy:p.tool_policy,memory_policy:p.memory_policy,
+        skills:p.skills.map(s=>s.sha256),mcp:p.mcp?.map(m=>m.manifest_sha256)??null,
+      }:null,
+    })),
+    budget:{budget_policy_id:budget.budget_policy_id,spend:spend?{
+      revision_id:spend.revision_id,currency:spend.currency,planned_hold:spend.planned_hold,
+      per_run_hold:spend.per_run_hold,per_verification_hold:spend.per_verification_hold??null,
+      verification_count:spend.verification_count??null,
+    }:null},
+    eligible:plan.eligible,trials:plan.trials,
+  };
+}
+
 export const validExperimentExchange=contractValidator('ExperimentExchange');
 export const validTrialTrace=contractValidator('TrialTrace');
 export const validExperimentReport=contractValidator<ExperimentReport>('ExperimentReport');

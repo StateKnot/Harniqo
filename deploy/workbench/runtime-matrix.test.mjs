@@ -352,8 +352,72 @@ async function comparisonFiles(t,name='approval') {
     assert.doesNotMatch(result.stdout+result.stderr,/private-fixture|receipt\.txt|qwen3/);
     return result;
   };
-  return {plan,support,run,write,id,at};
+  return {plan,support,run,write,id,at,directory};
 }
+
+test('scale preflight binds the saved 180 positions to reviewed native combinations before dispatch',async t=>{
+  const {planTrials}=await import('../../apps/control-plane/workbench-store/experiments.ts');
+  const {plan,support,write,directory,at}=await comparisonFiles(t);
+  const author_id=randomUUID(),dataset_id=randomUUID();
+  const draft={purpose:'baseline',experiment_id:randomUUID(),dataset_id,session_ids:plan.draft.session_ids,
+    repetitions:3,require_approval:false,max_runs:180,max_spend:null,estimate:null,concurrency:3};
+  const candidates=plan.candidates.map(pin=>({pin,session_id:pin.session_id,deployment_id:pin.deployment_id,
+    accepts_files:true,issues:[],estimate:null}));
+  const tasks=Array.from({length:20},(_,i)=>({id:'task-'+i,position:i+1,files:i===0?1:0,require_approval:i===1,
+    verifier:'exact_text',version_id:randomUUID(),version_sha256:hash('version'),input_sha256:hash('input'+i),
+    verifier_sha256:hash('verifier')}));
+  const {trials,eligible}=planTrials(draft,tasks,candidates);
+  const m={format:'harniqo.experiment.v1',platform_epoch:plan.platform_epoch,initial_memory:'empty',
+    dataset:{id:dataset_id,organization_id:plan.organization_id,project_id:plan.project_id,author_id,
+      created_at:at,name:'Starter',license:'MIT',confidential:false,version:1,previous_id:null,task_count:20,sha256:hash('data')},
+    draft,candidates,tasks,trials,eligible,blockers:[],
+    budget:{budget_policy_id:randomUUID(),project_remaining:200,organization_remaining:300,concurrent_limit:4}};
+  const saved={author_id,created_at:at,manifest:m};
+  m.budget.spend={revision_id:randomUUID(),currency:'USD',remaining:'500',planned_hold:'360',per_run_hold:'1',
+    per_verification_hold:'1',verification_count:180};
+  const run=(expected=hash(JSON.stringify(support)),rehash=true)=>{
+    const {sha256,...body}=m;
+    if(rehash) m.sha256=manifestHash(body);
+    write('experiment',saved);
+    write('support',support);
+    const result=spawnSync(process.execPath,[fileURLToPath(new URL('../../scripts/qualification/evaluation/check-scale.mjs',import.meta.url)),
+      'preflight',directory,expected],{encoding:'utf8'});
+    assert.doesNotMatch(result.stdout+result.stderr,/private-fixture|qwen3|Starter|task-1/);
+    return result;
+  };
+  const ok=run();
+  assert.equal(ok.status,0,ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).manifest_sha256,m.sha256);
+  assert.equal(JSON.parse(ok.stdout).eligible,180);
+  assert.equal(run(hash('unreviewed')).status,1);
+  m.tasks[0].input_sha256=hash('changed');
+  assert.equal(run(undefined,false).status,1);
+  const original=m.candidates[1].pin;
+  for(const change of [{stage:'preview'},{model:'other'},{configuration_sha256:hash('model')},{memory_policy:'workspace'},
+    {image_digest:'sha256:'+hash('other')},{disabled_by_policy:['files']},{approval_enabled:false}]) {
+    m.candidates[1].pin={...original,...change};
+    const rejected=run();
+    assert.equal(rejected.status,1);
+    assert.match(rejected.stderr,/candidate 2/);
+  }
+  m.candidates[1].pin=original;
+  m.trials[1].repetition=1;
+  assert.equal(run().status,1);
+  m.trials[1].repetition=2;
+  support.releases[2].capabilities.files.verified=false;
+  assert.equal(run().status,1);
+  // A file task correctly excluded by the planner remains in the denominator.
+  m.candidates[1].accepts_files=false;
+  const partial=planTrials(draft,tasks,candidates);
+  m.trials=partial.trials;
+  m.eligible=partial.eligible;
+  assert.equal(run().status,1,'stale grading hold');
+  Object.assign(m.budget.spend,{verification_count:177,planned_hold:'354'});
+  const excluded=run();
+  assert.equal(excluded.status,0,excluded.stderr);
+  const summary=JSON.parse(excluded.stdout);
+  assert.deepEqual([summary.planned,summary.eligible,summary.excluded],[180,177,3]);
+});
 
 test('only the attachment case requires input access',async t=>{
   for(const name of ['file','code']) {

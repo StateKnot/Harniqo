@@ -3740,7 +3740,15 @@ async function configureDatasets() {
         {point:'run_cancel',ordinal:3,observation:'not_observed',reconciliation_seq:null}]}};
       if(action.action==='rerunPreview') {
         if(action.id!==experiment.manifest.draft.experiment_id||action.sha256!==experiment.manifest.sha256) throw Error('wrong parent');
-        return {ok:true,manifest:{...replay,blockers:incompatible?['source_candidates']:[]}};
+        const manifest=structuredClone(replay);
+        if(incompatible) {
+          const pin=manifest.candidates[1]!.pin!;
+          pin.model='replacement-model';
+          pin.harness_version='1.2';
+          pin.limits.memory_mib*=2;
+          manifest.blockers=['source_candidates'];
+        }
+        return {ok:true,manifest};
       }
       if(action.action==='confirm'&&action.sha256===replay.sha256) {
         saveRequests.push(action.sha256);
@@ -4658,11 +4666,17 @@ async function configureDatasets() {
   click('预检固定版本重跑');
   await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&
     !!Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认保存重跑实验')?.disabled);
+  const drift=()=>root.querySelector('[aria-label="重跑候选变化"]');
+  const changed=drift()?.textContent??'';
+  if(drift()?.querySelectorAll('li').length!==1||!['候选 2','Service B','model-b','replacement-model',
+    '1.0','1.2','资源限制'].every(label=>changed.includes(label))||changed.includes('Service A'))
+    throw Error('rerun preview did not identify the affected candidate and changed conditions');
   click('取消重跑预检');
   await until('source preserved',()=>!textIncludes('重跑预检 · 新实验')&&textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id));
   incompatible=false;
   click('预检固定版本重跑');
   await until('frozen rerun preview',()=>textIncludes('重跑来源 · '+experiment.manifest.draft.experiment_id));
+  if(drift()||textIncludes('replacement-model')) throw Error('old drift leaked into an unchanged rerun');
   const beforeReplay=controlPosts.length;
   click('确认保存重跑实验');
   await until('mismatched replay never replaces source',()=>textIncludes('保存结果与预检清单不一致')&&

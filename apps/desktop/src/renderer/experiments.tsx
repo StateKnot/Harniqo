@@ -9,6 +9,7 @@ import { GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { ReportPanel } from './experiment-report';
+import { RerunChanges } from './experiment-history-comparison';
 import { UsagePanel } from './experiment-usage';
 import type { FaultPoint,ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
@@ -476,9 +477,10 @@ function useExperiment({projectId,denied,errorMessage,canSubmit=true}:Props & {c
           id:saved.draft.experiment_id,sha256:saved.sha256})}>预检固定版本重跑</button>
         {preview?.draft.rerun_of&&<>
           <h4>重跑预检 · 新实验</h4>
-          <p>复用原任务、部署版本、评分规则与运行条件，重新检查剩余额度。模型回复可能不同。</p>
+          {preview.blockers.includes('source_candidates')?<RerunChanges source={saved} preview={preview}/>:
+            <p>按原任务、部署版本、评分规则与运行条件预检，重新检查剩余额度。模型回复可能不同。</p>}
           <Matrix key={preview.sha256} plan={preview}/>
-          <p>确认后单独保存新实验，保留原结果。启动仍需另行确认。</p>
+          {!preview.blockers.length&&<p>确认后单独保存新实验，保留原结果。启动仍需另行确认。</p>}
           <button type="button" disabled={busy||!!pendingSave||preview.blockers.length>0} onClick={()=>void act({
             action:'confirm',projectId,sha256:preview.sha256})}>确认保存重跑实验</button>
           <button type="button" disabled={busy||!!pendingSave} onClick={()=>setPreview(undefined)}>取消重跑预检</button>

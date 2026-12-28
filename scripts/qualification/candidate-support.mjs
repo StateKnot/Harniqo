@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {privateBytes} from '../../deploy/workbench/managed-host.mjs';
+import {executionRequirements} from '../../packages/client/execution-requirements.ts';
+import {verifiedSupport} from '../release/support.mjs';
+
+export async function reviewedSupport(directory,expected) {
+  const source=execFileSync('git',['rev-parse','HEAD'],{cwd:new URL('../../',import.meta.url),encoding:'utf8'}).trim();
+  const bytes=await privateBytes(join(directory,'support.json'),16*1024*1024);
+  assert.ok(createHash('sha256').update(bytes).digest('hex')===expected);
+  const {combinations}=verifiedSupport(JSON.parse(bytes),source);
+  return {source,combinations};
+}
+
+const identity=['harness','harness_release_id','adapter_release_id','harness_version','adapter_version',
+  'image_digest','integration_mode','profile','stage','stop_guarantee','model'];
+
+export function supportedCandidate(c,combinations) {
+  const matches=combinations.filter(({row})=>row.id===c.release_id &&
+    row.platform_configuration_sha256===c.configuration_sha256 && identity.every(k=>row[k]===c[k]));
+  assert.ok(matches.length===1);
+  const {verified}=matches[0];
+  if(c.memory_policy==='workspace') assert.ok(verified.includes('workspace_memory'));
+  if(c.mcp?.length) assert.ok(verified.includes('mcp_tools'));
+  return (hasInputs,requiresApproval,verifier)=>{
+    const check=executionRequirements(c,hasInputs,requiresApproval,verifier);
+    assert.ok(!check.issues.size);
+    for(const capability of check.requirements)
+      assert.ok(verified.includes(capability==='strong_stop'?'reliable_stop':capability));
+  };
+}
