@@ -52,6 +52,7 @@ export type HermesConnectorOptions = {
   binding: ConnectorBinding;
   stateDirectory: string;
   workspaceDirectory?: string;
+  responseSource?: () => Promise<{home: string; expected: string} | undefined>;
   maxOutputBytes?: number;
   outputSecrets?: OutputSecrets;
   hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
@@ -162,6 +163,17 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
   }
   async function inspectOutput(assignment: AssignmentIdentity, run: HermesRun): Promise<HermesRun> {
+    // Use the completed turn's observed response label for native usage only.
+    // Writer-exit proof remains independent, including during stop recovery.
+    if (run.status === 'completed' && files && options.responseSource && (options.harness ?? 'hermes') === 'hermes') {
+      const source = await options.responseSource().catch(() => undefined);
+      const label = source && await files.responseModel(assignment, source);
+      if (label && !run.model) run = { ...run, model: label };
+      else if (label && run.model !== label) {
+        const {nativeRunId,nativeSessionId,tokens} = run;
+        run = {nativeRunId,nativeSessionId,status:'failed',diagnostic:'model_mismatch',...(tokens && {tokens})};
+      }
+    }
     if (containsSecret(run,secrets(assignment))) {
       if (run.status!=='completed' && run.status!=='failed') throw new CredentialOutput();
       const {nativeRunId,nativeSessionId,tokens}=run;

@@ -102,3 +102,32 @@ test('the model refusal marker only classifies its own sealed Hermes attempt',as
     assert.equal(await new ConnectorFiles(f.workspace,f.state,'openclaw').modelRejected(f.identity),false);
   } finally {await rm(f.root,{recursive:true,force:true});}
 });
+
+test('response label requires private Hermes home, matching model, sealed attempt and intact receipt',async()=>{
+  const f=await fixture();
+  try {
+    const home=join(f.root,'home');
+    await mkdir(home,{mode:0o700});
+    const path=join(home,'harniqo-response-model.json');
+    const source={home,expected:'gateway-group'};
+    const write=(attemptId:string,model=source.expected)=>writeFile(path,JSON.stringify({attemptId,model}),{mode:0o600});
+    const read=()=>f.files.responseModel(f.identity,source);
+    assert.equal(await read(),undefined);
+    await write(randomUUID());
+    assert.equal(await read(),undefined);
+    await write(f.identity.attemptId,'other');
+    assert.equal(await read(),undefined);
+    await write(f.identity.attemptId);
+    assert.equal(await read(),'gateway-group');
+    assert.equal(await f.files.responseModel({...f.identity,nativeSessionId:'wrong'},source),undefined);
+    assert.equal(await new ConnectorFiles(f.workspace,f.state,'openclaw').responseModel(f.identity,source),undefined);
+    await chmod(path,0o644);
+    assert.equal(await read(),undefined);
+    await unlink(path);
+    const fake=join(f.workspace,'harniqo-response-model.json');
+    await writeFile(fake,JSON.stringify({attemptId:f.identity.attemptId,model:source.expected}),{mode:0o600});
+    assert.equal(await f.files.responseModel(f.identity,{...source,home:f.workspace}),undefined);
+    await symlink(fake,path);
+    assert.equal(await read(),undefined);
+  } finally {await rm(f.root,{recursive:true,force:true});}
+});

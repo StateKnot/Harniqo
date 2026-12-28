@@ -173,27 +173,46 @@ class AuditFileTests(unittest.TestCase):
     def test_marker_only_retains_the_current_sealed_attempt(self):
         target = self.directory / 'harniqo-model-rejection.json'
         active = self.directory / 'harniqo-active-attempt.json'
-        self.audit.mark_failed_attempt()
-        self.assertFalse(target.exists())
         value = {'attemptId': '12345678-1234-1234-1234-123456789abc'}
+        self.audit.mark_failed_attempt(value['attemptId'])
+        self.assertFalse(target.exists())
         active.write_text(json.dumps(value))
         with self.assertRaises(ValueError):
-            self.audit.mark_failed_attempt()
+            self.audit.mark_failed_attempt(value['attemptId'])
         active.chmod(0o444)
-        self.audit.mark_failed_attempt()
+        self.audit.mark_failed_attempt('00000000-0000-4000-8000-000000000001')
+        self.assertFalse(target.exists())
+        self.audit.mark_failed_attempt(value['attemptId'])
         self.assertEqual(json.loads(target.read_text()), value)
         self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_label_belongs_to_the_attempt_that_sent_the_request(self):
+        home = self.directory / 'private'
+        home.mkdir(mode=0o700)
+        self.audit.HOME = home
+        path = home / 'harniqo-response-model.json'
+        active = self.directory / 'harniqo-active-attempt.json'
+        attempt = '12345678-1234-1234-1234-123456789abc'
+        self.audit.record_response_model(attempt, 'approved')
+        self.assertFalse(path.exists())
+        active.write_text(json.dumps({'attemptId': attempt}))
+        active.chmod(0o444)
+        self.audit.record_response_model('00000000-0000-4000-8000-000000000001', 'stale')
+        self.assertFalse(path.exists())
+        self.audit.record_response_model(attempt, 'approved')
+        self.assertEqual(json.loads(path.read_text()), {'attemptId': attempt, 'model': 'approved'})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_model_guard_checks_every_stream_event_and_terminal(self):
         row = b'data: {"model":"approved","choices":[]}\r\n\r\n'
         done = b'data: [DONE]\n\n'
-        check = self.audit.valid_model_response
-        self.assertTrue(check(row + row + done, 'text/event-stream', 'approved'))
+        check = self.audit.response_model
+        self.assertEqual(check(row + row + done, 'text/event-stream', 'approved'), 'approved')
         for bad in (row, done, row + row.replace(b'approved', b'other') + done, row + done + row,
                     b'data: {"model":"other","model":"approved"}\n\n' + done, b'data: {}\n\n' + done,
                     b'data: \xff\n\n' + done, row.strip() + b'\n' + done):
             self.assertFalse(check(bad, 'text/event-stream', 'approved'))
-        self.assertTrue(check(b'{"model":"approved"}', 'application/json', 'approved'))
+        self.assertEqual(check(b'{"model":"approved"}', 'application/json', 'approved'), 'approved')
         self.assertFalse(check(b'{"model":"other"}', 'application/json', 'approved'))
 
     def test_unparseable_missing_and_large_model_fail_matching(self):
@@ -217,6 +236,21 @@ class ActualSDKTests(unittest.TestCase):
         import os
         url = 'https://synthetic.invalid/v1/chat/completions'
         good = b'data: {"model":"approved"}\n\ndata: [DONE]\n\n'
+        self.audit.HOME = self.directory / 'home'
+        self.audit.HOME.mkdir(mode=0o700)
+        result = self.audit.HOME / 'harniqo-response-model.json'
+        attempt = '23456789-1234-4234-8234-123456789abc'
+        active = self.directory / 'harniqo-active-attempt.json'
+        active.write_text(json.dumps({'attemptId': attempt}))
+        active.chmod(0o444)
+
+        def observation(code):
+            if code == 200:
+                self.assertEqual(json.loads(result.read_text()), {'attemptId': attempt, 'model': 'approved'})
+                result.unlink()
+            else:
+                self.assertFalse(result.exists())
+
         responses = iter([good, good.replace(b'approved', b'other'), good, good.replace(b'approved', b'other')])
 
         def reply(_):
@@ -227,6 +261,7 @@ class ActualSDKTests(unittest.TestCase):
                 for code in (200, 422):
                     async with client.stream('POST', url, json={'model': 'approved', 'stream': True}) as response:
                         self.assertEqual(response.status_code, code)
+                        observation(code)
                         self.assertNotIn(b'other', await response.aread())
 
         with patch.dict(os.environ, {'HARNIQO_EXPECTED_MODEL': 'approved'}), \
@@ -237,6 +272,7 @@ class ActualSDKTests(unittest.TestCase):
                 for code in (200, 422):
                     with client.stream('POST', url, json={'model': 'approved', 'stream': True}) as response:
                         self.assertEqual(response.status_code, code)
+                        observation(code)
                         self.assertNotIn(b'other', response.read())
                 self.assertEqual(client.post(url, json={'model': 'other'}).status_code, 422)
             asyncio.run(run())

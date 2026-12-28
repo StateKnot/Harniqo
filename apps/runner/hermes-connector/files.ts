@@ -173,6 +173,31 @@ export class ConnectorFiles {
     await atomicJson(join(this.workspaceDirectory, 'harniqo-active-attempt.json'), { attemptId: a.attemptId }, 0o444);
     return { sealed: true as const };
   }
+  async responseModel(a: AssignmentIdentity, source: {home: string; expected: string}): Promise<string | undefined> {
+    if (this.#workspaceTools) return;
+    try {
+      const home = await directory(source.home);
+      if (home === this.workspaceDirectory || home.startsWith(this.workspaceDirectory + '/')
+        || this.workspaceDirectory.startsWith(home + '/') || !(await this.#receipt(a)).sealed) return;
+      const file = await regular(join(home, 'harniqo-response-model.json'));
+      try {
+        const info = await file.stat();
+        if (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600 || info.size > 512) return;
+        const raw = Buffer.alloc(513);
+        const { bytesRead } = await file.read(raw, 0, raw.length, 0);
+        if (bytesRead !== info.size) return;
+        const receipt = JSON.parse(raw.toString('utf8', 0, bytesRead));
+        if (receipt?.attemptId === a.attemptId && Object.keys(receipt).length === 2
+          && typeof receipt.model === 'string' && receipt.model === source.expected
+          && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/u.test(receipt.model) && !receipt.model.includes('://')) {
+          return receipt.model;
+        }
+      } finally { await file.close(); }
+    } catch {
+      // Never infer a model from configuration or an unreadable receipt.
+      return;
+    }
+  }
   async modelRejected(a: AssignmentIdentity): Promise<boolean> {
     if (this.#workspaceTools) return false;
     try {

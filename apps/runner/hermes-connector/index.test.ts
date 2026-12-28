@@ -603,13 +603,15 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     const fileState = material('file-state'); const fileWorkspace = material('file-workspace');
     await mkdir(fileState, { mode: 0o700 }); await mkdir(fileWorkspace, { mode: 0o700 });
     initializeConnectorState(fileState);
+    const home=material('file-home');
+    await mkdir(home,{mode:0o700});
     const fileIdentity = { ...identity, inputSnapshotId: randomUUID() };
     const bytes = Buffer.from('uploaded input bytes');
     const inputFile = { uploadId: randomUUID(), filename: 'input.txt', mediaType: 'text/plain', byteSize: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
     let sentText = ''; let fileStarts = 0; let dropFileAck = false;
     const fileProfile: HermesConnectorOptions = { ...profile, outputSecrets:outputGuard('native-marker','provider-marker',false).secrets,
-      stateDirectory: fileState, workspaceDirectory: fileWorkspace,
+      stateDirectory: fileState, workspaceDirectory: fileWorkspace, responseSource:async()=>({home,expected:'gateway-group'}),
       authority: { async ready() { return true; }, async authorize() { return { expiresAt: Date.now() + 30_000 }; },
         async authorizeStop() { return { expiresAt: Date.now() + 30_000 }; },
         async requestStop() { return { nativeRunId, writerExited: true }; },
@@ -650,8 +652,13 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
     assert.partialDeepStrictEqual(await open.ready(signal), { ready: false, acceptsInputs: true });
     fileExecution = await open(fileIdentity, signal, 'existing');
     assert.ok(fileExecution?.files);
+    await writeFile(join(home,'harniqo-response-model.json'),
+      JSON.stringify({attemptId:fileIdentity.attemptId,model:'gateway-group'}),{mode:0o600});
     const observedFile = await fileExecution.hermes.inspect(nativeRunId, fileIdentity.nativeSessionId, signal);
     assert.equal(observedFile.status, 'completed');
+    assert.equal(observedFile.model,'gateway-group');
+    await rm(join(home,'harniqo-response-model.json'));
+    assert.equal((await fileExecution.hermes.inspect(nativeRunId,fileIdentity.nativeSessionId,signal)).model,'gateway-group');
     if (observedFile.status !== 'completed') assert.fail();
     await fileExecution.hermes.readReply(observedFile, signal);
     const output = { ...inputFile, uploadId: randomUUID(), filename: 'result.txt' };

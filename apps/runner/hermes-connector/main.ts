@@ -37,12 +37,31 @@ function record(value: unknown, keys: readonly string[]): Record<string, unknown
 
 // Standalone Hermes predates configuration profiles. Use the exact read-only
 // model bind of its pinned container, never a filename supplied by the guest.
-async function standaloneModelFile(containerId:string):Promise<string> {
+type Mount = {Type:string; Source:string; Destination:string; RW:boolean};
+async function containerMounts(containerId:string):Promise<Mount[]> {
   if (!/^[0-9a-f]{64}$/u.test(containerId)) throw Error('invalid_container');
   const {stdout}=await promisify(execFile)('/usr/bin/docker',['--host','unix:///var/run/docker.sock',
     'container','inspect','--format','{{json .Mounts}}',containerId],{timeout:3000,maxBuffer:32768});
-  const mounts=JSON.parse(stdout).filter((m:{Destination:string})=>m.Destination==='/run/secrets/model-api-key');
-  if (mounts.length!==1 || mounts[0].Type!=='bind' || mounts[0].RW!==false) throw Error('missing_model_bind');
+  return JSON.parse(stdout);
+}
+
+async function responseSource(containerId:string, workspace:string) {
+  const mounts=await containerMounts(containerId);
+  const bind=(destination:string,writable:boolean)=>{
+    const found=mounts.filter(m=>m.Destination===destination);
+    const mount=found[0];
+    if (found.length===1 && mount?.Type==='bind' && mount.RW===writable && isAbsolute(mount.Source)) return mount.Source;
+  };
+  const home=bind('/data/hermes',true);
+  const modelPath=bind('/run/config/model.json',false);
+  if (!home || !modelPath || bind('/data/workspace',true)!==workspace) return;
+  const expected=JSON.parse((await configFile(modelPath,false,131072)).toString('utf8')).model;
+  if (typeof expected==='string') return {home,expected};
+}
+
+async function standaloneModelFile(containerId:string):Promise<string> {
+  const mounts=(await containerMounts(containerId)).filter(m=>m.Destination==='/run/secrets/model-api-key');
+  if (mounts.length!==1 || mounts[0]?.Type!=='bind' || mounts[0].RW!==false) throw Error('missing_model_bind');
   return mounts[0].Source;
 }
 
@@ -143,6 +162,8 @@ async function start(): Promise<HermesConnector> {
   const connector = openHermesConnector({
     tls: { key, cert, ca }, controllerFingerprint256: config.controllerFingerprint256,
     stateDirectory: config.stateDirectory, binding, authority, outputSecrets:secrets, ...((octop || opencode) && !config.outputApproval ? {} : files), ...(configurationProfile ? { maxOutputBytes: configurationProfile.maxOutputBytes } : {}),
+    ...(!openclaw && !opencode && !octop && files.workspaceDirectory ?
+      {responseSource:()=>responseSource(config.containerId as string, files.workspaceDirectory!)} : {}),
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
     ...(octop ? {harness:'octop' as const} : {}),

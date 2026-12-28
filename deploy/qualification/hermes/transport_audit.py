@@ -13,6 +13,7 @@ import stat
 import uuid
 
 WORKSPACE = Path("/data/workspace")
+HOME = Path("/data/hermes")
 FILENAME = "qualification-transport.jsonl"
 MAX_LOG = 256 * 1024
 MAX_BODY = 2 * 1024**2
@@ -102,19 +103,25 @@ def record_send(request, response=None):
                    "network_error": response is None})
 
 
-def valid_model_response(data, content_type, expected):
+def response_model(data, content_type, expected):
+    # Return only a label parsed from the response. Configuration is
+    # solely a constraint, never a fallback for omitted metadata.
+    observed = None
+
     def matches(raw):
+        nonlocal observed
         value = _parse(raw)
-        return isinstance(value, dict) and value.get('model') == expected
+        observed = value.get('model') if isinstance(value, dict) else None
+        return isinstance(observed, str) and observed == expected
 
     if len(data) > MAX_BODY:
-        return False
+        return None
     try:
         text = data.decode('utf-8-sig')
         if content_type == 'application/json':
-            return matches(text)
+            return observed if matches(text) else None
         if content_type != 'text/event-stream':
-            return False
+            return None
         seen = finished = in_event = False
         for line in text.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
             if not line:
@@ -123,7 +130,7 @@ def valid_model_response(data, content_type, expected):
             if line.startswith(':'):
                 continue
             if finished or in_event or not line.startswith('data:'):
-                return False
+                return None
             in_event = True
             part = line[5:].strip()
             if part == '[DONE]':
@@ -131,15 +138,14 @@ def valid_model_response(data, content_type, expected):
             elif matches(part):
                 seen = True
             else:
-                return False
-        return seen and finished
+                return None
+        return observed if seen and finished else None
     except (ValueError, RecursionError):
-        return False
+        return None
 
 
-def mark_failed_attempt():
-    # The gateway can redact the SDK exception. Keep only the active
-    # deployment attempt ID. Never record prompts or error text.
+def active_attempt():
+    # A sealed pointer is installed by the connector before dispatch.
     try:
         fd = os.open(WORKSPACE / 'harniqo-active-attempt.json',
                      os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -153,27 +159,63 @@ def mark_failed_attempt():
         attempt = _parse(source.read(257))['attemptId']
     if not isinstance(attempt, str) or str(uuid.UUID(attempt)) != attempt:
         raise ValueError('invalid_model_attempt')
-    temp = WORKSPACE / ('harniqo-model-rejection-' + uuid.uuid4().hex + '.tmp')
-    with temp.open('x', encoding='utf-8') as output:
-        os.fchmod(output.fileno(), 0o600)
-        json.dump({'attemptId': attempt}, output)
-        output.flush()
-        os.fsync(output.fileno())
-    os.replace(temp, WORKSPACE / 'harniqo-model-rejection.json')
+    return attempt
 
 
-def _mismatch(request):
+def _observation_attempt():
+    try:
+        return active_attempt()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _write_marker(directory, name, payload):
+    temp = directory / (name + '-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temp.open('x', encoding='utf-8') as output:
+            os.fchmod(output.fileno(), 0o600)
+            json.dump(payload, output)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temp, directory / (name + '.json'))
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def mark_failed_attempt(attempt):
+    if attempt and attempt == active_attempt():
+        _write_marker(WORKSPACE, 'harniqo-model-rejection', {'attemptId': attempt})
+
+
+def record_response_model(attempt, model):
+    # A single sealed attempt owns this dedicated runtime at a time.
+    # HOME survives the worker process but is outside the tool workspace.
+    if attempt and attempt == active_attempt():
+        _write_marker(HOME, 'harniqo-response-model', {'attemptId': attempt, 'model': model})
+
+
+def _mismatch(request, attempt):
     import httpx
-    mark_failed_attempt()
+    try:
+        mark_failed_attempt(attempt)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass  # Reject even when no diagnostic can be persisted.
     return httpx.Response(422, request=request, json={
         'error': {'message': 'harniqo_model_mismatch', 'type': 'model_mismatch'}})
 
 
-def _verified(response, data, expected):
+def _verified(response, data, expected, attempt):
     import httpx
     kind = response.headers.get('content-type', '').partition(';')[0].strip().lower()
-    if response.status_code != 200 or not valid_model_response(data, kind, expected):
-        return _mismatch(response.request)
+    observed = response_model(data, kind, expected)
+    if response.status_code != 200 or not observed:
+        return _mismatch(response.request, attempt)
+    if not response.history:
+        try:
+            record_response_model(attempt, observed)
+        except (OSError, ValueError, KeyError, TypeError):
+            # Missing optional metadata must not cause a paid request to retry.
+            pass
     return httpx.Response(200, content=bytes(data), request=response.request, headers={'content-type': kind})
 
 
@@ -183,8 +225,9 @@ def _sync_wrapper(original):
         if not _is_inference(request):
             return original(client, request, *args, **kwargs)
         expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        attempt = _observation_attempt() if expected else None
         if expected and _model_hash(request) != _hash(expected):
-            return _mismatch(request)
+            return _mismatch(request, attempt)
         try:
             response = original(client, request, *args, **kwargs)
         except Exception:
@@ -201,9 +244,9 @@ def _sync_wrapper(original):
         try:
             for chunk in response.iter_bytes():
                 if len(data) + len(chunk) > MAX_BODY:
-                    return _mismatch(request)
+                    return _mismatch(request, attempt)
                 data.extend(chunk)
-            return _verified(response, data, expected)
+            return _verified(response, data, expected, attempt)
         finally:
             response.close()
     setattr(send, _INSTALLED, True)
@@ -216,8 +259,9 @@ def _async_wrapper(original):
         if not _is_inference(request):
             return await original(client, request, *args, **kwargs)
         expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        attempt = _observation_attempt() if expected else None
         if expected and _model_hash(request) != _hash(expected):
-            return _mismatch(request)
+            return _mismatch(request, attempt)
         try:
             response = await original(client, request, *args, **kwargs)
         except Exception:
@@ -234,9 +278,9 @@ def _async_wrapper(original):
         try:
             async for chunk in response.aiter_bytes():
                 if len(data) + len(chunk) > MAX_BODY:
-                    return _mismatch(request)
+                    return _mismatch(request, attempt)
                 data.extend(chunk)
-            return _verified(response, data, expected)
+            return _verified(response, data, expected, attempt)
         finally:
             await response.aclose()
     setattr(send, _INSTALLED, True)
