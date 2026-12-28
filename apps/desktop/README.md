@@ -182,6 +182,20 @@ selected deployment and runtime before each turn. Require the cancelled
 state without the Hermes lease notice and an exact follow-up reply. Verify
 the connector's matching writer exit and absence of late output separately.
 
+For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
+`orders.txt@<sha256>` using the digest from `examples/evaluation/comparison/tasks.json`.
+Use a dedicated deployment with files enabled, an explicit deployment ID,
+the file prompt and the exact expected reply. Select the public fixture in
+the native picker. The probe checks the filename and frozen digest before
+forwarding upload preparation. It then opens the Run's input panel and checks
+the displayed digest and the UTF-8 preview against the fixture. Use small,
+nonempty plain text fixtures without a BOM or newline conversion.
+
+Reopen with the same input setting and expected reply, replacing the prompt
+with `HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID`. Check the two receipts for the
+same Run ID and `inputPreviewSha256`, with one submission then zero. Do not
+mix this check with switching, approval, stop or follow-up options.
+
 For M4-07, configure a login and the first `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID`,
 `HARNIQO_SMOKE_HARNESS_PROMPT` and `HARNIQO_SMOKE_HARNESS_EXPECT_REPLY`. Set
 `HARNIQO_SMOKE_HARNESS_SWITCH` to a JSON array of one or two additional

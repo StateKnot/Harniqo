@@ -5,9 +5,32 @@ import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../s
 import { APP_URL, SmokeFailure } from './policy';
 
 let smokeSession: Session | undefined;
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+
+type InputFixture = { name: string; sha256: string; restore: boolean };
+
+export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
+  const value = env['HARNIQO_SMOKE_HARNESS_INPUT'];
+  if (value === undefined) return;
+  const match = /^([a-zA-Z0-9_-]{1,80}\.txt)@([a-f0-9]{64})$/u.exec(value);
+  const restore = env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'];
+  const keys = ['INPUT','DEPLOYMENT_ID','EXPECT_REPLY',restore === undefined ? 'PROMPT' : 'RESTORE_RUN_ID'];
+  if (!match || !uuid.test(env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'] ?? '')
+    || !env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'] || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
+    || (restore === undefined ? !env['HARNIQO_SMOKE_HARNESS_PROMPT']?.trim() : !uuid.test(restore))
+    || Object.keys(env).some(key => key.startsWith('HARNIQO_SMOKE_HARNESS_')
+      && !keys.includes(key.slice('HARNIQO_SMOKE_HARNESS_'.length)))) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  return { name: match[1]!, sha256: match[2]!, restore: restore !== undefined };
+}
+
 // Only the isolated smoke process uses this transport. Allow one start per
 // explicit turn, and no replay or rerun while reopening history.
 export class SmokeSubmissions {
+  private readonly fixture: InputFixture | undefined;
+  private inputPrepared = false;
+  constructor(fixture?: InputFixture) { this.fixture = fixture; }
   private allowed = 0;
   private attempts = 0;
   private blocked = false;
@@ -28,8 +51,18 @@ export class SmokeSubmissions {
       const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
       if (method === 'POST') {
         const route = new URL(request?.url ?? String(input)).pathname.replace(/\/+$/u, '');
+        if (this.fixture && route.endsWith('/uploads')) {
+          const file = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+          if (this.fixture.restore || this.inputPrepared || file?.purpose !== 'input'
+            || file.filename !== this.fixture.name || file.sha256 !== this.fixture.sha256) {
+            this.blocked = true;
+            throw new SmokeFailure('HARNESS_INPUT_MISMATCH');
+          }
+          this.inputPrepared = true;
+        }
         const rerun = route.endsWith('/rerun');
         if (rerun || route.endsWith('/runs')) {
+          if (this.fixture && !this.inputPrepared) throw new SmokeFailure('HARNESS_INPUT_MISMATCH');
           this.attempts++;
           if (rerun || this.attempts > this.allowed) this.blocked = true;
           this.count();
@@ -40,13 +73,11 @@ export class SmokeSubmissions {
   }
 }
 
-const submissions = new SmokeSubmissions();
+const submissions = new SmokeSubmissions(process.env['HARNIQO_SMOKE'] === '1' ? inputDrill(process.env) : undefined);
 export function bindSmokeSession(active: Session, transport: typeof fetch) {
   smokeSession = active;
   return submissions.observe(transport);
 }
-
-const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 // Dedicated qualification site only. Do not mix these synthetic turns with
 // arbitrary instructions, account-denial checks or historical Run IDs.
@@ -313,6 +344,7 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
+  const fixture = inputDrill(process.env);
   const drill = nativeDrill(process.env);
   const prompt = drill?.prompt ?? process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
   const expected = drill?.expected ?? process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
@@ -411,11 +443,13 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     }
     await openHistory(window, selected);
     const restoredRuns = [await readHistoryRun(window, restoredId, expected, false)];
+    if (fixture) await verifyInputPreview(window, restoredId, fixture);
     if (olderId && olderExpected) {
       if (exerciseReconnect) await interruptHistoryRead(window, olderId);
       restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
     }
     return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: submissions.count(),
+      ...(fixture && { inputPreviewSha256: fixture.sha256 }),
       ...(exerciseReconnect ? { reconnected: true, snapshotRequestInterrupted: true } : {}),
       ...(process.env['HARNIQO_SMOKE_HARNESS_RESTORE_USAGE_MODEL'] !== undefined && { restoredUsageMatched: true }) };
   }
@@ -434,6 +468,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   for (const {deploymentId: target, prompt: input, expected: reply} of itinerary) {
     if (current !== target) await openHistory(window, target);
     current = target;
+    if (fixture) await pickInput(window, fixture);
     const previousRunId = runs.at(-1)?.runId;
     const cancelFirst = drill?.action === 'cancel' && !previousRunId;
     const decision = drill && drill.action !== 'cancel';
@@ -456,7 +491,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       if (button.disabled || !button.isConnected || !text.isConnected || text.value !== ${JSON.stringify(input)}
         || document.querySelector('#harness-deployment')?.value !== ${JSON.stringify(target)}) return { status: 'form_unavailable' };
       text.form.requestSubmit();
-      const deadline = performance.now() + ${resume ? 410000 : 95000};
+      const deadline = performance.now() + ${resume ? 410000 : fixture ? 150000 : 95000};
       let observedRunId;
       let observedRunState;
       let started;
@@ -512,13 +547,67 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
       }
       if (!exitAfterAccept && result.status === 'succeeded' && result.replyMatched) {
+        if (fixture) await verifyInputPreview(window, result.runId, fixture);
         runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true, ...(switches !== undefined && {deploymentId: target}) });
         continue;
       }
     }
     throw dialogueError(result);
   }
-  return { deploymentId: selected, runs, submittedRuns: submissions.count() };
+  return { deploymentId: selected, runs, submittedRuns: submissions.count(),
+    ...(fixture && { inputPreviewSha256: fixture.sha256 }) };
+}
+
+async function pickInput(window: BrowserWindow, fixture: InputFixture) {
+  window.show();
+  const picked = await window.webContents.executeJavaScript(`(async () => {
+    const ready = performance.now() + 15000;
+    while (performance.now() < ready) {
+      const button = document.querySelector('.workbench-files .command-actions button:enabled');
+      if (button?.textContent === '添加文件') {
+        button.click();
+        const deadline = performance.now() + 120000;
+        while (performance.now() < deadline) {
+          const names = document.querySelectorAll('.workbench-files li bdi');
+          if (names.length) return names.length === 1 && names[0].textContent === ${JSON.stringify(fixture.name)};
+          if (document.querySelector('.workbench-files [role=alert]')) return false;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return false;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`, true);
+  if (!picked) throw new SmokeFailure('HARNESS_FILE_SELECTION_FAILED');
+}
+
+async function verifyInputPreview(window: BrowserWindow, runId: string, fixture: InputFixture) {
+  const content = await window.webContents.executeJavaScript(`(async () => {
+    const detail = document.querySelector('[data-run-state="succeeded"][data-run-id="${runId}"]');
+    const summary = Array.from(detail?.querySelectorAll('summary') ?? []).find(s => s.textContent === '查看输入附件');
+    if (!summary) return;
+    const panel = summary.closest('details');
+    if (!panel.open) summary.click();
+    let requested = false;
+    const deadline = performance.now() + 20000;
+    while (detail.isConnected && detail.dataset.runId === '${runId}' && performance.now() < deadline) {
+      const rows = panel.querySelectorAll('li');
+      if (rows.length === 1) {
+        const row = rows[0];
+        if (row.querySelector('strong bdi')?.textContent !== ${JSON.stringify(fixture.name)}
+          || row.querySelector('code')?.textContent !== ${JSON.stringify(fixture.sha256)}) return;
+        const button = Array.from(row.querySelectorAll('button:enabled')).find(b => b.textContent === '预览');
+        if (button && !requested) { requested = true; button.click(); }
+        const preview = row.querySelector('pre');
+        if (requested && preview) return preview.textContent;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  })()`, true);
+  if (typeof content !== 'string' || createHash('sha256').update(content).digest('hex') !== fixture.sha256) {
+    throw new SmokeFailure('HARNESS_INPUT_PREVIEW_MISMATCH');
+  }
 }
 
 type DialogueResult = { status: string; runId?: string; runState?: string; replyMatched?: boolean };

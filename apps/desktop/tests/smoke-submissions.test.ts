@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nativeDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { inputDrill, nativeDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 
 test('switches require distinct available deployments and complete turns before the first submission', () => {
@@ -18,6 +18,39 @@ test('switches require distinct available deployments and complete turns before 
 
 const session = 'https://platform.invalid/v1/organizations/o/projects/p/sessions/s';
 const runs = session + '/runs';
+
+test('installed file probe binds the upload to a pinned text fixture and never resubmits on restore', async () => {
+  const sha256 = 'a'.repeat(64);
+  const env = { HARNIQO_SMOKE_HARNESS_INPUT: 'orders.txt@' + sha256,
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(), HARNIQO_SMOKE_HARNESS_EXPECT_REPLY: 'ok' };
+  const sending = { ...env, HARNIQO_SMOKE_HARNESS_PROMPT: 'read' };
+  const restore = { ...env, HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID: randomUUID() };
+  assert.equal(inputDrill({}), undefined);
+  for (const invalid of [env, {...sending,...restore}, {...sending,HARNIQO_SMOKE_HARNESS_SWITCH:'[]'},
+    {...sending,HARNIQO_SMOKE_HARNESS_INPUT:'../orders.txt@'+sha256}, {...sending,HARNIQO_SMOKE_HARNESS_INPUT:'orders.txt@a'}]) {
+    assert.throws(() => inputDrill(invalid), /CONFIGURATION_INVALID/);
+  }
+  const uploaded = {purpose:'input',filename:'orders.txt',sha256};
+  let forwarded = 0;
+  const transport = async () => { forwarded++; return new Response(); };
+  for (const [plan,metadata] of [[restore,uploaded],[sending,{...uploaded,sha256:'b'.repeat(64)}],
+    [sending,{...uploaded,filename:'other.txt'}]] as const) {
+    const send = new SmokeSubmissions(inputDrill(plan)).observe(transport);
+    await assert.rejects(send(session+'/uploads',{method:'POST',body:JSON.stringify(metadata)}), /INPUT_MISMATCH/);
+  }
+  assert.equal(forwarded,0);
+  const probe = new SmokeSubmissions(inputDrill(sending));
+  const send = probe.observe(transport);
+  probe.allowTurn();
+  await assert.rejects(send(runs,{method:'POST'}), /INPUT_MISMATCH/);
+  const valid = new SmokeSubmissions(inputDrill(sending));
+  valid.allowTurn();
+  const submit = valid.observe(transport);
+  await submit(session+'/uploads',{method:'POST',body:JSON.stringify(uploaded)});
+  await submit(runs,{method:'POST'});
+  assert.equal(valid.count(),1);
+  assert.equal(forwarded,2);
+});
 
 test('Hermes drill is opt-in, constrained to synthetic prompts and a named deployment', () => {
   const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };

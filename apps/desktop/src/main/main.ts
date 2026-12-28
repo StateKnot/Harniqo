@@ -57,6 +57,7 @@ let activeEnvironment: ActiveEnvironment | undefined;
 let signingOut = false;
 let smokeFinished = false;
 const smokeTimeout = process.env['HARNIQO_SMOKE_HERMES_DRILL']?.startsWith('cancel-') ? 550_000
+  : process.env['HARNIQO_SMOKE_HARNESS_INPUT'] ? 310_000
   : process.env['HARNIQO_SMOKE_HERMES_DRILL'] || process.env['HARNIQO_SMOKE_STOP_DRILL'] ? 320_000
   : process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] ? 390_000
   : process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 270_000
