@@ -136,10 +136,30 @@ async function check() {
   for(let i=0;i<15 && !exec;i++) {await sleep(800);exec=await open(assignment,signal);}
   assert.ok(exec);
   progress('file');
-  await exec.files.prepare({snapshotId:assignment.inputSnapshotId,files:[{
-    uploadId,filename:'marker.txt',mediaType:'text/plain',byteSize:Buffer.byteLength(marker),sha256:digest(marker)}]},signal);
-  await exec.files.write(uploadId,0,Buffer.from(marker).toString('base64'),signal);
+  const input=Buffer.from(marker);
+  const manifest={snapshotId:assignment.inputSnapshotId,files:[{
+    uploadId,filename:'marker.txt',mediaType:'text/plain',byteSize:input.length,sha256:digest(input)}]};
+  const prefix=input.subarray(0,17);
+  assert.deepEqual(await exec.files.prepare(manifest,signal),{files:[{uploadId,offset:0}]});
+  await exec.files.write(uploadId,0,prefix.toString('base64'),signal);
+  progress('resume-file');
+  // Keep the original Run, Attempt, file and controller certificate. Only the
+  // owning identity may reopen the partially staged input.
+  for (const field of ['organizationId','projectId','principalId','workspaceId']) {
+    assert.equal(await open({...assignment,[field]:uuid()},signal),null);
+  }
+  report.foreignInputDenied=true;
+  exec=await open(assignment,signal);
+  assert.ok(exec);
+  const resumed=await exec.files.prepare(manifest,signal);
+  assert.deepEqual(resumed,{files:[{uploadId,offset:prefix.length}]});
+  const offset=resumed.files[0].offset;
+  await assert.rejects(exec.files.write(uploadId,0,Buffer.alloc(offset).toString('base64'),signal),
+    {code:'identity_mismatch'});
+  report.conflictingReplayDenied=true;
+  await exec.files.write(uploadId,offset,input.subarray(offset).toString('base64'),signal);
   await exec.files.seal(signal);
+  report.resumedAt=offset;
   progress('attach');
   await exec.hermes.attach(session,undefined,signal);
   progress('start');

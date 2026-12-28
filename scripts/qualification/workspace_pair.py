@@ -121,8 +121,10 @@ def release(conn, vm):
 
 
 def validate_result(report):
-    required = ('finished','passed','toolRead','foreignDenied','receiptRecovered','replyMatched','writerExited')
+    required = ('finished','passed','toolRead','foreignDenied','receiptRecovered','replyMatched','writerExited',
+                'foreignInputDenied','conflictingReplayDenied')
     if (not isinstance(report,dict) or any(report.get(key) is not True for key in required)
+            or type(report.get('resumedAt')) is not int or report['resumedAt']!=17
             or report.get('phase')!='done' or report.get('status')!='completed'
             or type(report.get('requests')) is not int or report['requests']!=2 or type(report.get('steps')) is not int or report['steps']!=1
             or 'providerFailure' in report or 'failure' in report or 'rejected' in report
