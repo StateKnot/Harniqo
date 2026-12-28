@@ -1,0 +1,104 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": {
+    "M7-01": "IMPLEMENTED",
+    "M8-04": "IN_PROGRESS"
+  },
+  "cases": [
+    "AC-23",
+    "AC-26"
+  ],
+  "phase": "集中验收中的离线交付子项，未完成现场验收",
+  "source": "59e3815b56cef11fa9c67d6c37c9106dbe4a5f2a",
+  "base": "python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+  "installer_sha256": "fb6a6b2d700b10dbc5c36d4f3d66b929835dba2c98d4eaee3e836250fd035f70",
+  "environment": "macOS arm64 上的 Docker Desktop，Linux amd64 转译，Debian 12，CPython 3.12.16、pip 25.0.1、Git 2.39.5、Node 24.22.1、pnpm 11.5.2。准备缓存、固定镜像和清单工具时联网。每次组装、安装及材料清点使用独立非 root 容器，--network none、只读根文件系统、无宿主端口。安装目录初始为空。",
+  "scope": "构建和安装容器没有 Docker socket。宿主辅助进程代为执行限定的 docker image inspect、save 和 load。只处理固定来源、平台和摘要的归档，使用已有镜像的宿主引擎。未测试全新 Docker 数据目录。身份发现仅在容器回环地址上启动，使用临时站点和证书。",
+  "failures_and_corrections": [
+    "最初装入单平台导出物后 PostgreSQL、Keycloak 和 Nginx 原索引不能按 Linux amd64 识别，SeaweedFS 和 OpenBao 正常。94be3d54 增加三项固定上游索引的 amd64 子清单，保留来源及配置摘要校验。单平台无仓库名回归先失败后通过。",
+    "首轮宿主辅助进程仅识别物理挂载路径，拒绝来自源码目录链接的导出请求。调整验收路径映射后两种控制包均构建成功，未修改产品路径规则。",
+    "94be3d54 的三包安装均成功，但比较时发现 9 个 pnpm 启动脚本嵌入临时路径。59e3815b 改用相对链接并在组装时检查，重新构建、安装和比对全部三包。"
+  ],
+  "checks": [
+    "从同一已提交源码执行 build-runner --offline 和 build --offline --wheels，分别组装 standalone 与 external。逐包独立核对安装器及清单 SHA-256，运行 verify 和 install，未启用任何常驻服务。",
+    "三个包的 Node、pnpm 和 Harbor 锁摘要一致。逐项比较 runtime 归档中的路径、类型、权限、链接目标、普通文件 SHA-256，均为 9799 项，忽略时间戳。9 个命令均链接到安装根目录内，安装后直接执行 semver 成功。两控制包共用的三种镜像记录一致，115 个 wheel 文件名和摘要一致。",
+    "Runner 安装后核对五种评分程序摘要。内置文本分别返回 1、0、材料不匹配未计分，拒绝程序摘要不匹配。仅验证受控评分通道。",
+    "安装器核对独立模式五个镜像、外部模式三个镜像，执行 pip check、Harbor 0.30.0 自检、站点初始化和本地检查。独立模式的首登临时密码及账号与种子绑定一致。外部模式绑定指定主体，不生成本地账号材料。",
+    "两种模式启动安装目录中的控制面发现服务，HTTP 与 HTTPS GET /v1/auth/discovery 共四次 200、no-store，返回数据与初始化身份及 PKCE 要求一致。HTTPS 校验临时信任链与主机名。配置禁用 HTTP 后不生成 HTTP 单元。涉及账号或工作台的服务未在明文 HTTP 启动。",
+    "macOS CPython 3.12.13 运行 deploy/private 的 test_private、test_materials 共 16 项通过。",
+    "Syft 1.58.0 按仓库固定程序摘要核对后在断网环境逐镜像清点全部层，生成三份 CycloneDX 1.6、NOTICE 和人工复核清单。核对发行清单、runtime 和 NOTICE 摘要绑定，组件引用唯一、依赖目标存在。未进行本轮完整 schema 校验。各包重复依赖按包计数。"
+  ],
+  "tree_fingerprint": "8c2885b1e16c218bbe949a1c8732b0e0d56e956d303821e0537f51dc165e7e42",
+  "remaining": [
+    "待在原生 Ubuntu 24.04 x86_64 干净节点联调 systemd、Compose、实际身份登录、数据服务、独立 Runner 与评分节点，使用客户依赖完成真实对话与实验。",
+    "待验证 SaaS 环境、容量和隔离。第三方许可、原生依赖与分发审查未完成，未批准发行。"
+  ],
+  "approved_for_distribution": false,
+  "releases": {
+    "runner": {
+      "manifest_sha256": "769954a3f710eaf6cbbed3fe304305469e672fafad18c1d630870e4d660140d3",
+      "runtime_archive_sha256": "cb7c477f509ab9db189a1785cc302e729d310986703e1afcdcbca0d4a1feadff",
+      "install_log_sha256": "07caa0de12df73b3a2ba4ab9222f469e37cbbd4e287f2fd529b81c1c1c92cba9",
+      "image_archives_sha256": {},
+      "sbom_sha256": "edce07f5ec026a2351994ae7eb3827c5dbd71165dd9bd110f91f3135038c1050",
+      "notice_sha256": "a1ea5b6358ba6cbecdf59ef41080e27f9e9b3d39ac4a96bc368adad895796caa",
+      "components": 100,
+      "native_files": 1,
+      "image_layers": 0,
+      "image_package_records": 0,
+      "review": {
+        "inspect-native-dependencies": 1
+      }
+    },
+    "external": {
+      "manifest_sha256": "47ae459f023affdda74eada5100e21ea0b87155e9b9bdce8a7ec10394ecba651",
+      "runtime_archive_sha256": "497effa9754cf653dc45d811a3b3c63e8e4b504f105e3bc6d301f26a3adfbdf6",
+      "install_log_sha256": "702be553ab7e2e4d001588b3f7412d3552904d06084d197fb0fe04ca902ccf8f",
+      "image_archives_sha256": {
+        "bao.tar": "b54984025a827a4f4ca9cd616283f35ba0f0026c107da23140fc391c0883af20",
+        "postgres.tar": "6d34fb0185c41b8e2c7f7f246a6229dc81ef2a55c5d8dc59a16a7fe629c0a102",
+        "seaweed.tar": "99eee6493cf98f3f8d2810a3d3cdc3133db7754c13e0e195ed88ed7ca1adda90"
+      },
+      "sbom_sha256": "1d31ac24b600be67918e2e391662af33c922d37333cf2c8c52c2036d1a0211cc",
+      "notice_sha256": "eafffc45a935f4984f88e52cdeb92d2d8453814700493b62840f85a036c6b92c",
+      "components": 980,
+      "native_files": 30,
+      "image_layers": 33,
+      "image_package_records": 762,
+      "review": {
+        "inspect-native-dependencies": 23,
+        "inspect-package-licenses-notices-and-source": 3
+      }
+    },
+    "standalone": {
+      "manifest_sha256": "8c6c18a013f5f9440dc023b64de0826898a9204233e862b772035750ddd780f1",
+      "runtime_archive_sha256": "093391e4311bf7a08d91c26ec6484c2972df7a1cc34ef2a95aa1d5007c28053e",
+      "install_log_sha256": "7795a37278ba7fffd24dbf302adff415a596ddd829d8d3409bac0504b5b42ac7",
+      "image_archives_sha256": {
+        "bao.tar": "b54984025a827a4f4ca9cd616283f35ba0f0026c107da23140fc391c0883af20",
+        "identity.tar": "a7c64e99c34f37e359dccf6bdc8de6442c3293bfa5917b666281dfb2f498cfac",
+        "postgres.tar": "6d34fb0185c41b8e2c7f7f246a6229dc81ef2a55c5d8dc59a16a7fe629c0a102",
+        "proxy.tar": "0aefa644c6b450f0423e5fea619e8b124b452e9cabe89d80ea424877625e4dbd",
+        "seaweed.tar": "99eee6493cf98f3f8d2810a3d3cdc3133db7754c13e0e195ed88ed7ca1adda90"
+      },
+      "sbom_sha256": "93175a02490ae0ac49e0208400c004d860e89d70c637fc412a07f30c3602bc02",
+      "notice_sha256": "eafffc45a935f4984f88e52cdeb92d2d8453814700493b62840f85a036c6b92c",
+      "components": 1619,
+      "native_files": 30,
+      "image_layers": 45,
+      "image_package_records": 1399,
+      "review": {
+        "inspect-native-dependencies": 23,
+        "inspect-package-licenses-notices-and-source": 5
+      }
+    }
+  },
+  "private_log_sha256": {
+    "load-original.log": "09a8e360d03141951f270461c2e9dd9db39621a634fc8177f61f359593567494",
+    "ctl-red.log": "6dc91c9d48d8bfe5577a87e904a8410adfdd5327b0c163956664674759da44eb",
+    "ctl-green.log": "dec5673ee7ead0e86a249ea046dba60aab31a8206a43fedeb035ab8449b4e26d",
+    "ctl-final.log": "c8d53b2cf8913d217d3fde9af17796e41432b994e7636795dc1213834fbd6219",
+    "tree3.log": "7a49ab311e052f86b59bffd292e2359f86039e34daeed488eee21a5de70bb193",
+    "materials1/progress.log": "c85df3aaccadc21c36d840ff0908209b22934ef6f79741b1e40a32e9de8307ac"
+  }
+}
