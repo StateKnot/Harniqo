@@ -433,6 +433,10 @@ test('connect a provider-operated OpenCode without provisioning or stopping a co
   await assert.rejects(code.connect(root),/INVALID_EXTERNAL_OPENCODE/);
   assert.equal(server.creates,0);
   await put('deployment.json',JSON.stringify(spec));
+  server.guarded=false;
+  await assert.rejects(code.connect(root),/opencode_model_guard_required/);
+  assert.equal(server.creates,0);
+  server.guarded=true;
   const result=await code.connect(root);
   assert.equal(result.runtimeInstanceId,profile.runtimeInstanceId);
   assert.equal(result.nativeSessionId,server.id);

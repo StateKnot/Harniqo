@@ -193,6 +193,7 @@ export async function connectOpenCode(root) {
   const password=privateFile(nativeTokenFile,1024).trim();
   requireValue(privateFile(modelKeyFile,8192).trim(),'INVALID_EXTERNAL_OPENCODE');
   const api=new OpenCodeServer({binding,origin:nativeOrigin,password,model});
+  await api.requireModelGuard(AbortSignal.timeout(10000));
   const stateDirectory=join(root,'connector-state');
   await mkdir(stateDirectory,{mode:0o700});
   initializeConnectorState(stateDirectory);

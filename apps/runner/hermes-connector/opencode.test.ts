@@ -563,6 +563,9 @@ test('provider connection checks the bound idle turn, never accepts an abort ACK
   const assignment={...adapterOptions.binding,runId:randomUUID(),attemptId:input.idempotencyKey,
     leaseGeneration:1,commandId:randomUUID(),inputSnapshotId:randomUUID(),nativeSessionId:server.id};
   assert.equal(await authority.authorize({...assignment,nativeSessionId:'other'},signal),null);
+  server.guarded=false;
+  await assert.rejects(authority.authorize(assignment,signal),/opencode_model_guard_required/);
+  server.guarded=true;
   assert.ok(await authority.authorize(assignment,signal));
   const {nativeRunId:id}=await native.start(input);
   assert.equal(await authority.requestStop(assignment,id,signal,false),null);

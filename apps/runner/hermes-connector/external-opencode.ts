@@ -15,8 +15,8 @@ export function externalOpenCode(native:OpenCodeAdapter):ConnectorAuthority & {c
     return {nativeRunId:id,writerExited:true,...(outcome.status==='completed'?{servedModel:native.model}:{})};
   };
   return {
-    ready:signal=>native.ready(signal),
-    authorize:async(a,signal)=>bound(a.nativeSessionId) && await native.healthy(signal)?grant():null,
+    ready:async signal=>await native.ready(signal) && await native.requireModelGuard(signal),
+    authorize:async(a,signal)=>bound(a.nativeSessionId) && await native.healthy(signal) && await native.requireModelGuard(signal)?grant():null,
     authorizeStop:async a=>bound(a.nativeSessionId)?grant():null,
     retireUnstarted:async a=>bound(a.nativeSessionId),
     hasNativeSession:(a,signal)=>native.hasNativeSession(a.nativeSessionId,signal),

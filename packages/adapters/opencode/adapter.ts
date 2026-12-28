@@ -112,6 +112,7 @@ export class OpenCodeAdapter {
     this.#events=new MessageEvents(this.#db,options.sensitive);
     if (options.outputApproval) this.#approvals=new OutputApprovals(this.#db,this.#server,options.workspaceDirectory!,options.sensitive);
   }
+  requireModelGuard(signal:AbortSignal) {return this.#server.requireModelGuard(signal);}
   get nativeSessionId() {return this.#session;}
   get model() {return this.#server.model;}
   #check(id:string) {
@@ -318,6 +319,10 @@ export class OpenCodeAdapter {
       for (const item of assistants) {
         if (!item.error) continue;
         const error=object(item.error);
+        if (error.name==='APIError' && object(error.data??{}).statusCode===422
+          && JSON.stringify(error.data).includes('harniqo_model_mismatch')) {
+          return this.#save({...identity,status:'failed',diagnostic:'model_mismatch'},replies);
+        }
         if (error.name==='ProviderAuthError' || (error.name==='APIError' && [401,403].some(status=>status===object(error.data??{}).statusCode))) {
           throw new NativeFault('model_authorization','opencode_provider_auth_rejected');
         }

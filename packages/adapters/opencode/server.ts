@@ -122,6 +122,15 @@ export class OpenCodeServer {
     }
   }
 
+  async requireModelGuard(signal:AbortSignal) {
+    const config=object(await this.call('/config',signal));
+    const provider=object(object(config.provider).harniqo);
+    if (config.model!=='harniqo/'+this.model || provider.name!=='Harniqo guarded OpenCode v1') {
+      throw Error('opencode_model_guard_required');
+    }
+    return true;
+  }
+
   async ready(signal:AbortSignal) {
     const health=object(await this.call('/global/health',signal));
     if (health.healthy!==true || health.version!=='1.19.5') throw Error('opencode_version_mismatch');

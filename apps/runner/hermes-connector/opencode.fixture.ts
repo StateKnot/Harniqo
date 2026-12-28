@@ -11,6 +11,7 @@ export class OpenCodeFixture {
   pageSize=100;
   repeatCursor=false;
   readonly pages:number[]=[];
+  guarded=true;
   version='1.19.5';
   session?:Json;
   pending?:Json;
@@ -52,6 +53,7 @@ export class OpenCodeFixture {
     switch (req.method+' '+req.url) {
       case 'GET /permission':return reply(this.pending?[this.pending]:[]);
       case 'GET /global/health':return reply({healthy:true,version:this.version});
+      case 'GET /config':return reply({model:'harniqo/'+this.model,provider:{harniqo:{name:this.guarded?'Harniqo guarded OpenCode v1':'unverified'}}});
       case 'GET /project/current':return reply({id:'global',worktree:'/'});
       case 'POST /session':
         this.creates++;
