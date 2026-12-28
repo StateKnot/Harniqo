@@ -56,7 +56,8 @@ let activeLogin: DesktopLogin | undefined;
 let activeEnvironment: ActiveEnvironment | undefined;
 let signingOut = false;
 let smokeFinished = false;
-const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 250_000
+const smokeTimeout = process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] ? 390_000
+  : process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 270_000
   : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
 const smokeTimer = smoke ? setTimeout(() => finishSmoke(new SmokeFailure('NATIVE_SMOKE_TIMEOUT')), smokeTimeout) : undefined;
 

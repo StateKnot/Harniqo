@@ -141,12 +141,22 @@ support; M8 owns signing, installer/update channels and release verification.
 Native smoke launches the real Electron process, mounts React, invokes the actual
 preload, compares renderer/main/build identity, checks renderer `require` and
 `process` absence and verifies sandbox/context isolation/Node settings. Packaged
-smoke additionally requires `app.isPackaged === true`. It times out after at most
+smoke additionally requires `app.isPackaged === true`. The basic startup check times out after at most
 35 seconds, returns nonzero on failure and writes a machine-readable receipt.
 `--app /absolute/path/to/executable` can select an explicit native package;
 its embedded identity must still equal the current build. Each run uses and
 removes a caller-created private temporary profile, leaving ordinary app data
 alone. A GUI session is required; use an actual native desktop or Xvfb on Linux.
+
+For M4-07, configure a login and the first `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID`,
+`HARNIQO_SMOKE_HARNESS_PROMPT` and `HARNIQO_SMOKE_HARNESS_EXPECT_REPLY`. Set
+`HARNIQO_SMOKE_HARNESS_SWITCH` to a JSON array of one or two additional
+`{deploymentId, prompt, expected}` objects. These are real, potentially billable
+commands. Use distinct deployments in the same project. All must appear in the
+selector before the first submission. This mode allows 400 seconds and cannot
+be combined with same-session followup, early exit or history restoration.
+Each successful run records its deployment ID. Check the corresponding session
+and execution target on the server before accepting the result.
 
 ### Installed release smoke
 

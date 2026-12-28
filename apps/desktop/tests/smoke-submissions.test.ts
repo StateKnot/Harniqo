@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SmokeSubmissions } from '../src/main/smoke';
+import { SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { randomUUID } from 'node:crypto';
+
+test('switches require distinct available deployments and complete turns before the first submission', () => {
+  const first = randomUUID();
+  const second = { deploymentId: randomUUID(), prompt: 'a', expected: 'A' };
+  const third = { deploymentId: randomUUID(), prompt: 'b', expected: 'B' };
+  const available = [first, second.deploymentId, third.deploymentId];
+  const check = (list:unknown[]) => switchTurns(JSON.stringify(list), first, available);
+  assert.deepEqual(check([second, third]), [second, third]);
+  for (const invalid of [[], [second, second], [second, null], [second, {...third, prompt: ' '}],
+    [{...second, deploymentId: first}], [second, {...third, deploymentId: randomUUID()}], [{...second, expected: ''}]]) {
+    assert.throws(() => check(invalid), /HARNESS_SMOKE_CONFIGURATION_INVALID/);
+  }
+});
 
 const session = 'https://platform.invalid/v1/organizations/o/projects/p/sessions/s';
 const runs = session + '/runs';

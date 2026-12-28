@@ -46,6 +46,26 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
+type SwitchTurn = {deploymentId:string; prompt:string; expected:string};
+
+// Validate the full itinerary before issuing even the first potentially billed turn.
+export function switchTurns(raw:string, first:string, available:string[]): SwitchTurn[] {
+  let list: unknown;
+  try { list = JSON.parse(raw); } catch { throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID'); }
+  const seen = new Set([first]);
+  if (!Array.isArray(list) || !list.length || list.length > 2) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  return list.map(item => {
+    const { deploymentId, prompt, expected } = item ?? {};
+    if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || seen.has(deploymentId) || !available.includes(deploymentId)
+      || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 16384
+      || typeof expected !== 'string' || !expected || expected.length > 256 * 1024) {
+      throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+    }
+    seen.add(deploymentId);
+    return { deploymentId, prompt, expected };
+  });
+}
+
 /** Native smoke runs in the real mounted renderer, through the same preload used by the UI. */
 export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRuntimeInfo, expectPackaged: boolean): Promise<object> {
   const renderer = await window.webContents.executeJavaScript(`(async () => {
@@ -107,6 +127,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
+    || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT'] === '1'
     || process.env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'] === '1';
@@ -274,6 +295,9 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const olderId = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_OLDER_RUN_ID'];
   const olderExpected = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_OLDER_EXPECT_REPLY'];
   const exerciseReconnect = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RECONNECT'] === '1';
+  const switches = process.env['HARNIQO_SMOKE_HARNESS_SWITCH'];
+  if (switches !== undefined && (!deploymentId || !prompt || exitAfterAccept || expectDenied || restoredId !== undefined
+    || followupPrompt !== undefined || followupExpected !== undefined)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   if (prompt === undefined && restoredId === undefined && !expectDenied) {
     if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined
       || exitAfterAccept || olderId !== undefined || olderExpected !== undefined || exerciseReconnect) {
@@ -351,9 +375,13 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   if (turns.some(([input, reply]) => !input?.trim() || input.length > 16384 || (!exitAfterAccept && (!reply || reply.length > 256 * 1024)))) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  await openHistory(window, selected);
-  const runs: { runId: string; state: 'succeeded'; replyMatched: true }[] = [];
-  for (const [input, reply] of turns) {
+  const itinerary = turns.map(([prompt, expected]) => ({ deploymentId: selected, prompt, expected }));
+  if (switches !== undefined) itinerary.push(...switchTurns(switches, selected, catalog.deployments));
+  const runs: { runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }[] = [];
+  let current: string | undefined;
+  for (const {deploymentId: target, prompt: input, expected: reply} of itinerary) {
+    if (current !== target) await openHistory(window, target);
+    current = target;
     const previousRunId = runs.at(-1)?.runId;
     submissions.allowTurn();
     const result = await window.webContents.executeJavaScript(`(async () => {
@@ -365,8 +393,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       knownRuns.add(${JSON.stringify(previousRunId)});
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(text, ${JSON.stringify(input)});
       text.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      if (button.disabled) return { status: 'form_unavailable' };
+      // History and capability checks complete independently. Never enable a disabled control or resubmit.
+      const readyDeadline = performance.now() + 10000;
+      while (button.disabled && performance.now() < readyDeadline) await new Promise(resolve => setTimeout(resolve, 50));
+      if (button.disabled || !button.isConnected || !text.isConnected || text.value !== ${JSON.stringify(input)}
+        || document.querySelector('#harness-deployment')?.value !== ${JSON.stringify(target)}) return { status: 'form_unavailable' };
       text.form.requestSubmit();
       const deadline = performance.now() + 95000;
       let observedRunId;
@@ -398,7 +429,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
       }
       if (!exitAfterAccept && result.status === 'succeeded' && result.replyMatched) {
-        runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true });
+        runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true, ...(switches !== undefined && {deploymentId: target}) });
         continue;
       }
     }
