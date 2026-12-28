@@ -1,0 +1,29 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-06",
+  "case": "AC-21",
+  "source": "cef27a04026fedbb5f3557edce8deea783eaf63c",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS arm64、Node 24.22.1、Electron 45.2.1。真实渲染器、临时用户目录、模拟 IPC，固定 180 项试验数据。无模型请求、无客户部署变更。",
+  "reproduction": [
+    "附加评分到达后刷新，报告重置为全部候选，首次回归失败于 refresh lost selected candidate after late grade。",
+    "修正筛选后，已展开的试验从等待评分名单移出，无法直接找回。第二个用例失败于 scored trial leaves filter。"
+  ],
+  "checks": [
+    "刷新前保留已读报告，手动刷新后保留候选、筛选、页码与完整 Attempt ID 检索。断线时标示上次快照，恢复后再读，仍可在第三页定位试验 180。",
+    "新快照即使报告时间相同也重新读取原试验的运行和账单。模拟账单游标失效，回复仍可查看，旧账单被隐藏。",
+    "试验出分后保留等待评分筛选并关闭已不匹配的旧详情。定位操作按序号打开最新评分与回复，焦点移到该试验。收起报告再打开时恢复默认视图。",
+    "模拟报告已被清理或不再可读，刷新后报告表格和导出操作消失。",
+    "两次修复后均通过 node scripts/test-configuration-editor.mjs。最终 tsconfig.renderer.json、tsconfig.test.json 均通过 tsc --noEmit。Vite 测试分块仍有体积提示。"
+  ],
+  "private_log_sha256": {
+    "e606-refresh-red.log": "87ebb49c855952a9403316148ee74e68ea5811499b418229d90e3668de429d50",
+    "e606-refresh-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "e606-grading-red.log": "6555d1b98efacbee0d770f53a3dc12c732343c7b962a07a6aaf6383ffa74d82a",
+    "e606-grading-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  },
+  "limitations": [
+    "两份通过日志只包含相同的套件汇总与构建提示，具体断言见同提交的 tests/renderer/configuration-editor.tsx。",
+    "未更新安装版。未证明真实第三方计费、评分 VM、正式 180 项实验、可靠性和重跑。原三条实际执行没有再次下发。"
+  ]
+}
