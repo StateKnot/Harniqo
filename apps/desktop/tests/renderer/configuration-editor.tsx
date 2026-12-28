@@ -2947,6 +2947,7 @@ async function configureComparison() {
       }
       if(action.action==='analysis') {
         const analysis=comparisonAnalysis(plan,action.id,run,context?null:peer);
+        Object.assign(analysis.metrics[0]!,{input_tokens:null,output_tokens:null,total_tokens:723});
         if(context) {
           analysis.metrics[0]!.attempt_id=runtimeId;
           analysis.metrics[0]!.active_phase=stopped?null:'executing';
@@ -3324,6 +3325,10 @@ async function configureComparison() {
   if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,start,cancel') throw Error('history comparison replay');
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 100 · 输出 未知'));
+  if (!resultFor('answer from A').includes('总计 723 · 输入 未知 · 输出 未知 tokens')
+    || !resultFor('partial result').includes('总计 未知 · 输入 100 · 输出 未知 tokens')) {
+    throw Error('reported total must survive reconnect without inventing missing token counts');
+  }
   if(button('开始对比')||button('取消此候选')||button('保存标注')) throw Error('reader controls');
   await until('mixed result costs',()=>totals().includes('已对账 0.5 CNY') && totals().includes('估算 0.00123 CNY')
     && totals().includes('2 项费用未知') && !!overview()?.textContent?.includes('已结束 2 / 2'));

@@ -159,6 +159,7 @@ export type ComparisonMeasurement={
   active_phase:'waiting'|'starting'|'executing'|null;
   tool_starts:number|null;tool_completions:number|null;tool_failures:number|null;events_pruned:boolean;
   decisions:number|null;answers:number|null;input_tokens:number|null;output_tokens:number|null;
+  total_tokens?:number|null; // Pre-139 reports contain only the two directional counters.
   environment_ms:number|null;model_cost:ComparisonCost;environment_cost:ComparisonCost;
   billing:'reserved'|'awaiting_bill'|'released'|'settled'|null;
 };

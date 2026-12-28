@@ -354,13 +354,24 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal(provisional.model,'model-b');
     assert.equal(provisional.tokens,undefined);
     const unmetered=(await analysis()).metrics[1]!;
+    assert.equal(unmetered.total_tokens,null);
     assert.equal(unmetered.input_tokens,null);
     assert.equal(unmetered.output_tokens,null);
     assert.equal(unmetered.model_cost.precision,'unknown');
     await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
       attempt_id,native_run_id,precision,source,served_model,input_tokens,output_tokens,total_tokens)
       SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
-        'actual','opencode_message_usage','model-b',100,25,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+        'actual','opencode_message_usage','model-b',NULL,NULL,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+    const totalOnly=(await analysis()).metrics[1]!;
+    assert.equal(totalOnly.total_tokens,125);
+    assert.equal(totalOnly.input_tokens,null);
+    assert.equal(totalOnly.output_tokens,null);
+    assert.equal(totalOnly.model_cost.precision,'unknown');
+    const totalReport=await (await http(reportPath,bearer)).json() as ComparisonReport;
+    assert.equal(totalReport.items[1]!.metrics?.total_tokens,125);
+    assert.equal(totalReport.items[0]!.metrics?.total_tokens,null);
+    await db.query(`UPDATE harniqo.attempt_model_usage SET input_tokens=100,output_tokens=25
+      WHERE attempt_id=$1 AND precision='actual'`,[attempt]);
     assert.equal((await detail(bearer)).served_model,'model-b');
     await db.query(`UPDATE harniqo.attempt_model_usage SET served_model='different'
       WHERE attempt_id=$1 AND precision='unknown'`,[attempt]);
@@ -382,6 +393,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     const observed=(await analysis()).metrics[1]!;
     assert.equal(observed.input_tokens,100);
     assert.equal(observed.output_tokens,25);
+    assert.equal(observed.total_tokens,125);
     // Reopen the original comparison after allocation and metering. A terminal
     // Run no longer has an active lease, but its attempt still owns the bill.
     const reopened=await status();

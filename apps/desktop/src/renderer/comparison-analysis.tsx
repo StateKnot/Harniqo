@@ -87,7 +87,7 @@ export function Measurements({metric:m}:{metric:ComparisonMeasurement}) {
       <div><dt>环境占用</dt><dd>{time(m.environment_ms)}</dd></div>
     </dl>
     {m.billing && <p>{billing[m.billing]}</p>}
-    <p>输入 {m.input_tokens??'未知'} · 输出 {m.output_tokens??'未知'} tokens</p>
+    <p>总计 {m.total_tokens??'未知'} · 输入 {m.input_tokens??'未知'} · 输出 {m.output_tokens??'未知'} tokens</p>
     <p>工具事件 · 开始 {m.tool_starts??'未知'} · 完成 {m.tool_completions??'未知'} · 失败 {m.tool_failures??'未知'}</p>
     {m.events_pruned && <small>事件已裁剪，仅统计保留部分。</small>}
     <p>人工干预 · 审批决定 {m.decisions??'未知'} · 补充回答 {m.answers??'未知'}</p>
