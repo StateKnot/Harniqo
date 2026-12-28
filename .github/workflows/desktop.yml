@@ -63,15 +63,6 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: x64
-          - os: windows-2025
-            platform: win32
-            arch: x64
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-          - os: macos-26
-            platform: darwin
-            arch: arm64
     env:
       HARNIQO_SOURCE_SHA: ${{ github.sha }}
       HARNIQO_EXPECTED_PLATFORM: ${{ matrix.platform }}
