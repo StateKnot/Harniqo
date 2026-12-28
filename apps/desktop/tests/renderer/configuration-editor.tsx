@@ -2738,7 +2738,7 @@ async function taskCenter() {
   for (const [reason,notice] of [
     ['native_authorization','原生服务拒绝了连接器的身份凭据'],
     ['model_authorization','模型请求未获授权'],
-    ['execution_deadline','已达到执行时限，宿主已确认停止任务'],
+    ['execution_deadline','在同一会话继续下发可能需要等待最多 5 分钟'],
     ['model_mismatch','原生会话或回复中的模型'],
     ['file_boundary','文件权限或工作目录与部署配置不符'],
     ['model_rate_limit','模型请求受到限流'],

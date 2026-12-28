@@ -51,7 +51,7 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
       '--entrypoint', '/opt/hermes/.venv/bin/python', image!, '/fixture.py'])).stdout.trim();
     initializePersistentDockerState(directory);
     const options = { binding, containerId: container, imageId: image!, nativeOrigin: 'http://127.0.0.1:10096',
-      nativeToken: 'synthetic-native-token-with-no-model-access', stateDirectory: directory, runDeadlineMs: 5000 };
+      nativeToken: 'synthetic-native-token-with-no-model-access', stateDirectory: directory, runDeadlineMs: 20_000 };
     authority = createPersistentDockerAuthority(options);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
     authority.close();
@@ -113,6 +113,10 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
     assert.equal(await authority.authorize(second, AbortSignal.timeout(3000)), null);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
     assert.equal(await authority.deadlineStopped!(second, AbortSignal.timeout(3000)), false);
+    // Only the deadline scenario uses the short lease. Normal shutdown and
+    // retries must not overlap a watchdog expiry on a busy Docker host.
+    authority.close();
+    authority = createPersistentDockerAuthority({ ...options, runDeadlineMs: 5000 });
     const timed = identity(131);
     const expires = (await admit(timed)).expiresAt;
     assert.equal(await authority.deadlineStopped!(timed, AbortSignal.timeout(3000)), false);
