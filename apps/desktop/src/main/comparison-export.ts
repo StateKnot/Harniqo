@@ -22,8 +22,8 @@ function matchesMeasurement(seen:ComparisonMeasurement,next:ComparisonMeasuremen
   if(!next || next.active_phase!==null || seen.run_id!==next.run_id || seen.attempt_id!==next.attempt_id
     || (seen.events_pruned && !next.events_pruned)) return false;
   for(const field of ['wait_ms','startup_ms','execution_ms','decisions','answers',
-    'input_tokens','output_tokens','environment_ms'] as const) {
-    if(seen[field]!==null && seen[field]!==next[field]) return false;
+    'input_tokens','output_tokens','total_tokens','environment_ms'] as const) {
+    if(seen[field]!=null && seen[field]!==next[field]) return false;
   }
   if(!next.events_pruned && (['tool_starts','tool_completions','tool_failures'] as const)
     .some(field=>seen[field]!==next[field])) return false;

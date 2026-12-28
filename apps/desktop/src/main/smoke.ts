@@ -4,8 +4,25 @@ import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
 import { APP_URL, SmokeFailure } from './policy';
 
+import { inspectComparison } from './comparison-smoke';
+
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+
+export function comparisonDrill(env: NodeJS.ProcessEnv) {
+  const value = env.HARNIQO_SMOKE_COMPARISON_DRILL;
+  if (value === undefined) return;
+  const [tag, openclaw, opencode, extra] = value.split(':');
+  const hermes = env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
+  if (!tag || !/^[a-f0-9]{8}$/u.test(tag) || extra !== undefined || !hermes || !openclaw || !opencode
+    || ![hermes, openclaw, opencode].every(id => uuid.test(id)) || new Set([hermes, openclaw, opencode]).size !== 3
+    || env.HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED !== undefined
+    || Object.keys(env).some(k => (k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')
+      || (k.startsWith('HARNIQO_SMOKE_') && k.endsWith('_DRILL') && k !== 'HARNIQO_SMOKE_COMPARISON_DRILL'))) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  return { tag, targets: { hermes, openclaw, opencode } };
+}
 
 type TextFixture = { name: string; sha256: string };
 type InputFixture = TextFixture & { restore: boolean; output?: TextFixture };
@@ -201,7 +218,8 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const httpOrigin = process.env['HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN'];
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
-  const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
+  const harnessRequested = process.env.HARNIQO_SMOKE_COMPARISON_DRILL !== undefined
+    || process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_APPROVAL_DRILL'] !== undefined
@@ -364,6 +382,7 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
   const fixture = inputDrill(process.env);
+  const comparison = comparisonDrill(process.env);
   const drill = nativeDrill(process.env);
   const prompt = drill?.prompt ?? process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
   const expected = drill?.expected ?? process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
@@ -386,7 +405,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   if (switches !== undefined && (!deploymentId || !prompt || exitAfterAccept || expectDenied || restoredId !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
-  if (prompt === undefined && restoredId === undefined && !expectDenied) {
+  if (!comparison && prompt === undefined && restoredId === undefined && !expectDenied) {
     if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined
       || exitAfterAccept || olderId !== undefined || olderExpected !== undefined || exerciseReconnect) {
       throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -438,6 +457,14 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const selected = deploymentId ?? (catalog.deployments.length === 1 ? catalog.deployments[0] : undefined);
   if (!selected || !catalog.deployments.includes(selected) || !catalog.formPresent) {
     throw new SmokeFailure('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
+  }
+  if (comparison) {
+    if (catalog.deployments.length !== 3 || !Object.values(comparison.targets).every(id => catalog.deployments!.includes(id))) {
+      throw new SmokeFailure('HARNESS_COMPARISON_CATALOG_MISMATCH');
+    }
+    await openHistory(window, selected);
+    const result = await inspectComparison(window, comparison);
+    return { deploymentId: selected, directSubmissions: submissions.count(), ...result };
   }
   if (restoredId !== undefined) {
     if (approval !== undefined) {

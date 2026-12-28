@@ -453,7 +453,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
     report.items[1]=cancelled;
     // A bill can arrive after the candidate was opened. Once seen, settled
     // amounts and references must agree with the exported summary.
-    const billed={...first,billing:'settled' as const,
+    const billed={...first,total_tokens:70,billing:'settled' as const,
       model_cost:{precision:'actual' as const,amount:'0.000000000001',currency:'CNY',settlement_id:org},
       environment_cost:{precision:'actual' as const,amount:'0',currency:'CNY',settlement_id:org}};
     completed.metrics=billed;
@@ -465,7 +465,7 @@ test('comparison saves only a matching same-project preview and verifies the ret
     measured.metrics[0]=billed;
     for(const metrics of [null,first,{...billed,model_cost:{...billed.model_cost,amount:'0'}},
       {...billed,environment_cost:{...billed.environment_cost,settlement_id:run}},
-      {...billed,decisions:0},{...billed,answers:null},{...billed,input_tokens:29},
+      {...billed,total_tokens:69},{...billed,total_tokens:null},{...billed,decisions:0},{...billed,answers:null},{...billed,input_tokens:29},
       {...billed,tool_starts:0},{...billed,tool_failures:0},{...billed,execution_ms:123}]) {
       report.items[0]={...completed,metrics};
       assert.deepEqual(await viewer.comparison('',download,async()=>unsafe),{ok:false,error:'invalid_workbench_response'});

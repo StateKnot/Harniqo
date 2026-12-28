@@ -56,7 +56,8 @@ try {
     stdio: [decision ? 'inherit' : 'ignore', 'pipe', 'ignore'], windowsHide: false });
   const harness = process.env.HARNIQO_SMOKE_HARNESS_PROMPT !== undefined
     || process.env.HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID !== undefined;
-  const timeout = process.env.HARNIQO_SMOKE_HERMES_DRILL?.startsWith('cancel-') ? 560000
+  const timeout = process.env.HARNIQO_SMOKE_COMPARISON_DRILL ? 560000
+  : process.env.HARNIQO_SMOKE_HERMES_DRILL?.startsWith('cancel-') ? 560000
     : process.env.HARNIQO_SMOKE_HARNESS_INPUT ? 320000
     : process.env.HARNIQO_SMOKE_HERMES_DRILL || process.env.HARNIQO_SMOKE_STOP_DRILL || process.env.HARNIQO_SMOKE_APPROVAL_DRILL ? 330000
     : process.env.HARNIQO_SMOKE_HARNESS_SWITCH ? 400000

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inputDrill, nativeDrill, openHistory, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { comparisonDrill, inputDrill, nativeDrill, openHistory, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 
@@ -202,5 +202,20 @@ test('no submission or rerun reaches the network on reopen even if renderer catc
     await assert.rejects(send(route,{method:'post'}),/HARNESS_SUBMISSION_COUNT_MISMATCH/);
     assert.equal(sent(),0);
     assert.throws(()=>guard.count(),/HARNESS_SUBMISSION_COUNT_MISMATCH/);
+  }
+});
+
+test('comparison drill pins exactly three distinct deployments and excludes other writes', () => {
+  const targets = { hermes: randomUUID(), openclaw: randomUUID(), opencode: randomUUID() };
+  const value = 'abcd0123:' + targets.openclaw + ':' + targets.opencode;
+  const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: targets.hermes, HARNIQO_SMOKE_COMPARISON_DRILL: value };
+  assert.equal(comparisonDrill({}), undefined);
+  assert.deepEqual(comparisonDrill(env), { tag: 'abcd0123', targets });
+  for (const invalid of ['', value + ':', value.slice(1), value.replace(targets.opencode, targets.hermes),
+    value.replace(targets.openclaw, 'unknown')]) {
+    assert.throws(() => comparisonDrill({ ...env, HARNIQO_SMOKE_COMPARISON_DRILL: invalid }));
+  }
+  for (const key of ['HARNESS_PROMPT', 'APPROVAL_DRILL', 'WORKBENCH_EXPECT_DENIED', 'HARNESS_RESTORE_RUN_ID']) {
+    assert.throws(() => comparisonDrill({ ...env, ['HARNIQO_SMOKE_' + key]: '1' }));
   }
 });
