@@ -171,7 +171,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     </section>
     {progress?.can_review && <TrialReviews plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
       gradeReasons={gradeReasons} errorMessage={errorMessage}/>}
-    <ReportPanel key={id} plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage} states={states} reasons={reasons} gradeReasons={gradeReasons}/>
+    <ReportPanel key={id} plan={plan} progress={progress} projectId={projectId} denied={denied} errorMessage={errorMessage} states={states} reasons={reasons} gradeReasons={gradeReasons}/>
     <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
     <Matrix plan={plan} progress={progress} denied={denied}/>
   </>;

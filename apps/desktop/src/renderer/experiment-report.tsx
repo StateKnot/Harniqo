@@ -303,7 +303,23 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   </>;
 }
 
-export function ReportPanel(opts:Props) {
+// Progress can lag a newly opened snapshot. Only a completed grade that was
+// absent or unfinished in that snapshot proves there is a result to refresh.
+type Progress=ExperimentReport['progress'];
+function hasNewGrade(snapshot:Progress,live:Progress) {
+  if(snapshot.experiment_id!==live.experiment_id || snapshot.sha256!==live.sha256) return false;
+  return live.items.some(item=>{
+    const prior=snapshot.items[item.ordinal-1];
+    if(!prior || (prior.run_id && prior.run_id!==item.run_id)) return false;
+    return (['verification','judge'] as const).some(key=>{
+      const now=item[key],then=prior[key];
+      if(!now || now.state==='pending' || now.state==='running') return false;
+      return !then || (then.id===now.id && (then.state==='pending'||then.state==='running'));
+    });
+  });
+}
+
+export function ReportPanel(opts:Props & {progress:Progress|undefined}) {
   const [report,setReport]=useState<ExperimentReport>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -331,6 +347,8 @@ export function ReportPanel(opts:Props) {
     </div>
     {busy&&<p role="status">正在核对评分与交付文件…</p>}
     {error&&<p role="alert">{error}</p>}
+    {report&&opts.progress&&hasNewGrade(report.progress,opts.progress)&&
+      <p role="status">已有新评分，当前报告仍显示原快照。点击「刷新实验报告」查看最新结果。</p>}
     {report&&<Results opts={opts} report={report}/>}
   </section>;
 }

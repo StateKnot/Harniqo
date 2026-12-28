@@ -3577,6 +3577,7 @@ async function configureDatasets() {
   let reportRequests=0;
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
+  const lateJudge=crypto.randomUUID();
   let execution=executionFixture(experiment.manifest,'planned',0);
   const controlPosts:string[]=[];
   let delayedStart=true;
@@ -3685,8 +3686,9 @@ async function configureDatasets() {
           throw Error('report offline');
         }
         const report=reportFixture(experiment.manifest);
-        report.progress.items[0]!.judge={id:crypto.randomUUID(),state:'failed',reason:'rubric_mismatch',checks:[true,false]};
-        report.summary.conflicts=1;
+        report.progress.items[0]!.judge=reportRequests===2?{id:lateJudge,state:'pending'}:
+          {id:lateJudge,state:'failed',reason:'rubric_mismatch',checks:[true,false]};
+        report.summary.conflicts=reportRequests===2?0:1;
         report.progress.items[0]!.review_count=2;
         report.summary.reviewed=1;
         if(withRepetitions) {
@@ -4186,6 +4188,19 @@ async function configureDatasets() {
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
+  const inView=root.querySelector<HTMLSelectElement>('.experiment-report select')!;
+  inView.value='1';
+  inView.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('filtered report before judge result',()=>enabled('清除报告筛选'));
+  const updateHint='已有新评分，当前报告仍显示原快照';
+  if(textIncludes(updateHint)) throw Error('older progress marked newer report stale');
+  execution.items[0]={...reportFixture(experiment.manifest).progress.items[0]!,
+    judge:{id:lateJudge,state:'failed',reason:'rubric_mismatch',checks:[true,false]}};
+  click('刷新进度');
+  await until('late judge visible without replacing the open report',()=>textIncludes(updateHint));
+  if(!inView.isConnected || inView.value!=='1' || Number(reportRequests)!==2) throw Error('replaced report under reader');
+  click('刷新实验报告');
+  await until('refreshed report includes judge result',()=>textIncludes('评分冲突 · 1 项') && !textIncludes(updateHint));
   click('对比历史实验');
   await until('historical results exclude injected faults',()=>textIncludes(earlier.draft.experiment_id)&&!textIncludes(fault));
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
