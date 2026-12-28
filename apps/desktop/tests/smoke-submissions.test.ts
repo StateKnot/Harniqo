@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inputDrill, nativeDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { inputDrill, nativeDrill, openHistory, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
+
+test('history waits for the single deployment to finish switching and still fails on a read error', async () => {
+  const deployment = randomUUID();
+  const select = { value: '', disabled: true };
+  let status = 'loading';
+  const document = { querySelector(selector: string) {
+    if (selector === '#harness-deployment') return select;
+    return selector === '[data-history-state="' + status + '"]' ? {} : null;
+  } };
+  const window = { webContents: { executeJavaScript: (code: string) =>
+    runInNewContext(code, { document, performance, setTimeout }) } } as Parameters<typeof openHistory>[0];
+  const reading = openHistory(window, deployment);
+  select.value = deployment;
+  select.disabled = false;
+  status = 'loaded';
+  await reading;
+  status = 'error';
+  await assert.rejects(openHistory(window, deployment), /HARNESS_HISTORY_SMOKE_FAILED/);
+});
 
 test('switches require distinct available deployments and complete turns before the first submission', () => {
   const first = randomUUID();

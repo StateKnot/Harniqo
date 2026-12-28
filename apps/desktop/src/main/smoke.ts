@@ -656,20 +656,25 @@ function dialogueError(result: DialogueResult): Error {
   return new SmokeFailure(`HARNESS_DIALOGUE_SMOKE_FAILED: status=${status}; runId=${runId}; runState=${runState}; replyMatched=${replyMatched}`);
 }
 
-async function openHistory(window: BrowserWindow, deploymentId: string): Promise<void> {
+export async function openHistory(window: BrowserWindow, deploymentId: string): Promise<void> {
   const loaded = await window.webContents.executeJavaScript(`(async () => {
-    const select = document.querySelector('#harness-deployment');
     const deployment = ${JSON.stringify(deploymentId)};
-    if (select.value !== deployment) {
-      if (select.disabled) return false;
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, deployment);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
     const deadline = performance.now() + 10000;
+    let requested = false;
     while (performance.now() < deadline) {
-      if (select.value === deployment && document.querySelector('[data-history-state="loaded"]')) return true;
-      if (document.querySelector('[data-history-state="error"]')) return false;
+      const select = document.querySelector('#harness-deployment');
+      // A single target is selected automatically while the previous file
+      // scope is released. Wait for that change without sending it twice.
+      if (select && !select.disabled) {
+        if (select.value === deployment) {
+          if (document.querySelector('[data-history-state="error"]')) return false;
+          if (document.querySelector('[data-history-state="loaded"]')) return true;
+        } else if (!requested) {
+          requested = true;
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, deployment);
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     return false;
