@@ -34,12 +34,18 @@ export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
 // Only the isolated smoke process uses this transport. Allow one start per
 // explicit turn, and no replay or rerun while reopening history.
 export class SmokeSubmissions {
-  private readonly fixture: InputFixture | undefined;
+  private fixture: InputFixture | undefined;
   private inputPrepared = false;
   constructor(fixture?: InputFixture) { this.fixture = fixture; }
   private allowed = 0;
   private attempts = 0;
   private blocked = false;
+
+  requireUpload(fixture: TextFixture) {
+    this.count();
+    if (this.fixture || this.attempts !== 1) throw new SmokeFailure('HARNESS_INPUT_MISMATCH');
+    this.fixture = { ...fixture, restore: false };
+  }
 
   allowTurn() {
     this.count();
@@ -92,20 +98,23 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const stop = env['HARNIQO_SMOKE_STOP_DRILL'];
   if (hermes === undefined && stop === undefined) return;
   const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
-  if (stop !== undefined && (!native || hermes !== undefined)) {
+  const transfer = /^octop-([a-f0-9]{8})-to-(.+)$/u.exec(stop ?? '');
+  const handoff = transfer?.[2];
+  if (stop !== undefined && ((!native && !handoff) || hermes !== undefined)) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  const harness = native?.[1] ?? 'hermes';
-  const tag = native ? 'cancel-' + native[2] : hermes ?? '';
+  const harness = transfer ? 'octop' : native?.[1] ?? 'hermes';
+  const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
-  if (!match || !deployment || !uuid.test(deployment) || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
+  if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
+    || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
   const prompt = 'APPROVAL-' + harness + '-' + tag;
   const followup = 'APPROVAL-' + harness + '-again-' + match[2];
-  return { harness, action: match[1], prompt, expected: 'done-' + prompt,
+  return { harness, handoff, action: match[1], prompt, expected: 'done-' + prompt,
     ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
 }
 
@@ -463,6 +472,17 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   if (olderId !== undefined || olderExpected !== undefined || exerciseReconnect || (exitAfterAccept && (expected !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  const handoff = drill?.handoff;
+  if (handoff) {
+    if (!catalog.deployments.includes(handoff) || !await window.webContents.executeJavaScript(`(async () => {
+      const {deployments} = await window.harniqo.listHarnessDeployments();
+      const source = deployments?.find(d => d.id === '${selected}');
+      const target = deployments?.find(d => d.id === '${handoff}');
+      return source?.harness === 'octop' && source.canUpload && target?.harness === 'opencode'
+        && target.projectId === source.projectId && target.sessionId !== source.sessionId
+        && target.handoffMode === 'fresh' && target.canSubmit && target.canUpload;
+    })()`)) throw new SmokeFailure('HARNESS_HANDOFF_UNAVAILABLE');
+  }
   const turns = [[prompt, expected]];
   if (followupPrompt !== undefined || followupExpected !== undefined) turns.push([followupPrompt, followupExpected]);
   if (turns.some(([input, reply]) => !input?.trim() || input.length > 16384 || (!exitAfterAccept && (!reply || reply.length > 256 * 1024)))) {
@@ -470,29 +490,41 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   const itinerary = turns.map(([prompt, expected]) => ({ deploymentId: selected, prompt, expected }));
   if (switches !== undefined) itinerary.push(...switchTurns(switches, selected, catalog.deployments));
-  const runs: ({ runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }
+  if (handoff) itinerary.push({deploymentId:handoff,prompt:handoffSummary+'\n\n'+followupPrompt,expected:'East=55,West=60'});
+  const runs: ({ runId: string; state: 'failed'; continuationRefused: true }
+    | { runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }
     | { runId: string; state: 'cancelled'; waitExplained: boolean })[] = [];
   let current: string | undefined;
   for (const {deploymentId: target, prompt: input, expected: reply} of itinerary) {
-    if (current !== target) await openHistory(window, target);
+    const receiving = target === handoff;
+    if (!receiving && current !== target) await openHistory(window, target);
     current = target;
     if (fixture) await pickInput(window, fixture);
     const previousRunId = runs.at(-1)?.runId;
     const cancelFirst = drill?.action === 'cancel' && !previousRunId;
+    if (handoff && !cancelFirst && !receiving) {
+      submissions.requireUpload(orders);
+      await pickInput(window,orders);
+    }
     const decision = drill && drill.action !== 'cancel';
-    const resume = drill?.action === 'cancel' && !!previousRunId;
+    const resume = !handoff && drill?.action === 'cancel' && !!previousRunId;
     submissions.allowTurn();
     const result = await window.webContents.executeJavaScript(`(async () => {
       const text = document.querySelector('#harness-input');
       const button = document.querySelector('#harness-submit');
       if (!text || !button || text.disabled) return { status: 'form_unavailable' };
-      if (${!!drill} && !(await window.harniqo.listHarnessDeployments()).deployments?.some(
+      if (${!!drill && !handoff} && !(await window.harniqo.listHarnessDeployments()).deployments?.some(
         d => d.id === ${JSON.stringify(target)} && d.harness === ${JSON.stringify(drill?.harness)})) return { status: 'form_unavailable' };
       const knownRuns = new Set(Array.from(document.querySelectorAll('[data-history-run-id]'), item => item.dataset.historyRunId));
       knownRuns.add(document.querySelector('[data-run-id]')?.dataset.runId);
       knownRuns.add(${JSON.stringify(previousRunId)});
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(text, ${JSON.stringify(input)});
-      text.dispatchEvent(new Event('input', { bubbles: true }));
+      if (!${receiving}) {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(text, ${JSON.stringify(input)});
+        text.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (!document.querySelector('.command-form input[type=checkbox]:checked')
+        || !document.querySelector('.session-branches')?.textContent.includes(${JSON.stringify(previousRunId)})) {
+        return { status: 'form_unavailable' };
+      }
       // History and capability checks complete independently. Never enable a disabled control or resubmit.
       const readyDeadline = performance.now() + 10000;
       while (button.disabled && performance.now() < readyDeadline) await new Promise(resolve => setTimeout(resolve, 50));
@@ -554,16 +586,24 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       if (exitAfterAccept && result.status === 'accepted_in_flight') {
         return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
       }
+      if (handoff && !receiving) {
+        if (result.status !== 'failed' || !input) throw dialogueError(result);
+        await verifyInputPreview(window,result.runId,orders,'failed');
+        await reserveHandoff(window,result.runId,handoff,input);
+        runs.push({runId:result.runId,state:'failed',continuationRefused:true});
+        continue;
+      }
       if (!exitAfterAccept && result.status === 'succeeded' && result.replyMatched) {
+        if (receiving) await verifyInputPreview(window,result.runId,orders);
         if (fixture) await verifyInputPreview(window, result.runId, fixture);
-        runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true, ...(switches !== undefined && {deploymentId: target}) });
+        runs.push({ runId: result.runId, state: 'succeeded', replyMatched: true, ...((receiving || switches !== undefined) && {deploymentId: target}) });
         continue;
       }
     }
     throw dialogueError(result);
   }
   return { deploymentId: selected, runs, submittedRuns: submissions.count(),
-    ...(fixture && { inputPreviewSha256: fixture.sha256 }) };
+    ...(fixture && { inputPreviewSha256: fixture.sha256 }), ...(handoff && { inputPreviewSha256: orders.sha256 }) };
 }
 
 // Use the installed renderer and the native Save dialog. The acceptance
@@ -617,9 +657,9 @@ async function pickInput(window: BrowserWindow, fixture: InputFixture) {
   if (!picked) throw new SmokeFailure('HARNESS_FILE_SELECTION_FAILED');
 }
 
-async function verifyInputPreview(window: BrowserWindow, runId: string, fixture: InputFixture) {
+async function verifyInputPreview(window: BrowserWindow, runId: string, fixture: InputFixture, state: 'succeeded'|'failed'='succeeded') {
   const content = await window.webContents.executeJavaScript(`(async () => {
-    const detail = document.querySelector('[data-run-state="succeeded"][data-run-id="${runId}"]');
+    const detail = document.querySelector('[data-run-state="${state}"][data-run-id="${runId}"]');
     const summary = Array.from(detail?.querySelectorAll('summary') ?? []).find(s => s.textContent === '查看输入附件');
     if (!summary) return;
     const panel = summary.closest('details');
@@ -644,6 +684,59 @@ async function verifyInputPreview(window: BrowserWindow, runId: string, fixture:
     throw new SmokeFailure('HARNESS_INPUT_PREVIEW_MISMATCH');
   }
 }
+
+// This drill only transfers the repository's public order fixture. Leave
+// the last submit to the normal turn loop, with the exact displayed draft.
+const orders = {name:'orders.txt',sha256:'0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97',restore:false};
+const handoffSummary = '读取 orders.txt，按地区汇总 paid 金额，仅回复 East 和 West 的总额。';
+
+async function reserveHandoff(window: BrowserWindow, id:string, target:string, prompt:string) {
+  const result = await window.webContents.executeJavaScript(`(async () => {
+    const find = (scope,label) => Array.from(scope?.querySelectorAll('button:enabled') ?? []).find(b => b.textContent===label);
+    const wait = async read => {
+      const end = performance.now()+15000;
+      while (performance.now()<end) {
+        const value=read();
+        if (value) return value;
+        await new Promise(resolve=>setTimeout(resolve,80));
+      }
+    };
+    const source = document.querySelector('[data-run-state="failed"][data-run-id="${id}"]');
+    const open = await wait(()=>find(source,'选择交接目标'));
+    if (!open || source.querySelector('.workbench-turn p')?.textContent !== ${JSON.stringify(prompt)}) return 'refusal';
+    open.click();
+    const form = await wait(()=>document.querySelector('.branch-create'));
+    if (!form || form.querySelector('bdi')?.textContent !== '${id}') return 'source';
+    const choice=form.querySelector('select');
+    if (!choice || !Array.from(choice.options).some(o=>o.value==='${target}' && !o.disabled)) return 'target';
+    if (choice.value!=='${target}') {
+      choice.value='${target}';
+      choice.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    const boxes=await wait(()=>{
+      const inputs=form.querySelectorAll('input[type=checkbox]');
+      return inputs.length===2 && !inputs[1].disabled && inputs;
+    });
+    if (!boxes || boxes[0].checked || boxes[1].checked ||
+        boxes[1].closest('label')?.querySelector('bdi')?.textContent !== 'orders.txt') return 'input';
+    boxes[0].click();
+    boxes[1].click();
+    const area=form.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,${JSON.stringify(handoffSummary)});
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+    const reserve=await wait(()=>find(form,'预留并打开交接'));
+    if (!reserve || choice.value!=='${target}' || !boxes[0].checked || !boxes[1].checked ||
+        area.value!==${JSON.stringify(handoffSummary)} || !form.isConnected) return 'preview';
+    reserve.click();
+    const ready=await wait(()=>document.querySelector('#harness-deployment')?.value==='${target}'
+      && document.querySelector('.session-branches')?.textContent.includes('${id}')
+      && document.querySelector('.command-form input[type=checkbox]:checked')
+      && document.querySelector('#harness-submit:enabled'));
+    return ready ? 'ready' : 'reservation';
+  })()`,true);
+  if (result!=='ready') throw new SmokeFailure('HARNESS_HANDOFF_FAILED: '+result);
+}
+
 
 type DialogueResult = { status: string; runId?: string; runState?: string; replyMatched?: boolean };
 

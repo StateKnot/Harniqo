@@ -123,6 +123,32 @@ test('stop drills name the exact runtime and cannot mix with approval or ordinar
     assert.throws(()=>drill(tag),/CONFIGURATION_INVALID/);
 });
 
+test('an Octop handoff requires a distinct target and a single pinned upload on the refused turn',async()=>{
+  const source=randomUUID(), target=randomUUID();
+  const drill=(to:string)=>nativeDrill({HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:source,
+    HARNIQO_SMOKE_STOP_DRILL:'octop-aabbccdd-to-'+to});
+  for (const invalid of [source,'',target+'-other']) assert.throws(()=>drill(invalid),/CONFIGURATION_INVALID/);
+  assert.equal(drill(target)?.handoff,target);
+  assert.equal(drill(target)?.harness,'octop');
+  const input={name:'orders.txt',sha256:'c'.repeat(64)};
+  const guard=new SmokeSubmissions();
+  const send=guard.observe(async()=>new Response(null,{status:202}));
+  assert.throws(()=>guard.requireUpload(input),/INPUT_MISMATCH/);
+  guard.allowTurn();
+  await send(runs,{method:'POST'});
+  guard.requireUpload(input);
+  assert.throws(()=>guard.requireUpload(input),/INPUT_MISMATCH/);
+  guard.allowTurn();
+  await assert.rejects(send(runs,{method:'POST'}),/INPUT_MISMATCH/);
+  const upload={method:'POST',body:JSON.stringify({purpose:'input',filename:input.name,sha256:input.sha256})};
+  await send(session+'/uploads',upload);
+  await send(runs,{method:'POST'});
+  guard.allowTurn();
+  await send(runs,{method:'POST'});
+  assert.equal(guard.count(),3);
+  await assert.rejects(send(session+'/uploads',upload),/INPUT_MISMATCH/);
+});
+
 function fixture() {
   const guard = new SmokeSubmissions();
   let sent = 0;

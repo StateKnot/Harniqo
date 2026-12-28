@@ -182,6 +182,18 @@ selected deployment and runtime before each turn. Require the cancelled
 state without the Hermes lease notice and an exact follow-up reply. Verify
 the connector's matching writer exit and absence of late output separately.
 
+For M3-02, use an isolated Octop file deployment and an unused, dedicated
+OpenCode file deployment in the same project. Set the deployment ID to Octop
+and `HARNIQO_SMOKE_STOP_DRILL` to `octop-<suffix>-to-<OpenCode deployment UUID>`.
+Keep the first controlled Octop stream open until cancelled. Select the public
+`examples/evaluation/comparison/orders.txt` at the file prompt. The drill
+requires an explicit refusal of the next turn, opens the handoff selector,
+reserves OpenCode with the source instruction, summary and selected file,
+checks the draft and submits once. Require OpenCode to read the file before
+returning `East=55,West=60`. Verify three Runs, two native executions, the
+branch source, distinct sessions and workspaces, and the single upload in
+the private evidence. Never use this drill on an existing user project.
+
 For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
 `orders.txt@<sha256>` using the digest from `examples/evaluation/comparison/tasks.json`.
 Use a dedicated deployment with files enabled, an explicit deployment ID,
