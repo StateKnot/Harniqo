@@ -9,9 +9,12 @@ import {HistoricalComparison} from './experiment-history-comparison';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {GradeChecks,VerificationFile} from './verification-file';
+import {reviewable,type OpenReview} from './trial-reviews';
 import {Summary,TrialBill} from './experiment-usage';
 
 type Props={plan:ExperimentManifest;projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
+  progress:Progress|undefined;
+  openReview:(ordinal:number,origin:HTMLButtonElement)=>void;
   states:Record<string,string>;reasons:Map<string,string>;gradeReasons:Map<string,string>};
 type Measure=ExperimentReport['summary']['final'];
 const labels:Record<TrialOutcome,string>={
@@ -129,6 +132,14 @@ function conflict(row:ReportTrial,report:ExperimentReport) {
   return (row.final==='passed'&&judge==='failed')||(row.final==='task_failed'&&judge==='passed');
 }
 
+function sameGrade(snapshot:Progress,live:Progress,ordinal:number) {
+  if(snapshot.experiment_id!==live.experiment_id || snapshot.sha256!==live.sha256) return false;
+  const a=snapshot.items[ordinal-1],b=live.items[ordinal-1];
+  return !!a && !!b && a.ordinal===ordinal && b.ordinal===ordinal && a.run_id===b.run_id &&
+    a.attempt_id===b.attempt_id && a.verification?.id===b.verification?.id && a.verification?.state===b.verification?.state &&
+    a.judge?.id===b.judge?.id && a.judge?.state===b.judge?.state;
+}
+
 function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
   const {plan,states,reasons,gradeReasons,projectId,denied}=opts;
   const task=plan.tasks[row.task-1]!;
@@ -153,6 +164,10 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
     {row.pruned&&<p>部分早期事件已过保留期。</p>}
     {row.artifact_id&&<p>评分产物 · {row.artifact_id}</p>}
     {conflict(row,report)&&<p>评分冲突，按主评分计为{row.final==='passed'?'通过':'未通过'}。附加评审意见单独保留。</p>}
+    {opts.progress?.can_review && report.progress.can_review && reviewable(status) &&
+      (sameGrade(report.progress,opts.progress,row.ordinal)
+        ? <button type="button" onClick={event=>opts.openReview(row.ordinal,event.currentTarget)}>复核此试验</button>
+        : <p role="status">报告与当前执行或评分记录不一致，请刷新进度和实验报告后再复核。</p>)}
     {[status.verification,status.judge].map((v,i)=>v&&<div key={v.id}>
       <p>{i?'附加模型评审':'主评分'} · {grades[v.state]}{v.reason&&v.state!=='passed'&&' · '+(gradeReasons.get(v.reason)??v.reason)} · {v.id}</p>
       {(i===1||task.verifier==='judge')&&task.judge&&<p>计划评审模型 · {task.judge.model}</p>}
@@ -330,12 +345,12 @@ function hasNewGrade(snapshot:Progress,live:Progress) {
   });
 }
 
-export function ReportPanel(opts:Props & {progress:Progress|undefined}) {
+export function ReportPanel({openReview,...opts}:Omit<Props,'openReview'> & {openReview:OpenReview}) {
   const [snapshot,setSnapshot]=useState<{report:ExperimentReport;version:number}>();
   const report=snapshot?.report;
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const {plan,projectId,errorMessage,denied}=opts;
+  const {plan,projectId,errorMessage,denied,progress}=opts;
   const opener=useRef<HTMLButtonElement>(null);
   const removed=useReportRemoved('experiment',plan.draft.experiment_id);
   if(removed) return <p role="status">实验报告已清理。执行记录与费用仍可查看。</p>;
@@ -362,8 +377,14 @@ export function ReportPanel(opts:Props & {progress:Progress|undefined}) {
     </div>
     {busy&&<p role="status">正在核对评分与交付文件…</p>}
     {error&&<p role="alert">{error}{report&&' 仍显示上次成功读取的报告。'}</p>}
-    {report&&opts.progress&&hasNewGrade(report.progress,opts.progress)&&
+    {report&&progress&&hasNewGrade(report.progress,progress)&&
       <p role="status">已有新评分，当前报告仍显示原快照。点击「刷新实验报告」查看最新结果。</p>}
-    {snapshot&&<div inert={busy}><Results opts={opts} {...snapshot}/></div>}
+    {report&&progress?.items.some(item=>
+      (item.review_count??0)>(report.progress.items[item.ordinal-1]?.review_count??0)
+      && sameGrade(report.progress,progress,item.ordinal))&&
+      <p role="status">已有新的人审记录。当前报告保留原统计，点击「刷新实验报告」更新人审次数。</p>}
+    {snapshot&&<div inert={busy}><Results opts={{...opts,openReview:(ordinal,origin)=>openReview({
+      ordinal,back:()=>{(origin.isConnected && !origin.closest('[inert]') ? origin : opener.current)?.focus();},
+    })}} {...snapshot}/></div>}
   </section>;
 }

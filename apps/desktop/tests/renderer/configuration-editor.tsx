@@ -3608,6 +3608,10 @@ async function configureDatasets() {
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
   const lateJudge=crypto.randomUUID();
+  const reviewReads:number[]=[];
+  const secondResult={run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
+    verification:{id:crypto.randomUUID(),state:'failed',reason:'text_mismatch'},
+    judge:{id:failedJudge,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'}} as const;
   let execution=executionFixture(experiment.manifest,'planned',0);
   const controlPosts:string[]=[];
   let delayedStart=true;
@@ -3717,6 +3721,7 @@ async function configureDatasets() {
           throw Error('report offline');
         }
         const report=reportFixture(experiment.manifest);
+        report.progress.can_review=true;
         report.progress.items[0]!.judge=reportRequests===2?{id:lateJudge,state:'pending'}:
           {id:lateJudge,state:'failed',reason:'rubric_mismatch',checks:[true,false]};
         report.summary.conflicts=reportRequests===2?0:1;
@@ -3734,9 +3739,7 @@ async function configureDatasets() {
         }
         if(withRepetitions) {
           // #1 passed only on retry. The same task failed on #2 and was cancelled on #3.
-          Object.assign(report.progress.items[1]!,{state:'succeeded',run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
-            verification:{id:crypto.randomUUID(),state:'failed',reason:'text_mismatch'},
-            judge:{id:failedJudge,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'}});
+          Object.assign(report.progress.items[1]!,{state:'succeeded',...secondResult});
           report.summary.assisted=1;
           Object.assign(report.items[1]!,{first:'task_failed',final:'task_failed',archived:true,answers:1,decisions:2,
             first_attempt_id:report.progress.items[1]!.attempt_id});
@@ -3763,11 +3766,15 @@ async function configureDatasets() {
         return {ok:true,sha256:digest,evidence:archiveFixture(experiment.manifest,item,true)};
       }
       if(action.action==='reviews') {
+        reviewReads.push(action.ordinal);
         const item=execution.items[action.ordinal-1]!;
         if(!item.verification) throw Error('ungraded');
         if(holdReviews) await new Promise<void>(resolve=>{releaseReviews=resolve;});
-        return {ok:true,reviews:{evidence_sha256:digest,revision:assessments.length,next_before:null,records:[...assessments],
-          evidence:{experiment_id:action.id,sha256:execution.sha256,ordinal:item.ordinal,trial_id:runtimeId,run_id:item.run_id!,
+        const records=action.ordinal===2?[]:assessments.map(r=>({...r,ordinal:action.ordinal}));
+        return {ok:true,reviews:{evidence_sha256:digest,revision:records.length,next_before:null,records,
+          evidence:{experiment_id:action.id,sha256:execution.sha256,ordinal:item.ordinal,
+            trial_id:reportFixture(experiment.manifest).items[item.ordinal-1]!.trial_id,run_id:item.run_id!,
+            ...(item.judge?{judge:item.judge}:{}),
             agent_attempt_id:item.attempt_id!,verification:item.verification,prompt:'核对导出结果',success_condition:'内容完整',
             output:'合成复核回复 <script>1</script>',output_sha256:digest,artifact_sha256:null}}};
       }
@@ -4332,6 +4339,29 @@ async function configureDatasets() {
   click('查看试验 1');
   await until('judge cannot override a primary pass',()=>textIncludes('按主评分计为通过') &&
     root.querySelector('.report-detail ol[aria-label="模型评审结果"] li:nth-child(2)')?.textContent==='未通过');
+  if(enabled('复核此试验')) throw Error('cannot review without live permission');
+  execution.can_review=true;
+  execution.items[0]!.review_count=2;
+  click('刷新进度');
+  await until('conflict links to its review',()=>enabled('复核此试验'));
+  holdReviews=false;
+  const beforeOpen=reviewReads.length;
+  const reviewButton=reportButton('复核此试验');
+  reviewButton.click();
+  await until('open the selected conflict in the existing editor',()=>reviewReads.length===beforeOpen+1 &&
+    reviewReads.at(-1)===1 && !!root.querySelector('details.trial-reviews[open] article') &&
+    textIncludes('第 2 条 · 未通过') && !!document.activeElement?.closest('.trial-reviews'));
+  const reportDraft=root.querySelector<HTMLTextAreaElement>('.trial-reviews textarea')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(reportDraft,'保留试验一的复核草稿');
+  reportDraft.dispatchEvent(new Event('input',{bubbles:true}));
+  await until('draft present',()=>enabled('放弃草稿并返回抽样'));
+  click('返回报告中的试验 1');
+  await until('return to the exact filtered result',()=>document.activeElement===reviewButton &&
+    resultFilter.value==='conflict' && enabled('收起试验 1'));
+  execution.items[0]!.review_count=3;
+  click('刷新进度');
+  await until('preserve report review snapshot',()=>textIncludes('已有新的人审记录') &&
+    textIncludes('当前筛选共审批 0 次 · 回答 0 次 · 人审 2 次'));
   resultFilter.value='ungradedFirst';resultFilter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('first attempt excluded, retry still traceable',()=>textIncludes('首次评分统计中，180 项未计入')
     && textIncludes('启动或基础设施异常 1 项') && enabled('查看试验 1') && !textIncludes('报告样本回复'));
@@ -4403,6 +4433,34 @@ async function configureDatasets() {
   locate(failedJudge);
   await until('judge failure scoped to its primary result',()=>enabled('查看试验 2')&&!enabled('查看试验 1')
     && textIncludes('附加模型评审异常单独列出')&&textIncludes('任务未通过'));
+  click('查看试验 2');
+  await until('progress for a different attempt cannot open review',()=>textIncludes('请刷新进度和实验报告')&&!enabled('复核此试验'));
+  Object.assign(execution.items[1]!,{state:'succeeded',...secondResult,attempt_id:crypto.randomUUID()});
+  click('刷新进度');
+  await until('progress changed to a mismatched attempt',()=>textIncludes('可复核 2 项'));
+  if(enabled('复核此试验')) throw Error('matching grade ID hid a changed attempt');
+  Object.assign(execution.items[1]!,{state:'succeeded',...secondResult});
+  click('刷新进度');
+  await until('matching result can open review',()=>enabled('复核此试验'));
+  click('复核此试验');
+  await until('second result does not overwrite draft',()=>textIncludes('试验 1 有未保存的人审意见') &&
+    reportDraft.isConnected && reportDraft.value==='保留试验一的复核草稿');
+  if(reviewReads.length!==beforeOpen+1 || assessments.length!==2) throw Error('review navigation reissued a request');
+  click('放弃草稿并返回抽样');
+  await until('review closed',()=>!reportDraft.isConnected);
+  click('复核此试验');
+  await until('after discarding draft the second review opens',()=>reviewReads.at(-1)===2 &&
+    !!root.querySelector('.trial-reviews article h4')?.textContent?.startsWith('试验 2 ·') &&
+    textIncludes('人审记录 · 0 条'));
+  click('收起试验 2');
+  await until('review opener removed',()=>!enabled('复核此试验'));
+  click('返回报告中的试验 2');
+  await until('fallback to report refresh',()=>document.activeElement===opener);
+  click('查看试验 2');
+  await until('review still allowed',()=>enabled('复核此试验'));
+  execution.can_review=false;
+  click('刷新进度');
+  await until('revocation removes review link',()=>!root.querySelector('.trial-reviews')&&!enabled('复核此试验'));
   reportButton('收起实验报告').focus();
   click('收起实验报告');
   await until('collapse returns to report button',()=>document.activeElement===opener);

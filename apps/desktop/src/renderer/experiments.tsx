@@ -6,7 +6,7 @@ import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react';
 import { GradeChecks, VerificationFile } from './verification-file';
-import { TrialReviews } from './trial-reviews';
+import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { ReportPanel } from './experiment-report';
 import { UsagePanel } from './experiment-usage';
@@ -66,6 +66,7 @@ function WaitSummary({items}:{items:TrialStatus[]}) {
   return <ul aria-label="等待原因">{[...groups].map(([name,n])=><li key={name}>{name} · {n} 项</li>)}</ul>;
 }
 function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:ExperimentManifest}) {
+  const review=useRef<OpenReview>(null);
   const [progress,setProgress]=useState<ExperimentProgress>();
   const [confirm,setConfirm]=useState<ExperimentCommand>();
   const [notice,setNotice]=useState('');
@@ -169,9 +170,10 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       </div>
       {active&&<p>暂停仅阻止新试验准入。已受理的运行继续执行，停止和核对期间仍占用名额。</p>}
     </section>
-    {progress?.can_review && <TrialReviews plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
+    {progress?.can_review && <TrialReviews ref={review} plan={plan} progress={progress} denied={denied} refresh={()=>void load()}
       gradeReasons={gradeReasons} errorMessage={errorMessage}/>}
-    <ReportPanel key={id} plan={plan} progress={progress} projectId={projectId} denied={denied} errorMessage={errorMessage} states={states} reasons={reasons} gradeReasons={gradeReasons}/>
+    <ReportPanel key={id} plan={plan} progress={progress} openReview={target=>review.current?.(target)}
+      projectId={projectId} denied={denied} errorMessage={errorMessage} states={states} reasons={reasons} gradeReasons={gradeReasons}/>
     <UsagePanel plan={plan} projectId={projectId} denied={denied} errorMessage={errorMessage}/>
     <Matrix plan={plan} progress={progress} denied={denied}/>
   </>;

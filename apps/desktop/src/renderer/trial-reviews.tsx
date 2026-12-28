@@ -1,14 +1,21 @@
-import {useState} from 'react';
+import {useImperativeHandle,useRef,useState,type Ref} from 'react';
 import type {ExperimentManifest,ExperimentProgress,JudgeVerifier,TrialReview,TrialReviewPage,TrialVerification} from '@harniqo/client/runtime';
 
 const decisions={pass:'通过',fail:'未通过',uncertain:'无法判断'};
 const terminal=(v:TrialVerification)=>['passed','failed','verifier_error'].includes(v.state);
+export const reviewable=(t:ExperimentProgress['items'][number])=>
+  !!t.verification && terminal(t.verification) && (!t.judge||terminal(t.judge));
+export type ReviewTarget={ordinal:number;back:()=>void};
+export type OpenReview=(target:ReviewTarget)=>void;
 type Props={
+  ref:Ref<OpenReview>;
   plan:ExperimentManifest;progress:ExperimentProgress;denied:()=>void;refresh:()=>void;
   errorMessage:(code:string)=>string;gradeReasons:Map<string,string>;
 };
 
-export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeReasons}:Props) {
+export function TrialReviews({ref,plan,progress,denied,refresh,errorMessage,gradeReasons}:Props) {
+  const panel=useRef<HTMLDetailsElement>(null);
+  const [source,setSource]=useState<ReviewTarget>();
   const [selection,select]=useState<number>();
   const [page,show]=useState<TrialReviewPage>();
   const [busy,setBusy]=useState(false);
@@ -20,7 +27,7 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
   const [stale,setStale]=useState(false);
   const [needsCheck,setNeedsCheck]=useState(false);
   const id=progress.experiment_id,projectId=plan.dataset.project_id;
-  const ready=progress.items.filter(t=>t.verification && terminal(t.verification) && (!t.judge||terminal(t.judge)));
+  const ready=progress.items.filter(reviewable);
   const unreviewed=ready.filter(t=>!t.review_count);
   const chosen=ready.find(t=>t.ordinal===selection)??unreviewed[0]??ready[0];
   const label=(ordinal:number)=>{
@@ -29,6 +36,17 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
     return '试验 '+ordinal+' · 任务 '+t.task+' · 候选 '+t.candidate+(pin?' '+pin.name:'')+' · 第 '+t.repetition+' 次';
   };
   const edit=()=>{rotate(crypto.randomUUID());confirm(false);};
+  // Keep one editor and one pending review key per open experiment.
+  useImperativeHandle(ref,()=>target=>{
+    if(!panel.current) return;
+    panel.current.open=true;
+    panel.current.querySelector('summary')?.focus();
+    setSource(target);
+    if(busy || decision || reason) return;
+    show(undefined);
+    setStale(false);setNeedsCheck(false);edit();
+    void open(target.ordinal);
+  });
   function failure(error:string) {
     if(error==='access_denied'||error==='sign_in_required') {show(undefined);denied();return;}
     if(error==='experiment_changed') {setStale(true);setIssue('人审记录有变化，请刷新后核对新意见。');return;}
@@ -79,8 +97,15 @@ export function TrialReviews({plan,progress,denied,refresh,errorMessage,gradeRea
     {!policy && v.checks && <p>逐项检查 · {v.checks.map(ok=>ok?'通过':'未通过').join(' / ')}</p>}
     {v.verdicts && <p>代码用例 · {v.verdicts.join(' / ')}</p>}
   </div>;
-  return <details className="trial-reviews">
+  return <details className="trial-reviews" ref={panel}>
     <summary>抽样人审 · 可复核 {ready.length} 项 · 未复核 {unreviewed.length} 项</summary>
+    {source && <button type="button" onClick={()=>{source.back();setSource(undefined);}}>
+      返回报告中的试验 {source.ordinal}</button>}
+    {busy && <p role="status">正在处理试验 {selection} 的人审记录…</p>}
+    {source && page && source.ordinal!==page.evidence.ordinal && <p role="alert">
+      {decision||reason ? '试验 '+page.evidence.ordinal+' 有未保存的人审意见。请先保存或放弃草稿。' : ''}
+      当前仍在查看试验 {page.evidence.ordinal}。请返回报告重新打开试验 {source.ordinal}。
+    </p>}
     {!ready.length && <p>自动评分结束后可复核，评分异常也会保留。</p>}
     {chosen && !page && <fieldset disabled={busy}>
       <label>复核对象<select value={chosen.ordinal} onChange={event=>select(Number(event.currentTarget.value))}>
