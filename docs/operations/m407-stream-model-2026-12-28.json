@@ -12,13 +12,13 @@
   "qualification_passed": false,
   "environment": {
     "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
-    "image": "sha256:cec55432f9e86878e3075e0b6d3132c4e2a076489c2f723eb3651802322c34a8",
-    "archive_sha256": "fb74f4fcc7f12a60098d540961480aafb36a6f1e678858df61b881cc37475232",
+    "image": "sha256:aa17762d08f1acfa86575ca8f4d979c1e1fc07bc6af3b89f50c09175f6a5c3fb",
+    "archive_sha256": "408c82313ecd2ef4a2c0f2c297e6001398c8083ed05e05c47d125b813c433186",
     "entrypoint_sha256": "66dd2eaad09da77b3cfacbbe363ae4fc12a33ee22852e99f33e17f10bb35c06f",
-    "transport_sha256": "22a85eacdf8056ee0b06a32cce55408d0eb0a00d94ace927fc56aed275acfd1c",
+    "transport_sha256": "c0b5cf1db78a54516ee765cdd2d5aa5b7a17c498e4a19a93d3d8404ecd16ef9c",
     "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
-    "build_source": "a98fab53c329b5af5182421f70988230f8fb2b3a",
-    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 16 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+    "build_source": "a344049183f62087d271150770391abbf00e8d73",
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 17 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
   },
   "failures": [
     {
@@ -36,6 +36,26 @@
       "source": "d6292f68faab13439e8f96778055b1b0a819fa71",
       "result": "The native OpenClaw gateway suppressed the error marker. Response remained blocked. Added a per-turn failure receipt under the private evidence mount.",
       "run_sha256": "f10e650437a44d118a1ee5d6fa4d1293f472a83578edcbc1459d0992c4696dde"
+    },
+    {
+      "source": "8f59af1ed0736467562b1a8efe4de13fff7e6bd7",
+      "result": "OpenClaw response blocked but connector session validation refused diagnostic and left Run reconciling. Hermes returned generic failure.",
+      "run_sha256": "bc18c1179e3c10074edb15bc1291f34690d39635d49bde0bfe08c3bbcb184d6f"
+    },
+    {
+      "source": "c4319258ef30d552835273ff29d48dea0a01ad0b",
+      "result": "OpenClaw/OpenCode had model_mismatch in expanded snapshots. Driver mistakenly requested recovery from a non-expanded GET. Hermes gateway stripped the marker, retaining execution category. No substituted output.",
+      "run_sha256": "dc8341cb2438531d7ae3f6445f80e3f10db6b020f9eb3cd3a34c853708927bbf"
     }
-  ]
+  ],
+  "previous_candidate": {
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image": "sha256:cec55432f9e86878e3075e0b6d3132c4e2a076489c2f723eb3651802322c34a8",
+    "archive_sha256": "fb74f4fcc7f12a60098d540961480aafb36a6f1e678858df61b881cc37475232",
+    "entrypoint_sha256": "66dd2eaad09da77b3cfacbbe363ae4fc12a33ee22852e99f33e17f10bb35c06f",
+    "transport_sha256": "22a85eacdf8056ee0b06a32cce55408d0eb0a00d94ace927fc56aed275acfd1c",
+    "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
+    "build_source": "a98fab53c329b5af5182421f70988230f8fb2b3a",
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 16 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+  }
 }

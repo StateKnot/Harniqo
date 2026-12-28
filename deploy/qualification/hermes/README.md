@@ -30,7 +30,7 @@
 
 后续四工具组合保留上述写读工具，并新增 `qualification_wait` 与 `qualification_approved_write`：前者最多等待45秒、检查上游线程中断标志并记录实际 PID/start_ticks；后者通过上游 `request_tool_approval` 人工闸门，只在明确批准后写固定合成文件。它们验证原生中断和审批协议，仍不代表通用 shell/file 工具策略已验收。新旧组合按 image ID、recipe SHA 分开，原始失败不覆盖。[生命周期探针](../../../scripts/qualification/HERMES-LIFECYCLE.md)
 
-四工具组合同时在每个原生 Gateway/Worker 的实际 httpx send 处安装只记录 hash 的传输观察器，保持原请求与主循环实现。模型锁接口、canonical 接口的差异以及实际 endpoint 证据见 [调查结论](../../../research/hermes-native-model-evidence.md)。`transport_audit.py` 与入口文件均记录在 recipe SHA 中；它属于明确版本化的 Harniqo 验收组合。完整启动、私有凭据挂载、进程截止、日志留证和归属核对后的回收使用 [验收操作者](../../../scripts/qualification/HERMES-OPERATOR.md)。
+当前候选在每个原生 Gateway/Worker 的 httpx send 处记录请求摘要。入口用私有配置设置预期模型，发送前核对请求的模型 ID。收到成功响应后，先校验 JSON 的模型字段或 SSE 的每个数据块与结束标识，最多缓存 2 MiB，再向 SDK 交付。缺失、混用或替换模型 ID 会失败。缓存会延迟首段输出。仅有组名时只能确认路由组，不能确认底层模型。升级时排空原部署，保留原镜像和状态，按发布清单核对新镜像与构建输入。模型锁接口、canonical 接口的差异以及实际 endpoint 证据见 [调查结论](../../../research/hermes-native-model-evidence.md)。`transport_audit.py` 与入口文件均记录在 recipe SHA 中；它属于明确版本化的 Harniqo 验收组合。完整启动、私有凭据挂载、进程截止、日志留证和归属核对后的回收使用 [验收操作者](../../../scripts/qualification/HERMES-OPERATOR.md)。
 
 ## 构建
 

@@ -2,6 +2,12 @@
 
 This development profile serves one pre-bound Session per identity and workspace on a trusted Linux amd64 host. Production admission still needs real Gateway, model, isolation and recovery evidence. A shared administrator Gateway, an unattended approval responder and deployment through the Hermes image publisher are unsupported.
 
+## Model response validation
+
+Provision from a pinned checkout. The execution container uses two additional read-only files, `openclaw-model-guard.mjs` and `model-stream.mjs`. Drain old deployments before switching versions and preserve their original state for recovery. The connector rejects an old mount layout. Use a fresh dedicated target and validate its route before reopening admission.
+
+Both Gateway fetch paths check the configured chat endpoint and the exact model label in each SSE data event. The guard holds up to 2 MiB per response until the final `[DONE]`, so first output is delayed. Keep upstream calls on the reviewed OpenAI-compatible streaming route. A group label only identifies a route. The guard records a rejected turn with an empty marker in the deployment's private evidence directory. The connector matches that marker to the native turn even when the Gateway strips the error text. Keep this directory with the private ledger.
+
 ## Provision the target
 
 1. Drain new work, apply [bootstrap](README.md) through migration 055 and upgrade the API, worker, connector and client together. For a fresh personal target set `profile.harness` to `openclaw` and set an identifiable display name in the complete private seed. Keep the actual organization, project, principal and budget. Allocate fresh target, workspace, Session, deployment and revision identities. Use the installed release ID. An existing Hermes Session cannot switch Harness.
