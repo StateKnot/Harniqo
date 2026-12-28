@@ -29,7 +29,9 @@ Set `private` to a fresh physical directory with mode 0700 outside the checkout.
 | `model.json` | Approved HTTPS provider prefix in `base_url` and bare model ID in `model`. The image enforces the [provider constraints](../qualification/opencode/entrypoint.py). |
 | `model-api-key` | Private provider credential. |
 | `ca.pem`, `connector.pem`, `connector.key`, `worker.pem`, `worker.key` | Distinct certificates signed by this CA and matching keys. Include IP SAN 127.0.0.1 on the connector. Keep the CA signing key elsewhere. |
-| `deployment.json` | Exactly `imageId`, `networkId`, `nativePort`, `connectorPort`. Use `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c` from the local image store, a dedicated 64-hex Docker bridge ID with egress restricted to the provider, and distinct free ports in 10000–10100 excluding 10023. |
+| `deployment.json` | Required fields are `imageId`, `networkId`, `nativePort`, `connectorPort`. Optionally set `gatewayCaSha256` as described below. Use `sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c` from the local image store, a dedicated 64-hex Docker bridge ID with egress restricted to the provider, and distinct free ports in 10000–10100 excluding 10023. |
+
+For a private HTTPS provider, put one public CA certificate in `gateway-ca.pem` (OpenSSL PEM format, 0600) beside `deployment.json`. Set `gatewayCaSha256` in the deployment file to the lowercase SHA-256 of those exact file bytes. Keep the signing key off the runtime. This profile replaces the container's system CA bundle with a read-only bind mount for OpenCode 1.19.5. Keep the bridge egress restriction to the approved provider. Preparation checks the pin, then the connector checks the mount and combined model and CA digest. Reprovision to rotate the CA. Omit the field to retain the original image trust and model digest.
 
 Run from the repository root.
 

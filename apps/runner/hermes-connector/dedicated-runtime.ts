@@ -5,6 +5,13 @@ import { HermesConnectorError } from '../../control-plane/workbench-connector/pr
 
 export const deny=()=>new HermesConnectorError('access_denied');
 
+export function dedicatedModelDigest(model:string|Buffer,ca?:string|Buffer) {
+  const hash=createHash('sha256').update(model);
+  // Preserve the original binding when the deployment uses image trust.
+  if (ca!==undefined) hash.update('\0').update(ca);
+  return hash.digest('hex');
+}
+
 export async function verifyDedicatedRuntime(facts:Record<string,unknown>,workspace:string,
   mounts:{Source:string;Destination:string;RW:boolean}[],port:number,token:string) {
   const root=dirname(workspace);
@@ -29,7 +36,8 @@ export async function verifyDedicatedRuntime(facts:Record<string,unknown>,worksp
       || stat.size===0 || stat.size>16384)) throw deny();
   }
   const model=await readFile(join(root,'model.json'));
-  if (createHash('sha256').update(model).digest('hex')!==facts.modelDigest
+  const ca=mounts.find(m=>m.Source===join(root,'gateway-ca.pem'));
+  if (dedicatedModelDigest(model,ca && await readFile(ca.Source))!==facts.modelDigest
     || (await readFile(join(root,'native-api-token'),'utf8')).trim()!==token) throw deny();
   return model;
 }

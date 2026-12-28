@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PassThrough } from 'node:stream';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { rename, mkdir, mkdtemp, readFile, realpath, rm, writeFile, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -176,8 +176,8 @@ test('deployment refuses reserved port, admin scope and never publishes unverifi
   for (const name of ['connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
 });
 
-for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
-  'OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped+', approval='+approval,async t=>{
+for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[false,true],[true,false,true]]) test(
+  'OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped+', approval='+approval+', private CA='+privateCa,async t=>{
   const {root,run,spec,put,calls,secret}=await setup(t,false);
   const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
   const seed=await load('seed.json');
@@ -185,6 +185,11 @@ for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
   if (approval) seed.profile.outputApproval=true;
   await rename(join(root,'seed.json'),join(root,'seed-input.json'));
   await put('seed-input.json',JSON.stringify(seed));
+  const ca=await readFile(join(root,'ca.pem'),'utf8');
+  if (privateCa) {
+    await put('gateway-ca.pem',ca);
+    spec.gatewayCaSha256=createHash('sha256').update(ca).digest('hex');
+  }
   spec.imageId=openCodeImage;
   spec.nativePort=10085;
   await put('deployment.json',JSON.stringify(spec));
@@ -215,8 +220,17 @@ for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
         const [,src,dst,mode]=a.split(',');
         return {Type:'bind',Source:src.slice(4),Destination:dst.slice(4),RW:mode!=='readonly'};
       })};
+    const trust=facts.mounts.find(m=>m.Destination==='/etc/ssl/certs/ca-certificates.crt');
+    assert.equal(!!trust,privateCa);
     const check=changes=>verifyOpenCodeRuntime({...facts,...changes},config.workspaceDirectory,config.opencodeModel,server.password);
     await check({});
+    if (privateCa) {
+      assert.equal(trust.RW,false);
+      await assert.rejects(check({mounts:facts.mounts.filter(m=>m!==trust)}),/access_denied/u);
+      await put('gateway-ca.pem',ca+'\n');
+      await assert.rejects(check({}),/access_denied/u);
+      await put('gateway-ca.pem',ca);
+    }
     for (const change of [{entrypoint:['sh']},{modelDigest:'other'},{ports:{'18789/tcp':[]}},
       {mounts:facts.mounts.map(m=>({...m,RW:true}))}]) await assert.rejects(check(change),/access_denied/u);
     return true;
@@ -225,6 +239,12 @@ for (const [stopped,approval] of [[true,false],[true,true],[false,true]]) test(
     await assert.rejects(code.provision(root,{run:docker,verify}),/STOP_UNCONFIRMED/u);
     for (const name of ['seed.json','connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
     return;
+  }
+  if (privateCa) {
+    await put('deployment.json',JSON.stringify({...spec,gatewayCaSha256:'0'.repeat(64)}));
+    await assert.rejects(code.provision(root,{run:docker,verify}),/GATEWAY_CA_MISMATCH/u);
+    assert.equal(calls.length,0);
+    await put('deployment.json',JSON.stringify(spec));
   }
   const result=await code.provision(root,{run:docker,verify});
   assert.equal(result.nativeSessionId,server.id);

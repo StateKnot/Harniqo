@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -21,7 +21,7 @@ import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
 import { openCodeLayout } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
 import { OpenCodeAdapter } from '../../packages/adapters/opencode/adapter.ts';
 import { provisionSession } from './opencode-session.mjs';
-import { digest } from '../../packages/adapters/openclaw/gateway.ts';
+import { dedicatedModelDigest } from '../../apps/runner/hermes-connector/dedicated-runtime.ts';
 
 function requireValue(ok,code='INVALID_DEDICATED_PROFILE') {
   if (!ok) throw Error(code);
@@ -40,7 +40,7 @@ export function containerArgs(plan,pairing) {
   const code=plan.harness==='opencode';
   const octop=plan.harness==='octop';
   requireValue((!code && !octop) || !pairing);
-  const {mounts,cmd}=octop?{mounts:octopLayout(root)}:code?{mounts:openCodeLayout(root)}:openClawLayout(root,model,approval);
+  const {mounts,cmd}=octop?{mounts:octopLayout(root)}:code?{mounts:openCodeLayout(root,plan.privateCa)}:openClawLayout(root,model,approval);
   requireValue(!mounts.some(m=>/[,"\p{Cc}]/u.test(m.Source)));
   const labels={
     'organization-id':binding.organizationId,'project-id':binding.projectId,'workspace-id':binding.workspaceId,
@@ -99,7 +99,8 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   requireValue(p.harness===harness && process.getuid() && process.getgid(),profileError);
   const spec=await privateJson(join(root,'deployment.json'));
   const {nativePort,connectorPort,imageId,networkId}=spec;
-  requireValue(Object.keys(spec).length===4 && port(nativePort) && port(connectorPort) && connectorPort!==nativePort
+  const privateCa=code && Object.hasOwn(spec,'gatewayCaSha256');
+  requireValue(Object.keys(spec).length===(privateCa?5:4) && port(nativePort) && port(connectorPort) && connectorPort!==nativePort
     && (octop?imageId===octopImage:code?imageId===openCodeImage:openClawImages.includes(imageId)) && sha(networkId),profileError);
   const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
   const approval=p.outputApproval===true;
@@ -118,7 +119,14 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   } else if (code) requireValue(key && !/\s/u.test(key) && typeof model.model==='string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u.test(model.model)
     && typeof model.base_url==='string' && URL.parse(model.base_url)?.protocol==='https:');
   else runtime(model,key,token,model.model,approval);
-  const plan={root,harness,model:model.model,approval,binding,networkId,nativePort,imageId,modelDigest:digest(rawModel)};
+  let ca;
+  if (privateCa) {
+    ca=privateFile(join(root,'gateway-ca.pem'));
+    requireValue(sha(spec.gatewayCaSha256) && createHash('sha256').update(ca).digest('hex')===spec.gatewayCaSha256,'GATEWAY_CA_MISMATCH');
+    const cert=new X509Certificate(ca);
+    requireValue(cert.ca && cert.toString().trim()===ca.trim().replaceAll('\r\n','\n'),'INVALID_GATEWAY_CA');
+  }
+  const plan={root,harness,model:model.model,approval,binding,networkId,nativePort,imageId,privateCa,modelDigest:dedicatedModelDigest(rawModel,ca)};
   const offline=dedicatedSession?null:containerArgs(plan,true);
   const reserved=[...(dedicatedSession?['seed.json']:[]),...(octop?['octop-admin-password']:[]),'home','workspace','evidence','connector-state','native-api-token','connector.json','worker-target.json','container-id'];
   requireValue(!(await readdir(root)).some(name=>reserved.includes(name)),'DEPLOYMENT_ALREADY_INITIALIZED');
