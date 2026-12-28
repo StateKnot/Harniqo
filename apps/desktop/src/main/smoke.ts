@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
 import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
 import { APP_URL, SmokeFailure } from './policy';
@@ -450,7 +451,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       const deadline = performance.now() + ${resume ? 410000 : 95000};
       let observedRunId;
       let observedRunState;
-      let started, stopped;
+      let started;
       while (performance.now() < deadline) {
         const section = document.querySelector('[data-run-state]');
         const runId = section?.dataset.runId;
@@ -462,13 +463,10 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
           if (${cancelFirst}) {
             const stop = section.querySelector('#harness-stop:enabled');
             if (state === 'running') started ??= performance.now();
-            if (!stopped && stop && state === 'running' && performance.now() - started >= 3000
+            if (stop && state === 'running' && performance.now() - started >= 3000
               && section.querySelector('.workbench-turn p')?.textContent === ${JSON.stringify(input)}) {
-              stopped = runId;
-              stop.click();
+              return {status:'ready_to_cancel', runId};
             }
-            if (state === 'cancelled' && stopped === runId && !stop && section.textContent.includes('无需重发')
-              && !section.querySelector('.workbench-reply')) return {status:'cancel_confirmed', runId};
           }
           if (${exitAfterAccept} && ['accepted', 'queued', 'provisioning', 'running'].includes(state)) {
             return { status: 'accepted_in_flight', runId, runState: state };
@@ -486,7 +484,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       return { status: 'timeout', runId: observedRunId, runState: observedRunState };
     })()`, true) as { status: string; runId?: string; runState?: string; replyMatched?: boolean };
     if (result.runId && uuid.test(result.runId)) {
-      if (cancelFirst && result.status === 'cancel_confirmed') {
+      if (cancelFirst && result.status === 'ready_to_cancel') {
+        await cancelRunningTurn(window, result.runId, drill.prompt);
         runs.push({runId: result.runId, state: 'cancelled', waitExplained: true});
         continue;
       }
@@ -565,15 +564,57 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
   const content = 'output-' + tag + '\n';
   const digest = hash(JSON.stringify([item.attemptId, 'result.txt', 'text/plain', Buffer.byteLength(content), hash(content)]));
   if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
-  return { runId, attemptId: item.attemptId, deadline: item.deadline, digestMatched: true, actionsVisible: true };
+  return { runId, attemptId: item.attemptId, deadline: item.deadline, digest, digestMatched: true, actionsVisible: true };
 }
 
-// Reveal the verified request to the operator. No test path grants permission.
+// Cancellation is a separate UI action. The original submit gesture can
+// expire long before Hermes reports that the native writer is running.
+async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: string) {
+  const status = await window.webContents.executeJavaScript(`(async () => {
+    const selector = '.workbench-run[data-run-id="${runId}"]';
+    const run = document.querySelector(selector);
+    const stop = run?.querySelector('#harness-stop:enabled');
+    if (!stop || run.dataset.runState !== 'running'
+      || run.querySelector('.workbench-turn p')?.textContent !== ${JSON.stringify(prompt)}) return 'changed';
+    stop.click();
+    const end = performance.now() + 45000;
+    while (performance.now() < end) {
+      const current = document.querySelector(selector);
+      if (current?.dataset.runState === 'cancelled' && !current.querySelector('#harness-stop, .workbench-reply')
+        && current.textContent.includes('无需重发')) return 'confirmed';
+      if (current?.querySelector('.workbench-notice [role="alert"]')) return 'rejected';
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return 'timeout';
+  })()`, true);
+  if (status !== 'confirmed') throw new SmokeFailure('HARNESS_CANCEL_FAILED: ' + status);
+}
+
+// Only a fresh operator confirmation for this synthetic request can click a
+// decision. No environment variable or preset answer constitutes consent.
 async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnType<typeof readPendingApproval>>, allow: boolean) {
-  window.showInactive();
+  if (!process.stdin.isTTY) throw new SmokeFailure('HARNESS_DRILL_TERMINAL_REQUIRED');
+  const choice = allow ? 'allow' : 'deny';
+  const challenge = choice + ' ' + pending.runId + ' ' + pending.attemptId;
+  const terminal = createInterface({input:process.stdin, terminal:false});
+  try {
+    process.stdout.write('HARNIQO_DRILL_CONFIRM=' + challenge + '\n');
+    const answer = await terminal.question('', {signal:AbortSignal.timeout(Math.max(1,pending.deadline-Date.now()))});
+    if (answer !== challenge) throw new SmokeFailure('HARNESS_DRILL_NOT_CONFIRMED');
+  } finally {
+    terminal.close();
+  }
   const seen = await window.webContents.executeJavaScript(`(async () => {
     const selector = '.tool-approvals article[data-task-run="${pending.runId}"][data-attempt="${pending.attemptId}"]';
-    document.querySelector(selector)?.scrollIntoView({block:'center'});
+    const cards = document.querySelectorAll(selector);
+    const current = cards[0];
+    if (cards.length !== 1 || current?.dataset.pendingState !== 'waiting_approval'
+      || Number(current.dataset.deadline) !== ${pending.deadline} || Date.now() >= ${pending.deadline}
+      || !current.textContent.includes('参数 SHA-256 ${pending.digest}')) return false;
+    const buttons = [...current.querySelectorAll('button:enabled')].filter(b =>
+      b.checkVisibility() && b.textContent === ${JSON.stringify(allow ? '仅允许本次写入' : '拒绝')});
+    if (buttons.length !== 1) return false;
+    buttons[0].click();
     const end = Math.min(Date.now() + 60000, ${pending.deadline} + 10000);
     while (Date.now() < end) {
       const card = document.querySelector(selector);
@@ -583,7 +624,7 @@ async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnTyp
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     return false;
-  })()`);
+  })()`, true);
   if (!seen) throw new SmokeFailure('HARNESS_APPROVAL_DECISION_NOT_RECEIVED');
 }
 
