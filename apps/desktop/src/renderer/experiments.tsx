@@ -72,6 +72,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [readFailures,setReadFailures]=useState(0);
   const seq=useRef(0);
   const id=plan.draft.experiment_id;
   async function load(command?:ExperimentCommand) {
@@ -81,6 +82,9 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       const {result,checked}=await experimentProgress(window.harniqo.experiment,
         command?{action:'control',command,projectId,id}:{action:'progress',projectId,id});
       if(ticket!==seq.current) return;
+      // A platform outage need not produce a browser offline/online event.
+      // Retry only unavailable reads, never commands or protocol failures.
+      setReadFailures(n=>!command && !result.ok && result.error==='business_unavailable' ? n+1 : 0);
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
         setError(checked?'未能核对最新进度，未自动重发指令。请刷新进度。':errorMessage(result.error));
@@ -97,7 +101,10 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         setError('');
       } else setError('未收到实验进度。');
     } catch {
-      if(ticket===seq.current) setError('未收到回执，请刷新进度核对执行状态。');
+      if(ticket===seq.current) {
+        setReadFailures(0);
+        setError('未收到回执，请刷新进度核对执行状态。');
+      }
     } finally {if(ticket===seq.current) setBusy(false);}
   }
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
@@ -107,6 +114,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   const scoring=progress?.items.filter(t=>hasScore(t,'running')).length??0;
   // A Run can finish before its Harbor receipt creates a verification record.
   const follow=active || missing>0 || queued>0 || scoring>0;
+  const retrySeconds=readFailures ? 15 * 2 ** Math.min(readFailures-1,2) : 0;
   // Refresh only the read side. Never supersede an in-flight command or
   // change the revision under an open confirmation.
   const reconnect=useEffectEvent(()=>{
@@ -118,10 +126,13 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     return ()=>{seq.current++;window.removeEventListener('online',reconnect);};
   },[id,projectId]);
   useEffect(()=>{
-    if(!follow||busy||confirm||error) return;
-    const timer=setTimeout(()=>void load(),active?3000:15000);
+    if(busy || confirm || (!retrySeconds && (!follow || error))) return;
+    const ticket=seq.current;
+    const timer=setTimeout(()=>{
+      if(ticket===seq.current) void load();
+    },retrySeconds ? retrySeconds*1000 : active?3000:15000);
     return ()=>clearTimeout(timer);
-  },[progress,busy,confirm,error,active,follow]);
+  },[progress,busy,confirm,error,active,follow,readFailures,retrySeconds]);
   const button=(action:Action)=>progress&&<button type="button" disabled={busy} onClick={()=>{
     const command={action,sha256:plan.sha256,revision:progress.revision};
     if(action==='cancel'||action==='start') setConfirm(command); else void load(command);
@@ -149,6 +160,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       {progress && <WaitSummary items={progress.items}/>}
       {notice&&!error&&<p role="status">{notice}</p>}
       {error&&<p role="alert">{error}</p>}
+      {retrySeconds>0 && <p role="status">进度暂未更新。{retrySeconds} 秒后自动查询，不会重发实验指令。</p>}
       <div className="actions">
         {progress?.can_control && !confirm && !error && <>
           {progress.state==='planned' && button('start')}

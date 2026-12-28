@@ -3688,7 +3688,7 @@ async function configureDatasets() {
   let holdReviews=false,releaseReviews:(()=>void)|undefined;
   const runForApproval=crypto.randomUUID();
   const trialDecisions:string[]=[];
-  let offlineProgress=false;
+  let progressError:'business_unavailable'|'invalid_workbench_response'|undefined;
   let historyReply:'ok'|'offline'|'changed'='ok';
   const experimentReads:string[]=[];
   const missingRun=crypto.randomUUID();
@@ -3803,7 +3803,7 @@ async function configureDatasets() {
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
         return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       }
-      if(action.action==='progress') return offlineProgress ? {ok:false,error:'business_unavailable'}
+      if(action.action==='progress') return progressError ? {ok:false,error:progressError}
         : {ok:true,progress:structuredClone(execution)};
       if(action.action==='evidence'||action.action==='exportEvidence') {
         const item=execution.items[action.ordinal-1]!;
@@ -4219,14 +4219,14 @@ async function configureDatasets() {
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
   click('暂停派发');
   await until('paused',()=>textIncludes('恢复派发') && textIncludes('已重新读取进度'));
-  offlineProgress=true;
+  progressError='business_unavailable';
   click('刷新进度');
   await until('paused experiment offline',()=>!!root.querySelector('.experiment-execution [role=alert]') && !enabled('恢复派发'));
   // Already admitted trials continue during a pause. Only one has no grade.
   Object.assign(execution.items[0]!,{state:'succeeded',session_id:crypto.randomUUID(),run_id:missingRun});
   Object.assign(execution.items[1]!,{state:'succeeded',session_id:crypto.randomUUID(),run_id:crypto.randomUUID(),
     attempt_id:crypto.randomUUID(),verification:{id:crypto.randomUUID(),state:'pending'}});
-  offlineProgress=false;
+  progressError=undefined;
   window.dispatchEvent(new Event('online'));
   await until('reconnect reads the paused experiment without resuming it',()=>enabled('恢复派发'));
   if(controlPosts.join()!=='start,start,pause') throw Error('replayed a control on reconnect');
@@ -4249,8 +4249,10 @@ async function configureDatasets() {
   // A finished Run can precede its Harbor receipt. Advance only the grading clock.
   const schedule=window.setTimeout;
   const ticks:(()=>void)[]=[];
+  const delays:number[]=[];
   window.setTimeout=((fn:TimerHandler,ms?:number,...args:unknown[])=>{
-    if(ms!==15000 || typeof fn!=='function') return schedule(fn,ms,...args);
+    if((ms!==15000 && ms!==30000 && ms!==60000) || typeof fn!=='function') return schedule(fn,ms,...args);
+    delays.push(ms);
     ticks.push(()=>fn(...args));
     return -ticks.length;
   }) as typeof window.setTimeout;
@@ -4267,14 +4269,36 @@ async function configureDatasets() {
     waitFilter.value='pendingScore';
     waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
     await until('locate only queued grades',()=>visibleTrials().join()==='1' && textIncludes('等待评分'));
+    // The platform may go away while this computer stays online. No browser
+    // online event will fire when the service comes back.
+    progressError='business_unavailable';
+    ticks.shift()!();
+    await until('unreachable platform retains queued grade and schedules a read',()=>
+      !!root.querySelector('.experiment-execution [role=alert]') && ticks.length===1
+        && visibleTrials().join()==='1' && delays.at(-1)===15000);
+    ticks.shift()!();
+    await until('second outage slows polling',()=>ticks.length===1 && delays.at(-1)===30000);
+    for(let n=0;n<2;n++) {
+      ticks.shift()!();
+      await until('sustained outage caps retries at one per minute',()=>ticks.length===1 && delays.at(-1)===60000
+        && textIncludes('60 秒后自动查询'));
+    }
+    progressError=undefined;
     trial.verification={id,state:'running'};
     ticks.shift()!();
-    await until('grade leaves queue',()=>textIncludes('没有匹配项') && ticks.length===1);
+    await until('grade leaves queue after service recovery',()=>textIncludes('没有匹配项') && ticks.length===1
+      && !root.querySelector('.experiment-execution [role=alert]') && delays.at(-1)===15000);
     waitFilter.value='runningScore';
     waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
     await until('locate running grade',()=>visibleTrials().join()==='1' && textIncludes('评分中'));
-    trial.verification={id,state:'passed',reason:'matched'};
+    progressError='invalid_workbench_response';
     ticks.shift()!();
+    await until('unexpected response requires manual refresh',()=>
+      !!root.querySelector('.experiment-execution [role=alert]') && !textIncludes('秒后自动查询'));
+    if(ticks.length) throw Error('retried an invalid progress response');
+    progressError=undefined;
+    trial.verification={id,state:'passed',reason:'matched'};
+    click('刷新进度');
     await until('late grade complete',()=>textIncludes('独立评分 · 通过 1') && textIncludes('没有匹配项'));
     waitFilter.value='waiting';
     waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
