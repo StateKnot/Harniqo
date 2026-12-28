@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-05",
+  "related_tasks": [
+    "M2-06",
+    "M3-07"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-07",
+    "AC-08"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "host": "Designated Ubuntu amd64. Private isolated PostgreSQL, worker, mTLS connector, dedicated native Docker Hermes and controlled HTTPS model. Workbench API driver. No permanent deployment change.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "live_platform_changed": false,
+    "live_model_calls": 0
+  },
+  "source_before": "9d53ea0460c301d9804de63458abc583930231e2",
+  "race": {
+    "observations": [
+      {
+        "timing": "Stop after model response generation and before terminal commit",
+        "initial": "stopping",
+        "initial_confirmation": false,
+        "final": "succeeded",
+        "late_stop_state": "succeeded",
+        "stop_confirmed": false,
+        "original_reply_matched": true,
+        "events": 9,
+        "native": "completed"
+      },
+      {
+        "timing": "Stop while the responder is still waiting",
+        "initial": "stopping",
+        "initial_confirmation": false,
+        "final": "cancelled",
+        "late_stop_state": "cancelled",
+        "stop_confirmed": true,
+        "reply_exposed": false,
+        "events": 7,
+        "native_at_teardown": "started without terminal outcome"
+      }
+    ],
+    "attempts_per_turn": 1,
+    "requests_per_turn": 1,
+    "terminal_status_changes_per_turn": 1,
+    "stop_command_reused": true,
+    "late_stop_kept_output_and_revision": true,
+    "unauthorized_stop_http": 403,
+    "history_reopened": true,
+    "private_sha256": {
+      "driver": "30f89a839ebaa9e098601af067134c4db787773bd297a75e69509305183e9fc0",
+      "database": "c18270da0d50a933f15172b689d7aa5399f9e83910ac4e150358932f5c96f557",
+      "provider": "f6a67413a9c86582be692ec4b5ed508f4f6883c8866b7dc4ce65d19489b45f79"
+    }
+  },
+  "reproduction": {
+    "scenario": "Start a new conversation, cancel after the model request starts, then immediately send a different instruction in the same session.",
+    "states": [
+      "cancelled",
+      "reconciling"
+    ],
+    "native": [
+      "unknown",
+      "queued"
+    ],
+    "provider_requests": 1,
+    "observation_timeout_seconds": 385,
+    "driver_passed": false,
+    "private_sha256": {
+      "driver": "9fbb8020171b1eeb8cac807954c95afef874ab82d8d9223406219044b23ad6d7",
+      "database": "a85dcdab5efa0f7d30c618b8d0081e443fd1ba6683591dfc985533cf8afec7f9",
+      "provider": "4cc9e8a4d93e4500df4899eb1ce8b8011fb271b4f494dd458f04f6d6f0937175"
+    }
+  },
+  "source_after": "59d2b9079250ecf02f11648a4a46452995fc98a8",
+  "changes": [
+    "During provisioning consult the prior grant for this native session and the connector's terminal journal. Hold off allocating a new writer during the pinned 300 second lease after cancellation. A natural completion with a late stop is excluded.",
+    "For a verified cancelled writer, match native history, session, principal, run and writer-exit proof. Check the native admission and generation before resolving an unknown interruption. Never resend the old instruction."
+  ],
+  "checks": {
+    "before": "The matching history regression expected one interruption acknowledgement, observed zero.",
+    "after": "29 tests passed covering connector terminal recovery and the Hermes adapter. Control-plane/connector and adapter TypeScript checks passed. The Linux persistent Docker integration passed, including no new grant while the cancelled lease remains."
+  },
+  "retest": {
+    "states": [
+      "cancelled",
+      "succeeded"
+    ],
+    "native": [
+      "interrupted",
+      "completed"
+    ],
+    "generations": [
+      1,
+      2
+    ],
+    "events": [
+      7,
+      8
+    ],
+    "attempts_per_run": 1,
+    "requests_per_turn": 1,
+    "prior_container_during_wait": "93 s after observed exit the dedicated container remained exited with PID 0. One prior admission and one provider request.",
+    "next_run": {
+      "first_observed_running_ms": 307391,
+      "first_observed_succeeded_ms": 313468,
+      "matched_reply": true
+    },
+    "history_verified": true,
+    "driver_passed": true,
+    "cleanup_confirmed": true,
+    "private_sha256": {
+      "driver": "4bb2c54c27f0ea9eac614809d36fc14b8e2852311c279381730492825ec0ad31",
+      "database": "8baa1fe55c27ddbe7cda568fdf140db9a9120b6a89bd56339be2cbaf8a4430d8",
+      "provider": "6b9cc6bfb2b3ab55cb08a97465fc6dff938c0c0e93efed6dd7e618a832b1987c"
+    }
+  },
+  "desktop": {
+    "source": "5f55231a63dbda62a89363b8fd14bc619d148465",
+    "scope": "macOS arm64. Renderer and test type checks, hidden Electron regression for wait guidance after a native Hermes cancellation. Other runtimes and unstarted cancellations excluded.",
+    "private_log_sha256": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  },
+  "limits": "API exercise plus standalone renderer check. No installed cancellation/resume test on this source, no VM evidence for this fix and no existing reconciling run was retried or reclassified. Race timing is one observed interleaving per case. Model responses were controlled."
+}
