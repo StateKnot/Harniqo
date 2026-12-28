@@ -1,0 +1,43 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M1-01",
+    "M1-06",
+    "M4-07",
+    "M6-08"
+  ],
+  "phase": "集中验收",
+  "cases": [
+    "AC-04",
+    "AC-15",
+    "AC-18",
+    "AC-25"
+  ],
+  "qualification_passed": false,
+  "source": "93aa55c4c941423cbb409cd9a021b945aecd628b",
+  "tested_source": "f9eeae412d540f726f811f4e3f8c5ca64a87121d",
+  "ci_checkout": "7429c94164e28cc28a15b393af33ace237f918c1",
+  "same_tree": "dd67d423d2d6fcfbcdf43b24cce15468f3089420",
+  "source_input_hash": "f147eeefdac52a4662847d77cb431c8e62130fc4b1202e0901528ba549b1f224",
+  "workflow_run": 52352009193,
+  "observations": [
+    "本机 macOS 26.6.2 arm64 临时 HOME。工程包安装、临时签名、包内摘要、渲染和沙箱检查通过。退出后清理本次安装副本。未改日常客户端。",
+    "同一构建输入下，macOS 15 Intel 作业 161921799946 完成 234 项桌面测试及安装启动。Windows Server 作业 161921799707 运行 234 项，通过 232 项、跳过 2 项，只验归档与打包启动。托管 arm64 与 macOS 契约作业当时仍排队。",
+    "GitHub 兼容作业 161921795459 通过。原生候选矩阵、适配器及相关故障回归组共 183 项，包括批测预检和合成对账。未调用模型。",
+    "Ubuntu 24.04 安装作业 161921799219 失败。已核对 Actions 归档摘要。恢复场景第一次启动提交 1 次，第二次启动查询 1 次。同一命令、运行、事件、作业和预算预留均为 1。下一项 lookup 只存下空数组，未取得限流查询证明。未执行后续最低版本检查。卸载日志已保留。"
+  ],
+  "failed_artifact_sha256": "6c80f5388b39e9b07edb8d77e91c50d830f42e1fc28258d00d88d293ef2a5790",
+  "changes": "93aa55c4 保留失败行号与退出码，按模式校验回执顺序，打印会话和回执处理的独立退出状态。未修改桌面代码、身份权限、超时或重试策略。原作业未输出更具体原因。",
+  "controlled_checks": "Bash 语法通过。第一次按 bash -c 断言行号时发现 macOS 的偏移，改按脚本标准输入核对。受控返回 19 保留行号与状态且不输出命令内容。保留有效顺序，空、异常退出、错误顺序、重复、先输出后失败均拒绝。",
+  "remaining": "等待新 Ubuntu 作业复验。Windows 11、发行签名、实际服务和真实批测另验。原任务状态不变。",
+  "private_log_sha256": {
+    "native-arm64/mac.json": "fce23597952fbb4c0605d239d684bcfdfc25b8aa93bc734963ba618a5d21e5d2",
+    "native-arm64/161921795459.summary": "472ed5ee14e0c708258b429a691585cdacf3602a25973a719f819efd25160a0c",
+    "native-arm64/161921799219.private.log": "676a27a3d29d1f0c30a5562ff4c5adb0e7e19d7338400dc03a9876754d953717",
+    "native-arm64/161921799707.summary": "020133ab4dfc9d1633f402b09db61901076cde9fa964321186b88a9cd351559b",
+    "native-arm64/161921799946.summary": "de6c8069dc471281cea5fb896e507701e504636ad0238516b6b1ad91458940dd",
+    "native-arm64/case-lookup.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "native-arm64/case-receipt.json": "fb3d74a38e6c14a119711e7ca1d293fbbe867040ed8be567b7855b1f373c063d",
+    "pipeline-bash-stdin.log": "c2791969bf95bb28657054811070cc2cd19ca4365e481864a8e7ccad15663938"
+  }
+}
