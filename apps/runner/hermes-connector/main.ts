@@ -49,7 +49,13 @@ async function standaloneModelFile(containerId:string):Promise<string> {
 async function start(): Promise<HermesConnector> {
   const input = JSON.parse((await configFile(process.env.HARNIQO_CONNECTOR_FILE, true, 16 * 1024)).toString('utf8')) as Record<string, unknown>;
   const persistent = !!input && Object.hasOwn(input, 'binding');
-  const config = record(input, [
+  // Provider-side only. A separate, closed configuration shape prevents
+  // mixing an external session with Docker or workspace authority.
+  const external = input?.external === true;
+  const config = record(input, external ? [
+    'external', 'binding', 'nativeOrigin', 'nativeTokenFile', 'modelKeyFile', 'opencodeModel', 'opencodeSessionId',
+    'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
+  ] : [
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
     'containerId', 'imageId', 'nativeOrigin', 'nativeTokenFile',
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
@@ -63,8 +69,10 @@ async function start(): Promise<HermesConnector> {
   ]);
   const tlsConfig = record(config.tls, ['keyFile', 'certFile', 'caFile']);
   const assignment = persistent ? undefined : parseAssignmentIdentity(config.assignment);
-  if ((persistent ? typeof config.runDeadlineMs !== 'number' : typeof config.expiresAt !== 'number') || typeof config.containerId !== 'string'
-    || typeof config.imageId !== 'string' || typeof config.nativeOrigin !== 'string'
+  if ((external ? typeof config.opencodeModel !== 'string' || !config.opencodeModel
+    : (persistent ? typeof config.runDeadlineMs !== 'number' : typeof config.expiresAt !== 'number')
+      || typeof config.containerId !== 'string' || typeof config.imageId !== 'string')
+    || typeof config.nativeOrigin !== 'string'
     || typeof config.controllerFingerprint256 !== 'string'
     || typeof config.stateDirectory !== 'string' || !isAbsolute(config.stateDirectory)
     || typeof config.host !== 'string' || isIP(config.host) === 0
@@ -85,15 +93,15 @@ async function start(): Promise<HermesConnector> {
     || config.workspaceModelKeyFile !== undefined || !files.workspaceDirectory)) throw Error('invalid_openclaw_profile');
   if (config.opencodeModel !== undefined && (typeof config.opencodeModel !== 'string' || typeof config.opencodeSessionId !== 'string'
     || config.openclawModel !== undefined || configurationProfile || config.workspaceModelKeyFile !== undefined
-    || !files.workspaceDirectory)) throw Error('invalid_opencode_profile');
+    || (!external && !files.workspaceDirectory))) throw Error('invalid_opencode_profile');
   if (config.octop!==undefined && (configurationProfile || config.workspaceModelKeyFile!==undefined || config.openclawModel!==undefined
     || config.opencodeModel!==undefined || !files.workspaceDirectory)) throw Error('invalid_octop_profile');
   const workspaceModelKey = config.workspaceModelKeyFile === undefined ? undefined
     : await configFile(config.workspaceModelKeyFile, true, 32);
-  const modelFile=workspaceModelKey ? undefined : configurationProfile ?
+  const modelFile=external ? config.modelKeyFile : workspaceModelKey ? undefined : configurationProfile ?
     join(configurationProfile.referenceDirectory,'secrets',configurationProfile.secretRef) :
     (config.openclawModel || config.opencodeModel || config.octop) ? join(dirname(files.workspaceDirectory!),'model-api-key') :
-    await standaloneModelFile(config.containerId);
+    await standaloneModelFile(config.containerId as string);
   const modelCredential=workspaceModelKey ??
     new TextDecoder('utf-8',{fatal:true}).decode(await configFile(modelFile,true,8192)).trim();
   const {secrets,sensitive}=outputGuard(nativeToken,modelCredential,!!config.opencodeModel);
@@ -115,10 +123,10 @@ async function start(): Promise<HermesConnector> {
     ...(opencode ? {opencode} : {}),
     ...(openclaw ? {openclaw} : {}),
     ...files,
-    containerId: config.containerId, imageId: config.imageId,
+    containerId: config.containerId as string, imageId: config.imageId as string,
     nativeOrigin: config.nativeOrigin, nativeToken, nativeTokenFile:config.nativeTokenFile as string, deadlineDirectory: config.stateDirectory,
   };
-  const authority = persistent ? createPersistentDockerAuthority({
+  const authority = external ? (await import('./external-opencode.ts')).externalOpenCode(opencode!) : persistent ? createPersistentDockerAuthority({
     ...common, ...(workspaceModelKey ? {workspaceModelKey} : {}), ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
     stateDirectory: config.stateDirectory,
   }) : createDockerHermesAuthority({ ...common, assignment: assignment!, expiresAt: config.expiresAt as number });

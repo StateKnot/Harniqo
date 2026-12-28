@@ -1,3 +1,4 @@
+import { externalOpenCode } from './external-opencode.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -553,4 +554,49 @@ test('OpenCode blocks reflected credentials before saving events and terminal ou
   assert.deepEqual(await restarted.inspect(id,server.id),result);
   const stream=restarted.followEvents(id,null,signal);
   await assert.rejects(stream.next(),{code:'event_gap'});
+});
+
+test('provider connection checks the bound idle turn, never accepts an abort ACK or a late natural result as cancellation',async t=>{
+  const {server,api,open,signal,input,adapterOptions}=await fixture(t);
+  await api.createSession(signal);
+  const native=open(),authority=externalOpenCode(native);
+  const assignment={...adapterOptions.binding,runId:randomUUID(),attemptId:input.idempotencyKey,
+    leaseGeneration:1,commandId:randomUUID(),inputSnapshotId:randomUUID(),nativeSessionId:server.id};
+  assert.equal(await authority.authorize({...assignment,nativeSessionId:'other'},signal),null);
+  assert.ok(await authority.authorize(assignment,signal));
+  const {nativeRunId:id}=await native.start(input);
+  assert.equal(await authority.requestStop(assignment,id,signal,false),null);
+  assert.equal(server.aborts,1);
+  server.finish('自然完成',2);
+  assert.equal(await authority.requestStop(assignment,id,signal,false),null);
+  assert.equal((await native.inspect(id,server.id,signal)).status,'completed');
+  server.active=true;
+  assert.equal(await authority.requestStop(assignment,id,signal,true),null);
+  server.active=false;
+  assert.deepEqual(await authority.requestStop(assignment,id,signal,true),{writerExited:true,nativeRunId:id,servedModel:server.model});
+  const next=await native.start({...input,idempotencyKey:randomUUID()});
+  assert.equal(await authority.requestStop(assignment,id,signal,false),null);
+  assert.equal(await authority.requestStop(assignment,next.nativeRunId,signal,false),null);
+  assert.equal(server.aborts,1);
+  assert.equal(server.active,true);
+});
+
+test('provider cancellation needs native evidence, keeps the service running and preserves a resumable transcript',async t=>{
+  const {server,api,open,signal,input,adapterOptions}=await fixture(t);
+  await api.createSession(signal);
+  const native=open(),authority=externalOpenCode(native);
+  const assignment={...adapterOptions.binding,runId:randomUUID(),attemptId:input.idempotencyKey,
+    leaseGeneration:1,commandId:randomUUID(),inputSnapshotId:randomUUID(),nativeSessionId:server.id};
+  const {nativeRunId:id}=await native.start(input);
+  server.server.on('request',req=>{
+    if (req.url?.endsWith('/abort')) {
+      server.finish('partial',2);
+      server.messages.at(-1)!.info.error={name:'MessageAbortedError'};
+    }
+  });
+  assert.deepEqual(await authority.requestStop(assignment,id,signal,false),{writerExited:true,nativeRunId:id});
+  assert.equal((await native.inspect(id,server.id,signal)).status,'cancelled');
+  assert.equal(server.aborts,1);
+  assert.equal(await open().hasNativeSession(server.id,signal),true);
+  assert.equal(server.creates,1);
 });

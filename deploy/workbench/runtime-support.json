@@ -24,7 +24,7 @@
     "test": "apps/runner/hermes-connector/opencode.test.ts",
     "guide": "deploy/workbench/opencode.md",
     "limitations": "专用服务。逐页核对会话，已确认的回复或文件操作记录不一致时禁止续聊。已受理的失败或取消轮次缺少可核对的摘要时，保留结果并要求新建会话。文件输出需另行审批，分支与强停止未开放。",
-    "adapter_sha256": "65265e6d26851fbba3c663f228a5a11f5805c9dac3474e5f43272b53df76789c",
+    "adapter_sha256": "c034ea4728d2082efa9f348f2d3d42759d6add8a28856a89f5f625b63109dc0a",
     "adapter_version": "0.1.0"
   },
   {

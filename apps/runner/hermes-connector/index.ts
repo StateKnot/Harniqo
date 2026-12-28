@@ -41,7 +41,7 @@ export type ConnectorAuthority = {
   hasNativeSession(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   confirmTerminal(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
     Promise<ConnectorTerminalProof | null>;
-  requestStop(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal):
+  requestStop(assignment: Readonly<AssignmentIdentity>, nativeRunId: string, signal: AbortSignal, naturalTerminal?: boolean):
     Promise<ConnectorTerminalProof | null>;
 };
 
@@ -172,8 +172,8 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     const { output: _overLimit, ...identity } = run;
     return { ...identity, status: 'failed' };
   }
-  async function stopWriter(assignment:AssignmentIdentity,id:string,signal:AbortSignal) {
-    const proof=await options.authority.requestStop(assignment,id,signal);
+  async function stopWriter(assignment:AssignmentIdentity,id:string,signal:AbortSignal,naturalTerminal:boolean) {
+    const proof=await options.authority.requestStop(assignment,id,signal,naturalTerminal);
     if (proof && containsSecret(proof.servedModel,secrets(assignment))) {
       const {servedModel:_private,...safe}=proof;
       return safe;
@@ -522,7 +522,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
             }
           } catch { /* Preserve the actual outcome and stop the writer even if its reply is unavailable. */ }
         }
-        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal);
+        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal,naturalTerminal);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stoppedRecord, phase: 'terminal', terminalProof: proof,
@@ -540,7 +540,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           || (stored.observedRun.status === 'completed' && !stored.reply)) return { proof: null };
         const stopping = { ...stored, stopRequested: true };
         journal.update(stopping);
-        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal);
+        const proof = await stopWriter(assignment,message.payload.nativeRunId,signal,true);
         parseConnectorResponse(message, { version: 1, assignment, result: { proof } });
         if (proof) {
           journal.update({ ...stopping, phase: 'terminal', terminalProof: proof });

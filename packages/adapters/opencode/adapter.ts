@@ -112,6 +112,7 @@ export class OpenCodeAdapter {
     this.#events=new MessageEvents(this.#db,options.sensitive);
     if (options.outputApproval) this.#approvals=new OutputApprovals(this.#db,this.#server,options.workspaceDirectory!,options.sensitive);
   }
+  get nativeSessionId() {return this.#session;}
   get model() {return this.#server.model;}
   #check(id:string) {
     if (id!==this.#session) throw Error('opencode_session_mismatch');
@@ -378,6 +379,21 @@ export class OpenCodeAdapter {
     // Only a later host receipt proves writer exit, even if the API returns true.
     await this.#observe(id,session,turn,signal,true);
     return true;
+  }
+  // An external service stays alive. Only the matching logical turn may
+  // finish, and an abort acknowledgement alone is not a terminal receipt.
+  async finishExternalTurn(id:string,session:string,signal:AbortSignal,natural:boolean) {
+    const turn=this.#require(id,session);
+    await this.ready(signal);
+    if (!natural && !turn.outcome) await this.abort(id,session,signal);
+    const outcome=await this.inspect(id,session,signal);
+    // If completion raced cancellation, let the next inspect publish it.
+    if (natural ? outcome.status!=='completed' && outcome.status!=='failed' : outcome.status!=='cancelled') return;
+    const replies=await this.#history(turn,signal);
+    const digest=this.#require(id,session).reply_digest;
+    if (!replies?.length || (digest ? replyDigest(replies)!==digest : outcome.status!=='failed')
+      || await this.#busy(signal)) return;
+    return outcome;
   }
   writerExited(id:string,session:string) {
     this.#require(id,session);
