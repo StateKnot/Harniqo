@@ -294,7 +294,7 @@ import * as octop from './octop-provision.mjs';
 import { octopImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
 import { openOctopRuntime, verifyOctopRuntime } from '../../apps/runner/hermes-connector/octop-runtime.ts';
 
-for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Octop prepares a private expert and publishes only after writer exit: '+stopped+' files='+files,async t=>{
+for (const [stopped,files,privateCa=false] of [[true,false],[false,false],[true,true],[true,true,true]]) test('Octop prepares a private expert and publishes only after writer exit: '+stopped+' files='+files+' private CA='+privateCa,async t=>{
   const {root,run,spec,put,calls,secret}=await setup(t,false);
   const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
   const seed=await load('seed.json');
@@ -304,6 +304,11 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
   await put('seed-input.json',JSON.stringify(seed));
   spec.imageId=octopImage;
   spec.nativePort=10085;
+  const ca=await readFile(join(root,'ca.pem'),'utf8');
+  if (privateCa) {
+    await put('gateway-ca.pem',ca);
+    spec.gatewayCaSha256=createHash('sha256').update(ca).digest('hex');
+  }
   await put('deployment.json',JSON.stringify(spec));
   const thread=randomUUID(),user={id:7,username:'harniqo-runner',role:'user'};
   const agent={agent_id:'expert',user_id:7,is_owner:true,is_shared:false,bootstrap_pending:false,kind:'expert',
@@ -394,6 +399,19 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
     try {
       const check=changes=>verifyOctopRuntime({...facts,...changes},config.workspaceDirectory,client,password);
       await check({});
+      const destination='/run/config/gateway-ca.pem';
+      const trust='SSL_CERT_FILE='+destination;
+      assert.equal(facts.cmd.includes(trust),privateCa);
+      assert.deepEqual(facts.mounts.filter(m=>m.Destination===destination),
+        privateCa?[{Type:'bind',Source:join(root,'gateway-ca.pem'),Destination:destination,RW:false}]:[]);
+      if (privateCa) {
+        await assert.rejects(check({cmd:facts.cmd.filter(x=>x!==trust)}));
+        await assert.rejects(check({mounts:facts.mounts.filter(m=>m.Destination!==destination)}));
+        await assert.rejects(check({mounts:facts.mounts.map(m=>m.Destination===destination?{...m,RW:true}:m)}));
+        await put('gateway-ca.pem',ca+'\n');
+        await assert.rejects(check({}));
+        await put('gateway-ca.pem',ca);
+      }
       for(const change of [{logDriver:'json-file'},{cmd:[]},{modelDigest:randomUUID()},{network:'host'}]) {
         await assert.rejects(check(change));
       }
@@ -404,6 +422,12 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
     await assert.rejects(octop.provision(root,{run:docker,verify}),/STOP_UNCONFIRMED/u);
     for(const name of ['seed.json','worker-target.json','connector.json']) await assert.rejects(load(name),{code:'ENOENT'});
     return;
+  }
+  if (privateCa) {
+    await put('deployment.json',JSON.stringify({...spec,gatewayCaSha256:'0'.repeat(64)}));
+    await assert.rejects(octop.provision(root,{run:docker,verify}),/GATEWAY_CA_MISMATCH/u);
+    assert.equal(calls.length,0);
+    await put('deployment.json',JSON.stringify(spec));
   }
   const result=await octop.provision(root,{run:docker,verify});
   assert.equal(created,1);

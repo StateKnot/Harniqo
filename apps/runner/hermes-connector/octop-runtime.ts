@@ -3,18 +3,24 @@ import { lstat, realpath } from 'node:fs/promises';
 import { OctopAdapter } from '../../../packages/adapters/octop/adapter.ts';
 import { OctopService } from '../../../packages/adapters/octop/service.ts';
 import { deny, verifyDedicatedRuntime } from './dedicated-runtime.ts';
+import { gatewayEnvironment } from './configuration.ts';
 import type { ConnectorBinding } from './index.ts';
 
-export const octopCommand=[
+const caPath='/run/config/gateway-ca.pem';
+const command=[
   'HOME=/tmp','OCTOP_HOME=/data/octop','OCTOP_ENABLE_API_DOCS=false','OCTOP_ENABLE_DASHBOARD=false',
   'OCTOP_BACKUP_AUTO_ENABLED=false','octop','run','--host','0.0.0.0','--port','10014','--workers','1',
 ];
-export function octopLayout(root:string) {
+export function octopCommand(privateCa=false) {
+  return privateCa?[...gatewayEnvironment,...command]:command;
+}
+export function octopLayout(root:string,privateCa=false) {
   // The provider key is installed via the admin API during preparation.
   // Neither API key nor dashboard password is a runtime bind mount.
   return [
     {Source:join(root,'home'),Destination:'/data/octop',RW:true},
     {Source:join(root,'workspace'),Destination:'/data/workspace',RW:true},
+    ...(privateCa?[{Source:join(root,'gateway-ca.pem'),Destination:caPath,RW:false}]:[]),
   ];
 }
 export function openOctopRuntime(profile:unknown,options:{
@@ -32,7 +38,8 @@ export function openOctopRuntime(profile:unknown,options:{
     ...(options.outputApproval && options.workspaceDirectory?{workspaceDirectory:options.workspaceDirectory}:{}),timeoutMs:options.timeoutMs,service});
 }
 export async function verifyOctopRuntime(facts:Record<string,unknown>,workspace:string,adapter:OctopAdapter,token:string) {
-  if (JSON.stringify(facts.entrypoint)!=='["/usr/bin/env"]' || JSON.stringify(facts.cmd)!==JSON.stringify(octopCommand)
+  const privateCa=Array.isArray(facts.mounts) && facts.mounts.some(m=>m?.Destination===caPath);
+  if (JSON.stringify(facts.entrypoint)!=='["/usr/bin/env"]' || JSON.stringify(facts.cmd)!==JSON.stringify(octopCommand(privateCa))
     || facts.workdir!=='/data' || facts.logDriver!=='none') throw deny();
   const root=dirname(workspace);
   for (const name of ['model.json','native-api-token']) {
@@ -41,6 +48,6 @@ export async function verifyOctopRuntime(facts:Record<string,unknown>,workspace:
     if (await realpath(path)!==path || !stat.isFile() || stat.nlink!==1 || stat.uid!==process.getuid?.()
       || stat.mode&0o077 || !stat.size || stat.size>16384) throw deny();
   }
-  const raw=await verifyDedicatedRuntime(facts,workspace,octopLayout(root),10014,token);
+  const raw=await verifyDedicatedRuntime(facts,workspace,octopLayout(root,privateCa),10014,token);
   if (JSON.parse(raw.toString('utf8')).model!==adapter.identity.model) throw deny();
 }

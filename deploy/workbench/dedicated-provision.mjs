@@ -41,7 +41,7 @@ export function containerArgs(plan,pairing) {
   const code=plan.harness==='opencode';
   const octop=plan.harness==='octop';
   requireValue((!code && !octop) || !pairing);
-  const {mounts,cmd}=octop?{mounts:octopLayout(root)}:code?{mounts:openCodeLayout(root,plan.privateCa)}:openClawLayout(root,model,approval);
+  const {mounts,cmd}=octop?{mounts:octopLayout(root,plan.privateCa),cmd:octopCommand(plan.privateCa)}:code?{mounts:openCodeLayout(root,plan.privateCa)}:openClawLayout(root,model,approval);
   requireValue(!mounts.some(m=>/[,"\p{Cc}]/u.test(m.Source)));
   const labels={
     'organization-id':binding.organizationId,'project-id':binding.projectId,'workspace-id':binding.workspaceId,
@@ -58,7 +58,7 @@ export function containerArgs(plan,pairing) {
     '--memory','4g','--memory-swap','4g','--cpus','2','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777',
     ...Object.entries(labels).flatMap(([key,value])=>['--label','org.harniqo.'+key+'='+value]),
     ...mounts.flatMap(m=>['--mount','type=bind,src='+m.Source+',dst='+m.Destination+(m.RW?'':',readonly')]),
-    ...(octop?['--entrypoint','/usr/bin/env',imageId,...octopCommand]:code?['--entrypoint','python3',imageId,openCodeCommand]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
+    ...(octop?['--entrypoint','/usr/bin/env',imageId,...cmd]:code?['--entrypoint','python3',imageId,openCodeCommand]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
   ];
 }
 
@@ -100,7 +100,7 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   requireValue(p.harness===harness && process.getuid() && process.getgid(),profileError);
   const spec=await privateJson(join(root,'deployment.json'));
   const {nativePort,connectorPort,imageId,networkId}=spec;
-  const privateCa=code && Object.hasOwn(spec,'gatewayCaSha256');
+  const privateCa=dedicatedSession && Object.hasOwn(spec,'gatewayCaSha256');
   requireValue(Object.keys(spec).length===(privateCa?5:4) && port(nativePort) && port(connectorPort) && connectorPort!==nativePort
     && (octop?imageId===octopImage:code?imageId===openCodeImage:openClawImages.includes(imageId)) && sha(networkId),profileError);
   const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
