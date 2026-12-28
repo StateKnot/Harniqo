@@ -139,7 +139,9 @@ def runtime(repo, revision, output, pnpm, offline):
         # pnpm 11 also needs its lockfile policy cache. A missing entry can
         # cause registry retries even with a complete offline content store.
         try:
+            # Default .bin wrappers embed the temporary builder root in NODE_PATH.
             run(node, pnpm, 'install', '--frozen-lockfile', '--prod', '--ignore-scripts',
+                '--config.prefer-symlinked-executables=true',
                 '--package-import-method=copy', *(['--offline', '--fetch-retries=0'] if offline else []),
                 cwd=root, env=env)
         except subprocess.CalledProcessError as exc:
@@ -153,6 +155,8 @@ def runtime(repo, revision, output, pnpm, offline):
         for name in ('.modules.yaml', '.pnpm-workspace-state-v1.json'):
             (root / 'node_modules' / name).unlink(missing_ok=True)
         for p in root.rglob('*'):
+            if p.parent.name == '.bin' and p.parent.parent.name == 'node_modules':
+                require(p.is_symlink(), 'expected a portable pnpm executable link')
             if p.is_symlink():
                 require(not os.path.isabs(os.readlink(p)) and p.resolve(strict=True).is_relative_to(root),
                         'nonportable runtime link')

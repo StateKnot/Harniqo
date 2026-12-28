@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as temp:
     with tarfile.open(archive) as source:
         source.extractall(temp, filter="data")
     subprocess.run(["node", pnpm, "install", "--frozen-lockfile", "--prod", "--ignore-scripts",
-                    "--package-import-method=copy"], cwd=temp, check=True,
+                    "--config.prefer-symlinked-executables=true", "--package-import-method=copy"], cwd=temp, check=True,
                    env=dict(os.environ, CI="true", npm_config_manage_package_manager_versions="false"))
 PY
 ```
