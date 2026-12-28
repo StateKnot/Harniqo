@@ -93,6 +93,12 @@ HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.
 
 生产环境收到 503 时，先用原请求键查询该会话的提交回执。收到回执就打开原运行，确认查无记录时才以同键同内容重试。无法查询时保留原请求键和输入快照，以免重复执行。
 
+M1-05 和 M4-05 的撤权验收分别使用全新的一次性数据库。默认流程撤销 MCP 后，检查提交返回 422 且没有新建 Run。再按以下命令单独验收模型撤权，保留 MCP 授权，等 HTTPS 测试端返回首段数据后通过工作台撤销模型引用。上下游都应断流，旧任务的模型和工具调用均应返回 403，未完整接收的响应不计为确认。任务结束后，沿用旧配置提交应返回 409 且没有新建 Run。虚拟机回执使用测试输入，实机隔离另验。
+
+```sh
+HARNIQO_TEST_MODEL_WITHDRAWAL=1 HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-routes.integration.ts
+```
+
 要单独验证指令提交时 API 进程中止，在同一套一次性路由测试环境中取消设置 `HARNIQO_TEST_DESKTOP_RECOVERY`、`HARNIQO_TEST_LONG_STREAM`，执行以下命令。先编译上面的桌面测试进程，保留临时数据库和受控网关配置。
 
 ```sh

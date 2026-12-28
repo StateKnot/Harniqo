@@ -16,10 +16,11 @@ type Setup = {
   tls:{cert:Buffer;key:Buffer};
   desktopCancellation:((runId:string,phase:'stop'|'reopen')=>Promise<void>)|undefined;
   onReady():Promise<void>;
+  withdrawModel():Promise<void>;
   previousModel:string; installation:string; control:Pool; owner:Pool; runner:Pool; gateway:Pool; assets:ObjectStore;
   scope:{organizationId:string;projectId:string;executionTargetId:string;principalId:string;platformEpoch:string;deploymentId:string};
   published:{deployment_revision_id:string;configuration_sha256:string;option:{image_digest:string;endpoint_ref:string;secret_ref:string;model:string;limits:{vcpus:number;memory_mib:number}}};
-  deniedSubmission(session:string,snapshot:string):Promise<{code:string}>;
+  deniedSubmission(session:string,snapshot:string,status?:409|422):Promise<{code:string}>;
   consent(id:string,body:object,status:number):Promise<{status:string;ticket:string;grant_id:string}>;
   capabilities(id:string):Promise<{mcp_authorizations?:object[];disabled_by_policy?:string[];missing:string[]}>;
   submit(session:string,snapshot:string):Promise<{run_id:string}>;
@@ -30,7 +31,7 @@ type Setup = {
 
 // Exercise the actual database roles and workbench routes. Only the broker signature
 // and native start/result are fixture inputs. Physical KVM tests run on Linux.
-export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,previousModel,installation,submit,history,stop,usage:readUsage}:Setup) {
+export async function verifyVmDispatch({tls,desktopCancellation,onReady,withdrawModel,consent,deniedSubmission,capabilities,control,owner,runner,gateway,assets,scope,published,previousModel,installation,submit,history,stop,usage:readUsage}:Setup) {
   const {bindConfiguration}=await import(new URL('../../../deploy/workbench/configuration-binding.mjs',import.meta.url).href);
   const {manageVmRoute}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
   const {organizationId,projectId,executionTargetId,platformEpoch:epoch,principalId,deploymentId}=scope;
@@ -332,6 +333,9 @@ export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,
     assert.equal((await readUsage(run_id)).records.length,0);
   }
 
+  // Both withdrawals irreversibly affect submission. Give each its own
+  // disposable database so a configuration failure cannot mask MCP denial.
+  const withdrawSecret=process.env.HARNIQO_TEST_MODEL_WITHDRAWAL==='1';
   // A stop issued between native dispatch and the platform ACK must retain
   // the original Attempt. Exercise late, replayed and missing start receipts.
   for (const mode of ['late','known','unknown','crash'] as const) {
@@ -348,7 +352,7 @@ export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,
         attempt_id:assignment.attemptId,runtime_instance_id:runtimeInstanceId,binding:a.binding,stream_id:a.id,
         source_seq:1,observed_at:new Date().toISOString(),type:'text.preview_delta',payload:{block_id:assignment.attemptId,text:'partial'}}]});
     }
-    if (mode==='crash') {
+    if (mode==='crash' && !withdrawSecret) {
       assert.ok(await lookup(assignment.attemptId,installation,'lookup'));
       const reserve=modelDispatch(gateway,slot.resource_id).mcpStep;
       const step=randomUUID();
@@ -425,7 +429,16 @@ export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,
     }
     const before=await history(run_id);
     let pendingBudget:object|undefined;
-    if (mode!=='crash') {
+    if (mode==='crash' && withdrawSecret) {
+      assert.ok(await lookup(assignment.attemptId,installation,'lookup'));
+      const {input,elapsed}=await verifyStreamCancellation(tls,dispatch,assignment,published.option,withdrawModel);
+      pendingBudget={...limits,authorized_requests:1,confirmed_responses:0,
+        reserved_output_tokens:1,reserved_input_tokens:input,authorized_tool_steps:1};
+      assert.deepEqual((await readUsage(run_id)).gateway,pendingBudget);
+      assert.equal(await dispatch.reserve(assignment.attemptId,randomUUID(),1,1),false);
+      console.log(JSON.stringify({scope:'M1-05 model withdrawal',closedMs:elapsed,providerRequests:1,
+        postWithdrawalModel:403,postWithdrawalStep:403,confirmedResponses:0}));
+    } else if (mode!=='crash') {
       const cancel=async()=>{assert.equal((await stop(run_id,before.run.revision)).stop_confirmed,false);};
       if (mode==='unknown') {
         // Native dispatch occurred, but the platform never received a start ACK.
@@ -463,7 +476,7 @@ export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,
     const {records,gateway:finalBudget}=await readUsage(run_id);
     if (pendingBudget) {
       assert.deepEqual(finalBudget,pendingBudget);
-      await desktopCancellation?.(run_id,'reopen');
+      if (mode==='unknown') await desktopCancellation?.(run_id,'reopen');
     }
     assert.equal(records.length,mode==='unknown'?0:1);
     if (mode!=='unknown') {
@@ -474,7 +487,15 @@ export async function verifyVmDispatch({tls,desktopCancellation,onReady,consent,
   }
   const countRuns=async()=>(await owner.query('SELECT id FROM harniqo.runs WHERE session_id=$1',[session])).rowCount;
   const previous=await countRuns();
-  assert.equal((await deniedSubmission(session,snapshot)).code,'CAPABILITY_UNSUPPORTED');
-  assert.equal(await countRuns(),previous);
-  console.log(JSON.stringify({scope:'M4-05 MCP withdrawal',newRuns:0,readOnlyConsent:409,consent:409,submission:422,oldGrantRestored:false}));
+  if (withdrawSecret) {
+    assert.equal((await deniedSubmission(session,snapshot,409)).code,'CONFIGURATION_UNAVAILABLE');
+    assert.equal(await countRuns(),previous);
+    console.log(JSON.stringify({scope:'M1-05 model resubmission',newRuns:0,submission:409}));
+    // Release the independent member grant only after proving model denial.
+    assert.deepEqual(await consent(session,revoke,200),{status:'revoked',grant_id:grant});
+  } else {
+    assert.equal((await deniedSubmission(session,snapshot)).code,'CAPABILITY_UNSUPPORTED');
+    assert.equal(await countRuns(),previous);
+    console.log(JSON.stringify({scope:'M4-05 MCP withdrawal',newRuns:0,readOnlyConsent:409,consent:409,submission:422,oldGrantRestored:false}));
+  }
 }

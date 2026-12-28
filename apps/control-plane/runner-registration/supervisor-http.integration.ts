@@ -601,11 +601,20 @@ export async function verifySupervisorHttp(scope:Scope,env:Env) {
           'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify({mode:'accepting',expected_revision:current.revision})});
         assert.equal(resumed.status,200);
       },control,owner,runner,gateway,assets,scope,published:vm,previousModel:published.option.model,installation:pin.installation_id,
+        withdrawModel:async()=>{
+          const url=env.projectUrl+'/model-secrets/'+vm.option.secret_ref;
+          const current=await client(url);
+          assert.equal(current.revoked,false);
+          assert.ok(current.options>0);
+          const result=await client(url,{expected_revision:current.revision});
+          assert.equal(result.revoked,true);
+          assert.equal(result.options,0);
+        },
         stop:(id,revision)=>client(env.projectUrl+'/runs/'+id+'/stop',{reason:'user_requested',expected_run_revision:revision},202),
         usage:id=>client(env.projectUrl+'/runs/'+id+'/usage'),
         consent:(id,body,status)=>client(env.projectUrl+'/sessions/'+id+'/mcp-authorizations',body,status),
         capabilities:id=>client(env.projectUrl+'/sessions/'+id+'/capabilities'),
-        deniedSubmission:(session,snapshot)=>submitVm(session,snapshot,422),
+        deniedSubmission:(session,snapshot,status=422)=>submitVm(session,snapshot,status),
         submit:(session,snapshot)=>submitVm(session,snapshot,202),
         history:async id=>{
           const result=await client(env.projectUrl+'/runs/'+id+'?include_output=true');
