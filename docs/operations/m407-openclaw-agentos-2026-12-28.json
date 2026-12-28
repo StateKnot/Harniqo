@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-02"
+  ],
+  "cases": [
+    "AC-15",
+    "AC-16"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "fe2e21d8b9b5f664baf8133d8d10251bdf25d32e",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "指定 Ubuntu amd64 主机。OpenClaw 2026.10.8 原生 Gateway、真实设备配对、工作台 HTTPS API、Worker、mTLS Connector、独立 PostgreSQL 和临时身份。内网测试转发仅连接该容器。模型请求由临时 HTTPS 中继交给用户指定的 AgentOS 网关实例，真实上游密钥保留在实例侧。",
+  "image_id": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+  "adapter_sha256": "a1ae95b0f4d0021cce9e3d85d4b710404762cc3f2af042281bac1a500f29a01d",
+  "entrypoint_sha256": "f7741a9c93d8ac089f1c43f9dd2e98faa3fe6d6e7ace11aedad22c2368852bb4",
+  "change": "专用 OpenClaw 的 model.json 可固定单张私有网关 CA。仅在容器内为 Gateway 子进程扩展信任。macOS arm64 Node 24.22.1 入口和部署测试 12/12 通过。",
+  "attempts": [
+    "新增测试首先复现 Unexpected model configuration。修正不同 PEM 行宽的处理，校验解析后的 CA 与完整输入对应。回环测试需要允许本地监听。",
+    "首次原生部署已配对，Docker internal 网络只记录端口绑定，宿主没有实际监听。首次临时转发地址范围填错，未到模型，任务等待超时。随后一次启动因端口尚未释放被预检拦下。",
+    "保留 internal 网络，使用仅限本机、校验运行中容器、镜像和网络的测试转发。重试通过。"
+  ],
+  "observed": {
+    "harness": "openclaw",
+    "identity_without_access_http": 403,
+    "unsupported_tool_approval_http": 422,
+    "commands": 2,
+    "run_ids_distinct": true,
+    "repeated_same_command_key_same_run": [
+      true,
+      true
+    ],
+    "worker_bindings": 2,
+    "upstream_requests": 2,
+    "requested_model": "qwen3.8-flash-group",
+    "agentos_reported_models": [
+      "qwen3.8-flash-group",
+      "qwen3.8-flash-group"
+    ],
+    "upstream_http": [
+      200,
+      200
+    ],
+    "upstream_messages": [
+      2,
+      4
+    ],
+    "terminal_states": [
+      "succeeded",
+      "succeeded"
+    ],
+    "same_native_session": true,
+    "exact_random_code_replies": [
+      true,
+      true
+    ],
+    "code_in_second_instruction": false,
+    "history_and_contiguous_events_checked": true,
+    "events": [
+      8,
+      8
+    ],
+    "usage_source": "openclaw_history_usage",
+    "precision": "actual",
+    "native_total_tokens": [
+      3659,
+      3879
+    ],
+    "writer_exited": true,
+    "temporary_resources_released": true
+  },
+  "evidence_sha256": {
+    "local_tests": "c55e7a4bc7a8df4c25c01e66d14aa30fd928dc00210d1b57f5a9c5d3a9846755",
+    "first_timeout": "57c378c84cb892740b31a5af323e8bc907770c4c54c9d74ed6caf94a198ffe01",
+    "api_probe": "5fcc80763a4b674f45020d8cc2729f37b6f7ee2ee73206ceaf6af1addaeb6baf",
+    "site": "7732fa2ba3e02e0f8ca708d941873c56552605d59627d4775f0808b158c82c84",
+    "pair": "8ae5a08a18946026040e07a010d3aea8d90adebd29157b38dc6135ef966a8cd0",
+    "worker": "b8c14b00fb0a8a7b570e24ff600375ea003fa11216084716f2680101a65f3c00",
+    "run": "d2644b1bb2c1c8582dea96cf9c48ec7d09670a9067f5a8c147c5f6cf78a82d68",
+    "driver": "679310a8ab5e972b71e81398242e7396595be63172fa0aed6c78120553b49cb0"
+  },
+  "limitations": [
+    "测试工具通过工作台 API 发起，未使用安装版。隔离站点使用测试目录清单和固定目标，未变更常驻服务。",
+    "同键重发覆盖幂等，未切断提交响应。中继缓存完整上游响应，未验首字延迟或流式取消。",
+    "模型名称为网关报告的路由组。原生 token 总数未与计费账单对账。",
+    "安装版、正式发布清单、审批与文件、跨租户隔离和多部署故障仍待验。"
+  ]
+}
