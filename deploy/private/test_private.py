@@ -68,6 +68,7 @@ class Installation(unittest.TestCase):
                 if mode == 'standalone':
                     user = json.loads(control.secure(temp/'realm.json'))['users'][0]
                     self.assertTrue(user['credentials'][0]['temporary'])
+                    self.assertIn('UPDATE_PASSWORD', user.get('requiredActions', []))
                     self.assertEqual(member['subject'], user['id'])
                 else:
                     self.assertFalse((temp/'first-login.password').exists())

@@ -88,7 +88,9 @@ def settings(directory, site, release):
         subject = str(uuid4())
         password = secrets.token_urlsafe(32)
         realm = json.loads((ROOT / 'deploy/identity/standalone/harniqo-realm.json').read_text())
+        # Realm import does not schedule a password change from temporary alone.
         realm['users'] = [dict(id=subject, username=idp['username'], enabled=True,
+                              requiredActions=['UPDATE_PASSWORD'],
                               credentials=[dict(type='password', value=password, temporary=True)])]
         write(directory / 'realm.json', realm)
         write(directory / 'first-login.password', (password + '\n').encode())
