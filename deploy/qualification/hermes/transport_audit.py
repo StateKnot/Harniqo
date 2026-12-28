@@ -1,8 +1,5 @@
-"""Qualification-only observation of actual native SDK sends; never log secrets.
-
-This module does not resolve, rewrite, retry, or forward inference requests. The
-native HTTP client still performs its original send. Only a bounded model hash,
-actual final URL hash and classified response outcome enter private evidence.
+"""Record bounded request metadata. With the launcher's pinned model,
+validate the response before passing any text or tool arguments to the SDK.
 """
 from __future__ import annotations
 
@@ -31,7 +28,7 @@ def _is_inference(request):
     return request.url.path.rstrip("/").endswith("/chat/completions")
 
 
-def _model_hash(request):
+def _parse(raw):
     def unique(pairs):
         value = {}
         for key, item in pairs:
@@ -39,12 +36,16 @@ def _model_hash(request):
                 raise ValueError("duplicate_json_key")
             value[key] = item
         return value
+    return json.loads(raw, object_pairs_hook=unique,
+                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite_json")))
+
+
+def _model_hash(request):
     try:
         raw = request.content
         if not isinstance(raw, bytes) or len(raw) > MAX_BODY:
             return _hash("<unobserved-model>")
-        payload = json.loads(raw, object_pairs_hook=unique,
-                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite_json")))
+        payload = _parse(raw)
         model = payload.get("model") if isinstance(payload, dict) else None
         if not isinstance(model, str) or not 1 <= len(model) <= 200:
             return _hash("<unobserved-model>")
@@ -100,11 +101,63 @@ def record_send(request, response=None):
                    "network_error": response is None})
 
 
+def valid_model_response(data, content_type, expected):
+    def matches(raw):
+        value = _parse(raw)
+        return isinstance(value, dict) and value.get('model') == expected
+
+    if len(data) > MAX_BODY:
+        return False
+    try:
+        text = data.decode('utf-8-sig')
+        if content_type == 'application/json':
+            return matches(text)
+        if content_type != 'text/event-stream':
+            return False
+        seen = finished = in_event = False
+        for line in text.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+            if not line:
+                in_event = False
+                continue
+            if line.startswith(':'):
+                continue
+            if finished or in_event or not line.startswith('data:'):
+                return False
+            in_event = True
+            part = line[5:].strip()
+            if part == '[DONE]':
+                finished = True
+            elif matches(part):
+                seen = True
+            else:
+                return False
+        return seen and finished
+    except (ValueError, RecursionError):
+        return False
+
+
+def _mismatch(request):
+    import httpx
+    return httpx.Response(422, request=request, json={
+        'error': {'message': 'harniqo_model_mismatch', 'type': 'model_mismatch'}})
+
+
+def _verified(response, data, expected):
+    import httpx
+    kind = response.headers.get('content-type', '').partition(';')[0].strip().lower()
+    if response.status_code != 200 or not valid_model_response(data, kind, expected):
+        return _mismatch(response.request)
+    return httpx.Response(200, content=bytes(data), request=response.request, headers={'content-type': kind})
+
+
 def _sync_wrapper(original):
     @functools.wraps(original)
     def send(client, request, *args, **kwargs):
         if not _is_inference(request):
             return original(client, request, *args, **kwargs)
+        expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        if expected and _model_hash(request) != _hash(expected):
+            return _mismatch(request)
         try:
             response = original(client, request, *args, **kwargs)
         except Exception:
@@ -115,7 +168,17 @@ def _sync_wrapper(original):
         except BaseException:
             response.close()
             raise
-        return response
+        if not expected or not response.is_success:
+            return response
+        data = bytearray()
+        try:
+            for chunk in response.iter_bytes():
+                if len(data) + len(chunk) > MAX_BODY:
+                    return _mismatch(request)
+                data.extend(chunk)
+            return _verified(response, data, expected)
+        finally:
+            response.close()
     setattr(send, _INSTALLED, True)
     return send
 
@@ -125,6 +188,9 @@ def _async_wrapper(original):
     async def send(client, request, *args, **kwargs):
         if not _is_inference(request):
             return await original(client, request, *args, **kwargs)
+        expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        if expected and _model_hash(request) != _hash(expected):
+            return _mismatch(request)
         try:
             response = await original(client, request, *args, **kwargs)
         except Exception:
@@ -135,7 +201,17 @@ def _async_wrapper(original):
         except BaseException:
             await response.aclose()
             raise
-        return response
+        if not expected or not response.is_success:
+            return response
+        data = bytearray()
+        try:
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > MAX_BODY:
+                    return _mismatch(request)
+                data.extend(chunk)
+            return _verified(response, data, expected)
+        finally:
+            await response.aclose()
     setattr(send, _INSTALLED, True)
     return send
 

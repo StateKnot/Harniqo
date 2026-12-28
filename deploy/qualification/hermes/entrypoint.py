@@ -796,7 +796,7 @@ def main():
         raise ValueError("Invalid private credential format")
     # Introduced only after container launch, never Docker ENV/build args/argv.
     # Managed workers inherit these in-memory values; no .env/auth file is written.
-    os.environ.update({"HARNIQO_MODEL_API_KEY": key, "API_SERVER_KEY": token,
+    os.environ.update({"HARNIQO_EXPECTED_MODEL": model, "HARNIQO_MODEL_API_KEY": key, "API_SERVER_KEY": token,
                        "HERMES_HOME": str(HOME), "HOME": str(HOME), "HERMES_SAFE_MODE": "1",
                        "HERMES_DISABLE_LAZY_INSTALLS": "1", "HERMES_WRITE_SAFE_ROOT": str(WORKSPACE)})
     _prepare_home({

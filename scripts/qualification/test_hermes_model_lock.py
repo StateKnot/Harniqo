@@ -170,6 +170,18 @@ class AuditFileTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "log_size"):
             self.audit.append_record({"fixture": True})
 
+    def test_model_guard_checks_every_stream_event_and_terminal(self):
+        row = b'data: {"model":"approved","choices":[]}\r\n\r\n'
+        done = b'data: [DONE]\n\n'
+        check = self.audit.valid_model_response
+        self.assertTrue(check(row + row + done, 'text/event-stream', 'approved'))
+        for bad in (row, done, row + row.replace(b'approved', b'other') + done, row + done + row,
+                    b'data: {"model":"other","model":"approved"}\n\n' + done, b'data: {}\n\n' + done,
+                    b'data: \xff\n\n' + done, row.strip() + b'\n' + done):
+            self.assertFalse(check(bad, 'text/event-stream', 'approved'))
+        self.assertTrue(check(b'{"model":"approved"}', 'application/json', 'approved'))
+        self.assertFalse(check(b'{"model":"other"}', 'application/json', 'approved'))
+
     def test_unparseable_missing_and_large_model_fail_matching(self):
         expected = probe.native.digest(b"approved")
         for raw in (b"invalid", b"{}", b'{"model":null}', b'{"model":"other","model":"approved"}',
@@ -187,6 +199,34 @@ except ImportError:
 class ActualSDKTests(unittest.TestCase):
     setUp = AuditFileTests.setUp
     tearDown = AuditFileTests.tearDown
+    def test_guarded_sync_and_async_streams(self):
+        import os
+        url = 'https://synthetic.invalid/v1/chat/completions'
+        good = b'data: {"model":"approved"}\n\ndata: [DONE]\n\n'
+        responses = iter([good, good.replace(b'approved', b'other'), good, good.replace(b'approved', b'other')])
+
+        def reply(_):
+            return httpx.Response(200, content=next(responses), headers={'content-type': 'text/event-stream'})
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+                for code in (200, 422):
+                    async with client.stream('POST', url, json={'model': 'approved', 'stream': True}) as response:
+                        self.assertEqual(response.status_code, code)
+                        self.assertNotIn(b'other', await response.aread())
+
+        with patch.dict(os.environ, {'HARNIQO_EXPECTED_MODEL': 'approved'}), \
+                patch.object(httpx.Client, 'send', httpx.Client.send), \
+                patch.object(httpx.AsyncClient, 'send', httpx.AsyncClient.send):
+            self.audit.install()
+            with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+                for code in (200, 422):
+                    with client.stream('POST', url, json={'model': 'approved', 'stream': True}) as response:
+                        self.assertEqual(response.status_code, code)
+                        self.assertNotIn(b'other', response.read())
+                self.assertEqual(client.post(url, json={'model': 'other'}).status_code, 422)
+            asyncio.run(run())
+
     def test_real_sync_sdk_send_is_unchanged_and_installer_is_idempotent(self):
         actual = []
         def receive(request):
