@@ -174,6 +174,14 @@ Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
   and submits the follow-up once. Allow time for the native session lease
   to expire. Verify a single session, one stop and no reply on the cancelled Run.
 
+For M4-07 on dedicated OpenCode or OpenClaw, set only the smoke login, the
+deployment ID and `HARNIQO_SMOKE_STOP_DRILL` (`opencode-<suffix>` or
+`openclaw-<suffix>`). Use the same controlled cancellation sequence, with
+the named runtime in place of `hermes` in both prompts. The desktop checks the
+selected deployment and runtime before each turn. Require the cancelled
+state without the Hermes lease notice and an exact follow-up reply. Verify
+the connector's matching writer exit and absence of late output separately.
+
 For M4-07, configure a login and the first `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID`,
 `HARNIQO_SMOKE_HARNESS_PROMPT` and `HARNIQO_SMOKE_HARNESS_EXPECT_REPLY`. Set
 `HARNIQO_SMOKE_HARNESS_SWITCH` to a JSON array of one or two additional

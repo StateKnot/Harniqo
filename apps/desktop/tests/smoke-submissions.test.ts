@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hermesDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { nativeDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 
 test('switches require distinct available deployments and complete turns before the first submission', () => {
@@ -22,8 +22,9 @@ const runs = session + '/runs';
 test('Hermes drill is opt-in, constrained to synthetic prompts and a named deployment', () => {
   const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };
   const drill = (action: string, other = {}) =>
-    hermesDrill({...env, HARNIQO_SMOKE_HERMES_DRILL: action + '-ae123456', ...other});
-  assert.equal(hermesDrill(env), undefined);
+    nativeDrill({...env, HARNIQO_SMOKE_HERMES_DRILL: action + '-ae123456', ...other});
+  assert.equal(nativeDrill(env), undefined);
+  assert.equal(drill('cancel')?.harness, 'hermes');
   assert.equal(drill('cancel')?.followup, 'APPROVAL-hermes-again-ae123456');
   for (const action of ['deny','allow','revoke']) {
     assert.equal(drill(action)?.followup, undefined);
@@ -33,6 +34,24 @@ test('Hermes drill is opt-in, constrained to synthetic prompts and a named deplo
     assert.throws(() => drill('cancel', {['HARNIQO_SMOKE_HARNESS_' + key]:'x'}), /CONFIGURATION_INVALID/);
   }
   assert.throws(() => drill('other'), /CONFIGURATION_INVALID/);
+});
+
+test('stop drills name the exact runtime and cannot mix with approval or ordinary submissions', () => {
+  const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };
+  const drill = (tag:string,extra={}) => nativeDrill({...env,HARNIQO_SMOKE_STOP_DRILL:tag,...extra});
+  for (const harness of ['opencode','openclaw']) {
+    const tag = harness + '-aabbccdd';
+    const result = drill(tag);
+    assert.equal(result?.action,'cancel');
+    assert.equal(result?.harness,harness);
+    assert.equal(result?.prompt,'APPROVAL-' + harness + '-cancel-aabbccdd');
+    assert.equal(result?.followupExpected,'done-APPROVAL-' + harness + '-again-aabbccdd');
+    for (const extra of [{HARNIQO_SMOKE_HERMES_DRILL:'allow-aabbccdd'}, {HARNIQO_SMOKE_HARNESS_PROMPT:'other'},
+      {HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:''}, {HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED:'1'}])
+      assert.throws(()=>drill(tag,extra),/CONFIGURATION_INVALID/);
+  }
+  for (const tag of ['','opencode','other-aabbccdd','openclaw-allow-aabbccdd','hermes-aabbccdd'])
+    assert.throws(()=>drill(tag),/CONFIGURATION_INVALID/);
 });
 
 function fixture() {

@@ -50,18 +50,25 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 // Dedicated qualification site only. Do not mix these synthetic turns with
 // arbitrary instructions, account-denial checks or historical Run IDs.
-export function hermesDrill(env: NodeJS.ProcessEnv) {
-  const tag = env['HARNIQO_SMOKE_HERMES_DRILL'];
-  if (tag === undefined) return;
+export function nativeDrill(env: NodeJS.ProcessEnv) {
+  const hermes = env['HARNIQO_SMOKE_HERMES_DRILL'];
+  const stop = env['HARNIQO_SMOKE_STOP_DRILL'];
+  if (hermes === undefined && stop === undefined) return;
+  const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
+  if (stop !== undefined && (!native || hermes !== undefined)) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  const harness = native?.[1] ?? 'hermes';
+  const tag = native ? 'cancel-' + native[2] : hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  const prompt = 'APPROVAL-hermes-' + tag;
-  const followup = 'APPROVAL-hermes-again-' + match[2];
-  return { action: match[1], prompt, expected: 'done-' + prompt,
+  const prompt = 'APPROVAL-' + harness + '-' + tag;
+  const followup = 'APPROVAL-' + harness + '-again-' + match[2];
+  return { harness, action: match[1], prompt, expected: 'done-' + prompt,
     ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
 }
 
@@ -147,6 +154,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
+    || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'] !== undefined
@@ -305,7 +313,7 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
-  const drill = hermesDrill(process.env);
+  const drill = nativeDrill(process.env);
   const prompt = drill?.prompt ?? process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
   const expected = drill?.expected ?? process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
   const followupPrompt = drill?.followup ?? process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'];
@@ -421,7 +429,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const itinerary = turns.map(([prompt, expected]) => ({ deploymentId: selected, prompt, expected }));
   if (switches !== undefined) itinerary.push(...switchTurns(switches, selected, catalog.deployments));
   const runs: ({ runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }
-    | { runId: string; state: 'cancelled'; waitExplained: true })[] = [];
+    | { runId: string; state: 'cancelled'; waitExplained: boolean })[] = [];
   let current: string | undefined;
   for (const {deploymentId: target, prompt: input, expected: reply} of itinerary) {
     if (current !== target) await openHistory(window, target);
@@ -436,7 +444,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       const button = document.querySelector('#harness-submit');
       if (!text || !button || text.disabled) return { status: 'form_unavailable' };
       if (${!!drill} && !(await window.harniqo.listHarnessDeployments()).deployments?.some(
-        d => d.id === ${JSON.stringify(target)} && d.harness === 'hermes')) return { status: 'form_unavailable' };
+        d => d.id === ${JSON.stringify(target)} && d.harness === ${JSON.stringify(drill?.harness)})) return { status: 'form_unavailable' };
       const knownRuns = new Set(Array.from(document.querySelectorAll('[data-history-run-id]'), item => item.dataset.historyRunId));
       knownRuns.add(document.querySelector('[data-run-id]')?.dataset.runId);
       knownRuns.add(${JSON.stringify(previousRunId)});
@@ -485,8 +493,9 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     })()`, true) as { status: string; runId?: string; runState?: string; replyMatched?: boolean };
     if (result.runId && uuid.test(result.runId)) {
       if (cancelFirst && result.status === 'ready_to_cancel') {
-        await cancelRunningTurn(window, result.runId, drill.prompt);
-        runs.push({runId: result.runId, state: 'cancelled', waitExplained: true});
+        const waitExplained = drill.harness === 'hermes';
+        await cancelRunningTurn(window, result.runId, drill.prompt, waitExplained);
+        runs.push({runId: result.runId, state: 'cancelled', waitExplained});
         continue;
       }
       if (decision && input && reply && result.status === 'pending') {
@@ -571,8 +580,8 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
 }
 
 // Cancellation is a separate UI action. The original submit gesture can
-// expire long before Hermes reports that the native writer is running.
-async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: string) {
+// expire long before the native writer is running.
+async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: string, expectLeaseNotice: boolean) {
   const status = await window.webContents.executeJavaScript(`(async () => {
     const selector = '.workbench-run[data-run-id="${runId}"]';
     const run = document.querySelector(selector);
@@ -584,7 +593,9 @@ async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: s
     while (performance.now() < end) {
       const current = document.querySelector(selector);
       if (current?.dataset.runState === 'cancelled' && !current.querySelector('#harness-stop, .workbench-reply')
-        && current.textContent.includes('无需重发')) return 'confirmed';
+        && current.textContent.includes('已取消')
+        && current.textContent.includes('Hermes 可能需要等待') === ${expectLeaseNotice}
+        && (!${expectLeaseNotice} || current.textContent.includes('无需重发'))) return 'confirmed';
       if (current?.querySelector('.workbench-notice [role="alert"]')) return 'rejected';
       await new Promise(resolve => setTimeout(resolve, 100));
     }
