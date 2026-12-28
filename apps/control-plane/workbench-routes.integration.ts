@@ -650,6 +650,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     await checkBudget(otherPrincipal,0,0);
     const deployments = await (await http(list, bearer)).json() as { deployments: { id: string; session_id: string }[] };
     assert.equal(deployments.deployments[0]?.session_id, sessionId);
+    assert.partialDeepStrictEqual(deployments, { deployments: [{ can_upload: false }] });
     assert.deepEqual(await (await http(readableList, bearer)).json(), {
       deployments: deployments.deployments.map(target => ({ ...target, handoff_mode: 'fresh', can_submit: true, can_stop: true, can_upload: false })),
     });
@@ -718,7 +719,11 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         finally { await worker.stop(); }
       }
       assert.equal(starts,0);
-      assert.partialDeepStrictEqual(await (await http(readableList,bearer)).json(),{deployments:[{can_upload:true}]});
+      for (const directory of [list, readableList]) {
+        assert.partialDeepStrictEqual(await (await http(directory, bearer)).json(), {
+          deployments: [{ session_id: sessionId, can_upload: true }],
+        });
+      }
     }
     const desktopRecovery = !liveCredentials && process.env.HARNIQO_TEST_DESKTOP_RECOVERY === '1';
     const desktopDir = join(temp, 'desktop-profile');

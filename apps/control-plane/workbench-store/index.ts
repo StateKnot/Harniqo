@@ -122,7 +122,7 @@ export function listRunTargets(db: Db, principal: Principal, currentEpoch?: stri
           EXISTS (SELECT 1 FROM harniqo.run_targets prior
             WHERE (prior.organization_id, prior.project_id, prior.principal_id, prior.deployment_id) =
               (t.organization_id, t.project_id, t.principal_id, t.deployment_id)
-              AND NOT prior.is_branch AND prior.session_id <> t.session_id) AS has_previous_sessions` : sql``}
+              AND NOT prior.is_branch AND prior.session_id <> t.session_id) AS has_previous_sessions` : sql`, t.accepts_files AS can_upload`}
       FROM harniqo.run_targets t
       JOIN harniqo.deployment_admissions a USING (organization_id, project_id, deployment_id)
       JOIN harniqo.project_memberships m USING (organization_id, project_id, principal_id)
