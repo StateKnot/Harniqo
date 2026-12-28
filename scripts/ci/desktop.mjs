@@ -201,8 +201,17 @@ function ubuntuInstalled() {
   assert.deepEqual(external, { phase:'dataset', revision:smoke.sourceCommit,
     posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0,
     publications:2, experiments:0, reopened:1, latest:2 });
+  const readDrill = name => readJson(path.join(evidence, 'ubuntu-login', name+'.json'));
+  const submissions = { restart:readDrill('receipt'), limited:readDrill('lookup'), incompatible:readDrill('version') };
+  const accepted = { revision:smoke.sourceCommit, posts:1, commands:1, runs:1, events:1, jobs:1, holds:1 };
+  assert.deepEqual(submissions.restart, [
+    { ...accepted, phase:'submit', lookups:0 }, { ...accepted, phase:'recover', lookups:1 },
+  ]);
+  assert.deepEqual(submissions.limited, [{ ...accepted, phase:'live', lookups:2 }]);
+  assert.deepEqual(submissions.incompatible, [{ revision:smoke.sourceCommit, phase:'version',
+    posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0 }]);
   const result = { task: 'M1-01', source: smoke.sourceCommit, version: process.argv[3], ...smoke.installed,
-    standaloneLogin: ['http','https'], signedOutLocally:true, external,
+    standaloneLogin: ['http','https'], signedOutLocally:true, external, submissions,
     scope: 'ubuntu-24.04-amd64-dpkg-xvfb', purged: true, testKey: true, releaseAccepted: false };
   writeJson('ubuntu-install-purge.json', result);
   console.log(JSON.stringify(result));

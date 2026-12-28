@@ -24,7 +24,9 @@ python3 -B apps/desktop/scripts/ubuntu-release.py --key "$FINGERPRINT" \\
 
 安装后使用托管主机的 Chrome 和 Docker，按[临时身份服务步骤](../../deploy/identity/README.md)分别运行两种身份配置。自有身份通过 HTTP 和 HTTPS 发现，登录走 HTTPS，验证浏览器授权和本机退出。外部 OIDC 使用不同的身份域、客户端和受众，登录后在临时 PostgreSQL 项目发布两版任务集、重新打开 v1，核对实验和运行均为零。两站仅监听回环，不接入真实用户或模型。
 
-检查回执为 `ubuntu-test-release.json`、`ubuntu-installed.json`、`ubuntu-login/{http,https,external}.json` 和 `ubuntu-install-purge.json`，随内部构建证据归档。仅使用隔离的临时 APT 配置，系统信任库和系统软件源中不添加测试密钥或测试源。登录使用临时浏览器配置和进程级测试 CA，未启用记住账号。桌面会话、系统凭据、正式签名和渠道更新仍按原基线验收。
+同一安装版在独立临时数据库分别检查指令受理后的断连重启、回执查询限流及已登录期间最低版本提高。前两项要求原键只产生一次提交、一个 Run、一份预算预留和一个队列作业，恢复时找回同一个 Run。最后一项要求界面保留草稿、提示升级且没有提交。三个环境均不启动执行 Worker，验收范围到控制面受理为止。
+
+检查回执为 `ubuntu-test-release.json`、`ubuntu-installed.json`、`ubuntu-login/{http,https,external,receipt,lookup,version}.json` 和 `ubuntu-install-purge.json`，随内部构建证据归档。仅使用隔离的临时 APT 配置，系统信任库和系统软件源中不添加测试密钥或测试源。登录使用临时浏览器配置和进程级测试 CA，未启用记住账号。桌面会话、系统凭据、正式签名和渠道更新仍按原基线验收。
 
 ## 分发与升级
 

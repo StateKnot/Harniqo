@@ -55,6 +55,14 @@ xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app"
     xvfb-run -a bash deploy/identity/qualify-session.sh --installed-dataset "$app" |
         jq -Rsce 'split("\n") | map(fromjson? | objects | select(.phase == "dataset"))
           | if length == 1 then .[0] else error("expected one dataset receipt") end' > "$out/ubuntu-login/external.json"
+    # Separate disposable databases. The receipt case alone reuses a profile
+    # across two launches after the committed response is lost.
+    for mode in receipt lookup version; do
+        echo "Checking installed workbench: $mode"
+        xvfb-run -a bash deploy/identity/qualify-session.sh "--installed-$mode" "$app" |
+            jq -Rsce 'split("\n") | map(fromjson? | objects | select(.phase != null))' \
+                > "$out/ubuntu-login/$mode.json"
+    done
 )
 trap - EXIT
 sudo -n dpkg --purge harniqo-desktop
