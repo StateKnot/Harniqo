@@ -120,7 +120,9 @@ def ready(root, site):
     for _ in range(30):
         try:
             return request(root, site, 'sys/seal-status')
-        except (ConnectionError, TimeoutError):
+        # A published container port can close during the first TLS handshake.
+        # Retry only this read. An interrupted sys/init may already have committed.
+        except (ConnectionError, TimeoutError, ssl.SSLEOFError):
             time.sleep(1)
     raise ValueError('OpenBao startup timeout')
 

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import bundle
 import control
 import gateway
 import resources
+import services
 
 HERE = Path(__file__).resolve().parent
 
@@ -31,6 +33,29 @@ class Installation(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
+
+    @patch('services.time.sleep')
+    @patch('services.request')
+    def test_openbao_cold_start(self, request, sleep):
+        request.side_effect = [ssl.SSLEOFError(), {'initialized': False}, ssl.SSLEOFError()]
+        with self.assertRaises(ssl.SSLEOFError):
+            services.initialize(self.root/'site', {}, self.root/'custody')
+        self.assertEqual([call.args[2] for call in request.call_args_list],
+                         ['sys/seal-status', 'sys/seal-status', 'sys/init'])
+        sleep.assert_called_once_with(1)
+
+    @patch('services.time.sleep')
+    @patch('services.request')
+    def test_openbao_readiness_preserves_tls_failures_and_retry_bound(self, request, sleep):
+        request.side_effect = ssl.SSLCertVerificationError()
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            services.ready(self.root, {})
+        sleep.assert_not_called()
+        request.reset_mock()
+        request.side_effect = ssl.SSLEOFError()
+        with self.assertRaisesRegex(ValueError, 'OpenBao startup timeout'):
+            services.ready(self.root, {})
+        self.assertEqual(request.call_count, 30)
 
     def test_external_and_standalone(self):
         subprocess.run(['openssl', 'req', '-x509', '-days', '4', '-noenc', '-newkey', 'rsa:2048',
