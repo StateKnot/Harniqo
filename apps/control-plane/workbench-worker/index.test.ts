@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
-import { PgBoss } from 'pg-boss';
+import { fromKysely, PgBoss } from 'pg-boss';
 import type { HermesJob, OpenAuthorizedExecution } from '../workbench-execution/index.ts';
 import { createWorkbenchQueue, startWorkbenchProducer, WORKBENCH_QUEUE_SCHEMA, WORKBENCH_RUN_QUEUE } from '../workbench-queue/index.ts';
 import { acceptRun, readRunSnapshot, requestRunStop } from '../workbench-store/index.ts';
@@ -169,13 +169,45 @@ test('PostgreSQL worker resumes ACKed assignments, lost start receipts and orpha
     await loop.stop();
     assert.equal(starts, 1, 'restart must query the persisted native Run rather than submit a second one');
 
+    allowTerminal = false;
     const second = await acceptRun(control, scope, session, randomUUID(), request, reserve);
     const [orphaned] = await consumer.fetch<HermesJob>(WORKBENCH_RUN_QUEUE);
     assert.equal(orphaned?.id, second.run_id);
+    assert.equal(orphaned.retryCount, 0);
+    loop = await startHermesWorker(options);
+    await eventually(async () => await state(second.run_id) === 'running');
+    await loop.stop();
+    assert.equal(starts, 2, 'recover the accepted Run despite an active queue claim from another process');
+
+    // AC-28. The original activation was lost, but recovery has already
+    // started its writer. An old ACK must not settle the replacement claim.
+    // The Worker may claim and ACK, but only the fixture maintainer may
+    // requeue failed claims through the parent table.
+    const requeue = (claim: { id: string; retryCount: number }) => owner.transaction().execute(tx =>
+      options.queue.fail(WORKBENCH_RUN_QUEUE, claim, {}, { db: fromKysely(tx) }));
+    assert.equal((await requeue(orphaned)).affected, 1);
+    const [replacement] = await consumer.fetch<HermesJob>(WORKBENCH_RUN_QUEUE, { ignoreStartAfter: true });
+    assert.equal(replacement?.id, second.run_id);
+    assert.equal(replacement.retryCount, 1);
+    assert.deepEqual(replacement.data, orphaned.data);
+    assert.equal((await consumer.complete(WORKBENCH_RUN_QUEUE, orphaned)).affected, 0);
+    assert.equal((await requeue(replacement)).affected, 1);
+    // Advance only this fixture's retry deadline. The real Worker fetches
+    // and acknowledges the next delivery through the production queue API.
+    const due = await sql`UPDATE harniqo_queue.job SET start_after = now() - interval '1 second'
+      WHERE id = ${second.run_id} AND state = 'retry' AND retry_count = 1 RETURNING id`.execute(owner);
+    assert.equal(due.rows.length, 1);
+    allowTerminal = true;
     loop = await startHermesWorker(options);
     await eventually(async () => await state(second.run_id) === 'succeeded');
     await loop.stop();
-    assert.equal(starts, 2, 'recover the accepted Run despite an active queue claim from another process');
+    const delivered = await sql`SELECT state, retry_count FROM harniqo_queue.job WHERE id = ${second.run_id}`.execute(owner);
+    assert.deepEqual(delivered.rows, [{ state: 'completed', retry_count: 2 }]);
+    const attempts = await sql<{ attempt_id: string }>`SELECT attempt_id FROM harniqo.hermes_attempts
+      WHERE run_id = ${second.run_id}`.execute(owner);
+    assert.equal(attempts.rows.length, 1);
+    assert.equal(receipts.get(attempts.rows[0]!.attempt_id)?.identity.runId, second.run_id);
+    assert.equal(starts, 2, 'redelivery must reconcile the original writer without another start');
 
     const third = await acceptRun(control, scope, session, randomUUID(), request, reserve);
     const wrongScope = { ...scope, projectId: randomUUID() };
