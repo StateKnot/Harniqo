@@ -463,7 +463,7 @@ export class HermesAdapter {
 
   // Only for a verified prior turn whose host has already fenced the writer.
   // On owner restart Hermes pauses this session behind the lost admission.
-  async acknowledgeDeadline(nativeRunId: string, nativeSessionId: string, signal: AbortSignal): Promise<boolean> {
+  async acknowledgeInterruption(nativeRunId: string, nativeSessionId: string, signal: AbortSignal): Promise<boolean> {
     this.#checkSessionId(nativeSessionId);
     if (!runIdPattern.test(nativeRunId)) throw new HermesAdapterError('invalid_input');
     const path = '/v1/runs/' + nativeRunId;

@@ -179,18 +179,21 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     }
   }
 
-  async function waitingForHermesLease(identity: AssignmentIdentity): Promise<boolean> {
+  async function waitingForHermesLease(identity: AssignmentIdentity, wasCancelled?: (prior: AssignmentIdentity) => boolean): Promise<boolean> {
     if (options.opencode || options.openclaw || options.octop) return false;
     const row = db.prepare(`SELECT * FROM grants WHERE phase='terminal'
       AND json_extract(assignment,'$.nativeSessionId')=? ORDER BY rowid DESC LIMIT 1`).get(identity.nativeSessionId);
     if (!row) return false;
     const previous = parseGrant(row);
     const receipt = await readStoppedReceipt(directory, options, previous);
-    return receipt?.reason === 'execution_deadline' && receipt.attemptId === previous.assignment.attemptId
-      && Number.isSafeInteger(receipt.observedAt) && Number(receipt.observedAt) + hermesTurnLeaseMs > Date.now();
+    // The guard only labels forced deadlines. For a user stop, consult the
+    // exact terminal journal entry so a late stop after completion never waits.
+    const cancelled = wasCancelled?.(previous.assignment);
+    if (!cancelled && !(receipt?.reason === 'execution_deadline' && receipt.attemptId === previous.assignment.attemptId)) return false;
+    return !Number.isSafeInteger(receipt?.observedAt) || Number(receipt?.observedAt) + hermesTurnLeaseMs > Date.now();
   }
 
-  async function authority(identity: AssignmentIdentity): Promise<DockerAuthority> {
+  async function authority(identity: AssignmentIdentity, wasCancelled?: (prior: AssignmentIdentity) => boolean): Promise<DockerAuthority> {
     if (loadingAuthority) {
       if (!sameAssignment(loadingAuthority.assignment, identity)) throw new HermesConnectorError('access_denied');
       return loadingAuthority.promise;
@@ -201,7 +204,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       if (!grant) {
         // Keep polling in provisioning, before allocating a writer or starting
         // its execution clock. A cancellation here is still an unstarted Run.
-        if (active() || await waitingForHermesLease(identity)) throw new HermesConnectorError('access_denied');
+        if (active() || await waitingForHermesLease(identity, wasCancelled)) throw new HermesConnectorError('access_denied');
         const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
         if (latest) {
           const previous = parseGrant(latest);
@@ -312,10 +315,10 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       const proof = await current.requestStop(actual, nativeRunId, signal);
       return proof && await settle(existing(actual)!, signal) ? proof : null;
     },
-    async authorize(actual, signal) {
+    async authorize(actual, signal, wasCancelled) {
       if (actual.configurationSha256 !== options.configurationProfile?.configurationSha256 || closed || !bound(actual)) return null;
       try {
-        const current = await authority(actual);
+        const current = await authority(actual, wasCancelled);
         const grant = await current.authorize(actual, signal);
         if (!grant) return null;
         return await healthy(signal) ? grant : null;

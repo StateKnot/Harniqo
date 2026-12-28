@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-28",
+  "task": "M3-03",
+  "related_tasks": [
+    "M2-06"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-10"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "9d53ea0460c301d9804de63458abc583930231e2",
+  "environment": {
+    "desktop": "macOS arm64 internal build 0.1.0 installed under disposable home. Separate profiles for each invocation. Real Electron renderer and browser login using the integration fixture.",
+    "server": "Designated Ubuntu amd64. Direct LAN HTTP discovery and HTTPS OIDC. Isolated HTTPS workbench over loopback SSH forwarding with original host and certificate, PostgreSQL, object store, mTLS, worker and dedicated Docker Hermes.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "provider": "Controlled HTTPS responder requests harniqo_write_output for synthetic result.txt, then answers the tool result. No paid inference.",
+    "live_platform_changed": false
+  },
+  "prior_failures": [
+    "The first isolated project used a stale fixture identity. Catalog HTTP 403, no run or provider call. Bound the isolated project to the configured integration subject and checked its existing submit mapping.",
+    "0dd4bf62: the initial approach reselected the already active Run. This need not start another snapshot. The test did not prove offline state. Retained the older historical snapshot test and targeted the GET approval poll for this case."
+  ],
+  "verification": [
+    "Main TypeScript check and 6 installed-smoke script tests passed. Temporary package installation and native startup passed.",
+    "First process logged in, submitted once and exited after acceptance. The isolated API was stopped with the approval pending and restarted before launching the second client.",
+    "Database comparison across restart matched Run, revision-independent event count, Attempt, approval ID, parameters digest, expiry and delivery fields.",
+    "Fresh browser login restored the latest Run without selecting a history row. A single visible card showed both enabled actions and matched the expected digest of the Attempt, filename, media type, byte count and content hash.",
+    "Chromium interrupted GET /v1/workbench/approvals. The UI showed a read error and removed stale actions. After resuming polling the same Attempt, digest and deadline reappeared automatically. No action was clicked.",
+    "The request expired without an actor, claim, delivery or artifact. Hermes then returned a final text response. Success of the conversation does not indicate permission or file creation."
+  ],
+  "observed": {
+    "runs": 1,
+    "attempts": 1,
+    "approvals": 1,
+    "events_pending": 6,
+    "events_final": 12,
+    "sequence_counts_match": true,
+    "restoration_submissions": 0,
+    "approval": "expired",
+    "artifacts": 0,
+    "final_run": "succeeded",
+    "temporary_server_and_tunnel_released": true
+  },
+  "private_sha256": {
+    "installed_asar": "3a947e7fd8899c794538555b45ec42c76c53576d1ae9fcdd72d87122bcad8ae4",
+    "submit": "91dc855e5414aeb6cac2454bab97e2105cffa0832e51a87813144ff776e80eb8",
+    "restore": "f1b697860c04cc8f73f8f3a42e3a01a0a174dd619336c34e378bd2e31da3e2ee",
+    "before_and_after_restart": "e63fa2652e7363cae3dd7c7837c0fce4e0abec823551df444557be6139f79af3",
+    "final_database": "fd05123001915a4d046735d8b96cc7e0b2dd5dcbc5c6a277878e7919ab8723f0"
+  },
+  "limits": "Read-only recovery on macOS. Does not exercise a complete link outage, approval decisions from an installed client, other operating systems, signed release packages or permanent-site cutover."
+}

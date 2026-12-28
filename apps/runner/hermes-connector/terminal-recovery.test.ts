@@ -75,7 +75,7 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
         assert.equal(turns.length, 1);
         return current.matches && turns[0]!.matchesInput('one exact run');
       },
-      async acknowledgeDeadline(id, session) {
+      async acknowledgeInterruption(id, session) {
         assert.equal(id, nativeRunId); assert.equal(session, identity.nativeSessionId);
         current.acknowledged++;
         return true;
@@ -231,6 +231,25 @@ test('only a new admission with verified history can close the prior deadline in
       f.current.deadline = true; f.current.nativeAlive = false;
       await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal);
       assert.ok(await f.execution.confirmTerminal(f.nativeRunId, f.signal));
+      await f.restart();
+      assert.equal(f.current.acknowledged, 0);
+      f.current.resume = true; f.current.matches = matches;
+      const next = await f.open({ ...f.identity, runId: randomUUID(), commandId: randomUUID(),
+        attemptId: randomUUID(), leaseGeneration: 2 }, f.signal);
+      assert.ok(next);
+      assert.equal(await next.hasNativeSession(f.signal), matches);
+      assert.equal(f.current.acknowledged, matches ? 1 : 0);
+      assert.equal(f.counts.start, 1);
+    } finally { await f.close(); }
+  });
+});
+
+test('cancelled writer needs a verified interruption before continuing its session', async t => {
+  for (const matches of [false, true]) await t.test('history matches=' + matches, async () => {
+    const f = await fixture(false, 'running');
+    try {
+      await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal);
+      assert.ok(await f.execution.requestStop(f.nativeRunId, f.signal));
       await f.restart();
       assert.equal(f.current.acknowledged, 0);
       f.current.resume = true; f.current.matches = matches;

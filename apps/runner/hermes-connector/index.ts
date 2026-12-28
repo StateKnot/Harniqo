@@ -32,7 +32,8 @@ export type ConnectorBinding = Omit<AssignmentIdentity,
 export type ConnectorAuthority = {
   configurationDigest?(signal: AbortSignal): Promise<string | undefined>;
   ready?(signal: AbortSignal): Promise<boolean>;
-  authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
+  authorize(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal,
+    wasCancelled?: (prior: AssignmentIdentity) => boolean): Promise<{ expiresAt: number } | null>;
   // Existing writer only. May neither allocate a grant nor start a container.
   authorizeInteraction?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
@@ -58,7 +59,7 @@ export type HermesConnectorOptions = {
   outputSecrets?: OutputSecrets;
   hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
     recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
-    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'verifyHistory' | 'acknowledgeDeadline' | 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
+    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'verifyHistory' | 'acknowledgeInterruption' | 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -155,12 +156,15 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     let prior: ConnectorRecord | undefined;
     const history = expectedTurns(assignment, record => { prior = record; });
     if (!await options.hermes.verifyHistory(assignment.nativeSessionId, history, signal)) return false;
-    if (prior?.observedRun?.status !== 'failed' || prior.observedRun.diagnostic !== 'execution_deadline') return true;
+    if (!prior?.observedRun) return true;
+    const interrupted = prior.observedRun.status === 'failed' && prior.observedRun.diagnostic === 'execution_deadline'
+      || (options.harness ?? 'hermes') === 'hermes' && prior.observedRun.status === 'cancelled' && prior.stopRequested;
+    if (!interrupted) return true;
     const { nativeRunId, terminalProof, observedRun } = prior;
     if (!nativeRunId || !terminalProof?.writerExited || terminalProof.nativeRunId !== nativeRunId
       || observedRun.nativeRunId !== nativeRunId || observedRun.nativeSessionId !== assignment.nativeSessionId
-      || prior.assignment.principalId !== assignment.principalId || !options.hermes.acknowledgeDeadline) return false;
-    return options.hermes.acknowledgeDeadline(nativeRunId, assignment.nativeSessionId, signal);
+      || prior.assignment.principalId !== assignment.principalId || !options.hermes.acknowledgeInterruption) return false;
+    return options.hermes.acknowledgeInterruption(nativeRunId, assignment.nativeSessionId, signal);
   }
   function *expectedTurns(assignment:AssignmentIdentity, observe:(record:ConnectorRecord)=>void) {
     for (const record of journal.priorTurns(assignment)) {
@@ -251,7 +255,10 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   async function grantExpiry(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal, stop = false): Promise<number | undefined> {
     if (!bound(assignment)) return;
     const grant = stop ? await options.authority.authorizeStop(assignment, signal)
-      : await options.authority.authorize(assignment, signal);
+      : await options.authority.authorize(assignment, signal, prior => {
+        const record = journal.read(prior);
+        return record?.phase === 'terminal' && !!record.stopRequested && record.observedRun?.status === 'cancelled';
+      });
     signal.throwIfAborted();
     if (grant && Number.isSafeInteger(grant.expiresAt)
       && grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 120_000) return grant.expiresAt;
