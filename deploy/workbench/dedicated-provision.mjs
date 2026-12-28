@@ -3,7 +3,7 @@ import { createHash, createPrivateKey, randomBytes, X509Certificate } from 'node
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import { validateSeed } from './bootstrap.mjs';
+import { validateSeed } from './seed.mjs';
 import { privateDirectory, privateJson } from './managed-host.mjs';
 import { writeAtomic } from './managed-materialization.mjs';
 import { runtime } from './openclaw-entrypoint.mjs';

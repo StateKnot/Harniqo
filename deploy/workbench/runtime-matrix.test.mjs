@@ -12,6 +12,42 @@ import { manageRuntime } from './runtime-catalog.mjs';
 import { verifyRecordedRuns } from '../../scripts/qualification/runtime_runs.mjs';
 import { releaseMatrix } from './runtime-matrix.mjs';
 
+test('bootstrap CLI finishes comparison worker seed validation inside its own transaction',{skip:process.platform==='win32'},()=>{
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'harniqo-slot-')));
+  const file=(name,contents)=>{
+    const path=join(dir,name);
+    writeFileSync(path,contents,{mode:0o600});
+    return path;
+  };
+  try {
+    // Exercise the main module, including its top-level await. Stub only
+    // the database connection so the CLI must reject the seed before SQL.
+    const preload=file('db.cjs',`
+      const {createRequire}=require('node:module');
+      const anchor=require('node:path').resolve(process.argv[1],'../../../apps/control-plane/package.json');
+      const {Pool}=createRequire(anchor)('pg');
+      Pool.prototype.connect=async()=>({
+        query:async sql=>{
+          if (sql.includes('add_comparison_worker')) throw Error('UNEXPECTED_REGISTRATION');
+        },
+        release(){}
+      });
+    `);
+    file('migrator.database-url','postgresql://harniqo_migrator@127.0.0.1/harniqo');
+    const profile=file('profile.json',JSON.stringify({
+      model:'test',endpoint_ref:randomUUID(),environment_sha256:'a'.repeat(64),network_sha256:'b'.repeat(64),
+      parameters_sha256:'c'.repeat(64),memory_policy:'disabled',
+      limits:{vcpus:1,memory_mib:1024,disk_mib:4096,wall_time_seconds:60,max_output_bytes:2048},
+      tool_policy:{read_inputs:true,write_output:'approval',clarify:false}
+    }));
+    const cli=fileURLToPath(new URL('./bootstrap.mjs',import.meta.url));
+    const result=spawnSync(process.execPath,['--require',preload,cli,dir,'runtime','add-comparison-worker',
+      randomUUID(),randomUUID(),profile,file('seed.json','{}')],{encoding:'utf8',timeout:10000});
+    assert.equal(result.status,1,result.stderr);
+    assert.deepEqual(JSON.parse(result.stderr),{ok:false,stage:'runtime',code:'INVALID_SEED'});
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
 const hash=x=>createHash('sha256').update(x).digest('hex');
 function fixture() {
   const files=new Map(), rows=[];

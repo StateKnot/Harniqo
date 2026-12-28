@@ -1,3 +1,4 @@
+import { validateSeed } from './seed.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -85,7 +86,6 @@ export async function manageRuntime(client,args,privateText) {
     const profile=JSON.parse(await privateText(profileFile,16384));
     if(!contractValidator('ComparisonProfile')(profile)) throw Error('INVALID_COMPARISON_PROFILE');
     const seed=JSON.parse(await privateText(seedFile,32768));
-    const {validateSeed}=await import('./bootstrap.mjs');
     validateSeed(seed);
     if(!seed.profile.sessionId) throw Error('INVALID_TARGET');
     const {rows}=await client.query('SELECT harniqo.add_comparison_worker($1,$2,$3,$4) AS session_id',
