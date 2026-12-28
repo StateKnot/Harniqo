@@ -10,7 +10,7 @@
     "test": "packages/adapters/hermes/adapter.test.ts",
     "guide": "deploy/qualification/hermes/README.md",
     "limitations": "支持当前工具策略配置。候选镜像逐块核对响应模型，每次最多缓存 2 MiB。续聊要求原始指令和已确认回答可核对。用量可显示同一次执行的响应标签。网关只报告模型组时，底层模型仍待核实。工作区 VM 与工具权限单独验收。",
-    "adapter_sha256": "51ca93e937d1ff67109a581cc3cfca073dc16d359a02d21d8f305305a05855fd",
+    "adapter_sha256": "1831873469b344992aeb80b8004678e4e0211f1e5e0203d901360bc43dc0ffbb",
     "adapter_version": "0.1.0"
   },
   {

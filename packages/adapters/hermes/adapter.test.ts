@@ -325,3 +325,27 @@ test('report a Hermes model guard refusal without forwarding the provider error 
     {nativeRunId,nativeSessionId,status:'failed',diagnostic:'model_mismatch'});
   assert.deepEqual(await adapter.inspect(nativeRunId,nativeSessionId),{nativeRunId,nativeSessionId,status:'failed'});
 });
+
+test('resume acknowledges only the exact unknown Hermes admission and never replays its prompt', async () => {
+  const binding = { admission_id: 'c'.repeat(32), execution_generation: 3 };
+  const run = { object:'hermes.run', run_id:nativeRunId, session_id:nativeSessionId, status:'unknown', ...binding };
+  const receipt = { run_id:nativeRunId, ref:{session_id:nativeSessionId}, ...binding, status:'terminal', outcome:'interrupted' };
+  const response = (data:object) => ({status:200, data});
+  const {adapter, requests} = harness(response(run), response(receipt), response({...run,status:'interrupted'}));
+  const signal=AbortSignal.timeout(5000);
+  assert.ok(await adapter.acknowledgeDeadline(nativeRunId,nativeSessionId,signal));
+  assert.ok(await adapter.acknowledgeDeadline(nativeRunId,nativeSessionId,signal));
+  assert.deepEqual(requests.map(r=>r.method),['GET','POST','GET']);
+  assert.equal(requests[1]?.path,'/v1/runs/'+nativeRunId+'/resolve-unknown');
+  assert.deepEqual(requests[1]?.body,binding);
+  for (const patch of [{session_id:'other'}, {run_id:'wrong'}, {status:'running'}, {status:'queued'},
+    {execution_generation:0}, {admission_id:null}, {object:'other'}]) {
+    const invalid=harness(response({...run,...patch}));
+    assert.equal(await invalid.adapter.acknowledgeDeadline(nativeRunId,nativeSessionId,signal),false);
+    assert.equal(invalid.requests.length,1);
+  }
+  for (const patch of [{execution_generation:4}, {admission_id:'d'.repeat(32)}, {ref:{}}, {outcome:'completed'}]) {
+    const invalid=harness(response(run),response({...receipt,...patch}));
+    assert.equal(await invalid.adapter.acknowledgeDeadline(nativeRunId,nativeSessionId,signal),false);
+  }
+});

@@ -18,7 +18,7 @@ import type {
 } from '../../control-plane/workbench-connector/protocol.ts';
 import type { AssignmentIdentity } from '../../control-plane/workbench-execution/index.ts';
 import { HERMES_FILE_PROTOCOL_VERSION } from '../../control-plane/workbench-connector/file-protocol.ts';
-import { ConnectorJournal } from './journal.ts';
+import { ConnectorJournal, type ConnectorRecord } from './journal.ts';
 import { HERMES_EVENT_PROTOCOL_VERSION } from '../../control-plane/workbench-connector/event-protocol.ts';
 import { readNativeEventPage } from './events.ts';
 
@@ -58,7 +58,7 @@ export type HermesConnectorOptions = {
   outputSecrets?: OutputSecrets;
   hermes: {readonly outputApproval?:boolean;readonly nativeSessionId?:string;
     recoverStart?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['recoverStart'];
-    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'verifyHistory' | 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
+    approvedFile?:import('../../../packages/adapters/openclaw/adapter.ts').OpenClawAdapter['approvedFile']} & Pick<HermesAdapter, 'attach' | 'start' | 'inspect' | 'readReply'> & Partial<Pick<HermesAdapter, 'verifyHistory' | 'acknowledgeDeadline' | 'followEvents' | 'respondApproval' | 'answerQuestion'>>;
   authority: ConnectorAuthority;
 };
 
@@ -150,8 +150,21 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     options.maxOutputBytes - Math.min(262144, Math.floor(options.maxOutputBytes / 4));
   const artifactsBudget = (run: HermesRun) => outputLimit === undefined ? undefined :
     outputLimit - (run.status === 'completed' ? Buffer.byteLength(run.output) : 0);
-  function *expectedTurns(assignment:AssignmentIdentity) {
+  async function verifyResume(assignment: AssignmentIdentity, signal: AbortSignal) {
+    if (!options.hermes.verifyHistory) return true;
+    let prior: ConnectorRecord | undefined;
+    const history = expectedTurns(assignment, record => { prior = record; });
+    if (!await options.hermes.verifyHistory(assignment.nativeSessionId, history, signal)) return false;
+    if (prior?.observedRun?.status !== 'failed' || prior.observedRun.diagnostic !== 'execution_deadline') return true;
+    const { nativeRunId, terminalProof, observedRun } = prior;
+    if (!nativeRunId || !terminalProof?.writerExited || terminalProof.nativeRunId !== nativeRunId
+      || observedRun.nativeRunId !== nativeRunId || observedRun.nativeSessionId !== assignment.nativeSessionId
+      || prior.assignment.principalId !== assignment.principalId || !options.hermes.acknowledgeDeadline) return false;
+    return options.hermes.acknowledgeDeadline(nativeRunId, assignment.nativeSessionId, signal);
+  }
+  function *expectedTurns(assignment:AssignmentIdentity, observe:(record:ConnectorRecord)=>void) {
     for (const record of journal.priorTurns(assignment)) {
+      observe(record);
       const {nativeSessionId,attemptId}=record.assignment;
       const suffix=files ? hermesFileContext(record.assignment) : '';
       const reply=record.observedRun?.status==='completed' ? record.observedRun.output : record.reply;
@@ -433,11 +446,11 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
           : files.readArtifact(assignment, message.payload.uploadId, message.payload.offset);
       }
       case 'has_native_session': {
-        const verify=options.hermes.verifyHistory?.bind(options.hermes);
+        const verify=options.hermes.verifyHistory;
         if ((stored.phase!=='admitted' && !(verify && stored.phase==='attached')) || stored.startHash)
           throw new HermesConnectorError('access_denied');
         if (await options.authority.hasNativeSession(assignment,signal)
-          && (!verify || await verify(assignment.nativeSessionId,expectedTurns(assignment),signal))) {
+          && await verifyResume(assignment, signal)) {
           // Verified Hermes resumes must never POST /api/sessions, even after a connector restart.
           if (verify) journal.update({...stored,phase:'attached'});
           return {exists:true};

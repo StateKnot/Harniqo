@@ -461,6 +461,27 @@ export class HermesAdapter {
     }
   }
 
+  // Only for a verified prior turn whose host has already fenced the writer.
+  // On owner restart Hermes pauses this session behind the lost admission.
+  async acknowledgeDeadline(nativeRunId: string, nativeSessionId: string, signal: AbortSignal): Promise<boolean> {
+    this.#checkSessionId(nativeSessionId);
+    if (!runIdPattern.test(nativeRunId)) throw new HermesAdapterError('invalid_input');
+    const path = '/v1/runs/' + nativeRunId;
+    const { body } = await this.#json(path, [200], signal);
+    const { admission_id, execution_generation } = body;
+    if (body.object !== 'hermes.run' || body.run_id !== nativeRunId || body.session_id !== nativeSessionId
+      || typeof admission_id !== 'string' || !/^[0-9a-f]{32}$/u.test(admission_id)
+      || !Number.isSafeInteger(execution_generation) || Number(execution_generation) < 1) return false;
+    // Lost acknowledgement, or Hermes already recorded the interruption itself.
+    if (body.status === 'interrupted' || body.status === 'failed' || body.status === 'cancelled') return true;
+    if (body.status !== 'unknown') return false;
+    const { body: receipt } = await this.#json(path + '/resolve-unknown', [200], signal,
+      { admission_id, execution_generation });
+    return receipt.run_id === nativeRunId && object(receipt.ref)?.session_id === nativeSessionId
+      && receipt.admission_id === admission_id && receipt.execution_generation === execution_generation
+      && receipt.status === 'terminal' && receipt.outcome === 'interrupted';
+  }
+
   // Compare the transcript in native order. A session ID survives a rollback,
   // and a completed answer can be separated from its prompt by many tool steps.
   async verifyHistory(nativeSessionId:string, expected:Iterable<{
