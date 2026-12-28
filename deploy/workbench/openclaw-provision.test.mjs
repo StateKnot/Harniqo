@@ -177,8 +177,8 @@ test('deployment refuses reserved port, admin scope and never publishes unverifi
   for (const name of ['connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
 });
 
-for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[false,true],[true,false,true]]) test(
-  'OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped+', approval='+approval+', private CA='+privateCa,async t=>{
+for (const [stopped,approval,privateCa=false,guarded=true] of [[true,false],[true,true],[false,true],[true,false,true],[true,false,false,false]]) test(
+  'OpenCode provisions a single Session and checks writer exit before publishing, stopped='+stopped+', approval='+approval+', private CA='+privateCa+', guarded='+guarded,async t=>{
   const {root,run,spec,put,calls,secret}=await setup(t,false);
   const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
   const seed=await load('seed.json');
@@ -195,6 +195,7 @@ for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[fals
   spec.nativePort=10085;
   await put('deployment.json',JSON.stringify(spec));
   const server=new OpenCodeFixture();
+  server.guarded=guarded;
   t.after(()=>server.close());
   const docker=async(...args)=>{
     if (!['start','stop','inspect'].includes(args[0])) return run(...args);
@@ -209,11 +210,10 @@ for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[fals
   };
   const verify=async config=>{
     const args=calls.find(args=>args[0]==='create');
-    assert.equal(args.at(-1),openCodeImage);
+    assert.deepEqual(args.slice(-4),['--entrypoint','python3',openCodeImage,'/opt/harniqo/opencode-provider.py']);
     assert.ok(args.includes('127.0.0.1:10085:4096'));
-    assert.ok(!args.includes('--entrypoint'));
     assert.ok(!JSON.stringify(args).includes(secret));
-    const facts={entrypoint:['python3','/opt/harniqo/entrypoint.py'],cmd:null,workdir:'/data/workspace',
+    const facts={entrypoint:['python3'],cmd:[args.at(-1)],workdir:'/data/workspace',
       user:args[args.indexOf('--user')+1],network:spec.networkId,networkId:spec.networkId,
       modelDigest:args.find(a=>a.startsWith('org.harniqo.model-sha256=')).split('=')[1],
       ports:{'4096/tcp':[]},publishAll:false,tmpfs:{'/tmp':'rw'},
@@ -221,10 +221,14 @@ for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[fals
         const [,src,dst,mode]=a.split(',');
         return {Type:'bind',Source:src.slice(4),Destination:dst.slice(4),RW:mode!=='readonly'};
       })};
+    const guard=facts.mounts.find(m=>m.Destination==='/opt/harniqo/opencode-model-guard.mjs');
+    assert.equal(guard?.RW,false);
     const trust=facts.mounts.find(m=>m.Destination==='/etc/ssl/certs/ca-certificates.crt');
     assert.equal(!!trust,privateCa);
     const check=changes=>verifyOpenCodeRuntime({...facts,...changes},config.workspaceDirectory,config.opencodeModel,server.password);
     await check({});
+    await assert.rejects(check({mounts:facts.mounts.filter(m=>m!==guard)}),/access_denied/u);
+    await assert.rejects(check({entrypoint:['python3','/opt/harniqo/entrypoint.py'],cmd:null}),/access_denied/u);
     if (privateCa) {
       assert.equal(trust.RW,false);
       await assert.rejects(check({mounts:facts.mounts.filter(m=>m!==trust)}),/access_denied/u);
@@ -236,6 +240,13 @@ for (const [stopped,approval,privateCa=false] of [[true,false],[true,true],[fals
       {mounts:facts.mounts.map(m=>({...m,RW:true}))}]) await assert.rejects(check(change),/access_denied/u);
     return true;
   };
+  if (!guarded) {
+    await assert.rejects(code.provision(root,{run:docker,verify}),/opencode_model_guard_required/u);
+    assert.equal(server.creates,0);
+    assert.ok(calls.some(args=>args[0]==='stop'));
+    for (const name of ['seed.json','connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});
+    return;
+  }
   if (!stopped) {
     await assert.rejects(code.provision(root,{run:docker,verify}),/STOP_UNCONFIRMED/u);
     for (const name of ['seed.json','connector.json','worker-target.json']) await assert.rejects(stat(join(root,name)),{code:'ENOENT'});

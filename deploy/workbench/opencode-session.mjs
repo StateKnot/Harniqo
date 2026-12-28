@@ -15,6 +15,7 @@ export async function provisionSession(run,containerId,options) {
         await delay(250,undefined,{signal});
       }
     }
+    await server.requireModelGuard(signal);
     return await server.createSession(signal);
   } finally {
     await run('stop','--time','5',containerId);

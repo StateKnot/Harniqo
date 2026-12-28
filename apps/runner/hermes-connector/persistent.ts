@@ -160,7 +160,7 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
   async function healthy(signal: AbortSignal): Promise<boolean> {
     try {
       if (options.octop) return await options.octop.healthy(signal);
-      if (options.opencode) return await options.opencode.healthy(signal);
+      if (options.opencode) return await options.opencode.healthy(signal) && await options.opencode.requireModelGuard(signal);
       if (options.openclaw) return await options.openclaw.ready(signal);
       const response = await fetch(new URL('/health', options.nativeOrigin), {
         signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]), redirect: 'error', credentials: 'omit',

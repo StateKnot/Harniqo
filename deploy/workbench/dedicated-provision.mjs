@@ -18,7 +18,7 @@ import { provisionOctop } from './octop-session.mjs';
 import { openClawImages, openCodeImage, octopImage } from '../../apps/runner/hermes-connector/docker-authority.ts';
 import { openClawLayout } from '../../apps/runner/hermes-connector/openclaw-runtime.ts';
 import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
-import { openCodeLayout } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
+import { openCodeCommand, openCodeLayout } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
 import { OpenCodeServer } from '../../packages/adapters/opencode/server.ts';
 import { OpenCodeAdapter } from '../../packages/adapters/opencode/adapter.ts';
 import { provisionSession } from './opencode-session.mjs';
@@ -58,7 +58,7 @@ export function containerArgs(plan,pairing) {
     '--memory','4g','--memory-swap','4g','--cpus','2','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777',
     ...Object.entries(labels).flatMap(([key,value])=>['--label','org.harniqo.'+key+'='+value]),
     ...mounts.flatMap(m=>['--mount','type=bind,src='+m.Source+',dst='+m.Destination+(m.RW?'':',readonly')]),
-    ...(octop?['--entrypoint','/usr/bin/env',imageId,...octopCommand]:code?[imageId]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
+    ...(octop?['--entrypoint','/usr/bin/env',imageId,...octopCommand]:code?['--entrypoint','python3',imageId,openCodeCommand]:['--entrypoint','node',imageId,...cmd,...(pairing?['--pair-device']:[])]),
   ];
 }
 
