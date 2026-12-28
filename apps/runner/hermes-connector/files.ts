@@ -222,12 +222,12 @@ export class ConnectorFiles {
         ? 'Use read with these exact input paths in manifest order. Never substitute a display name.\n'
           + receipt.manifest.files.map(file => 'filePath=' + root + '/inputs/' + file.uploadId).join('\n') + '\n'
         : 'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. ';
-      return '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '
-        +inputs
-        +(this.#opencode?'Use write with filePath='+root+'/outputs/<filename> and UTF-8 content to create a new downloadable file. '
-          +'Each write needs one approval. Do not use edit, subdirectories, or overwrite a file.'
-          :this.#approved?'Publish UTF-8 files with harniqo_write_output using attempt_id='+a.attemptId+', filename and content. Each write requires approval.'
-          :'Use write to place downloadable outputs directly in '+root+'/outputs/ as regular files, without subdirectories.');
+      const context = '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '+inputs;
+      if (this.#opencode) return context+'Use write with filePath='+root+'/outputs/<filename> and UTF-8 content to create a new downloadable file. '
+        +'Each write needs one approval. Do not use edit, subdirectories, or overwrite a file.';
+      return context+'Do not write files for a reply-only task. Only if the user requests a downloadable file, '
+        +(this.#approved?'use harniqo_write_output with attempt_id='+a.attemptId+', filename and UTF-8 content. Each write requires approval.'
+          :'use write to place it directly in '+root+'/outputs/ as a regular file, without subdirectories.');
     }
     return hermesFileContext(a);
   }

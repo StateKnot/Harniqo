@@ -290,6 +290,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         const attempt=join(workspace,'harniqo-run-'+identity.attemptId);
         assert.equal(await readFile(join(attempt,'inputs',uploadId),'utf8'),'x');
         assert.match(JSON.stringify(source.messages),/manifest\.json/u);
+        assert.match(JSON.stringify(source.messages),/Do not write files for a reply-only task\./u);
         if (protectedOutputs) {
           assert.match(JSON.stringify(source.messages),/harniqo_write_output/u);
           source.requireOutput('结果.txt','receipt');
