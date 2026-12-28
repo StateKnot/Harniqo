@@ -8,7 +8,7 @@ import {ReliabilityResults,faultLabels,observationLabels} from './reliability';
 import {HistoricalComparison} from './experiment-history-comparison';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
-import {GradeChecks,VerificationFile} from './verification-file';
+import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
 import {reviewable,type OpenReview} from './trial-reviews';
 import {Summary,TrialBill} from './experiment-usage';
 
@@ -200,9 +200,13 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
   const excluded=filter==='ungradedFirst'?'first':filter==='ungradedFinal'?'final':undefined;
   const mixed=filter==='mixedFirst'||filter==='mixedFinal'?mixedGroups(rows,filter==='mixedFirst'?'first':'final'):null;
   const judgeError=(r:ReportTrial)=>report.progress.items[r.ordinal-1]!.judge?.state==='verifier_error';
+  const hasCode=plan.tasks.some(t=>t.verifier==='code');
+  const codeFailure=(r:ReportTrial,value:string)=>report.progress.items[r.ordinal-1]!.verification?.verdicts
+    ?.some(v=>v!=='passed' && 'code-'+v===value);
   const reviews=(r:ReportTrial)=>report.progress.items[r.ordinal-1]!.review_count??0;
   const key=query.trim().toLowerCase();
   const matching=rows.filter(r=>filter==='all'||filter===r.final||
+    (filter.startsWith('code-')&&codeFailure(r,filter))||
     mixed?.has(groupKey(r))||(filter==='judgeError'&&judgeError(r))||
     (excluded && ungraded(r[excluded]))||
     (filter==='marked'&&samples.has(r.ordinal))||
@@ -279,6 +283,10 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
         <option value="reviewed">已人审 · {rows.filter(reviews).length} 项</option>
         <option value="conflict">评分冲突 · {rows.filter(r=>conflict(r,report)).length} 项</option>
         <option value="judgeError">附加模型评审异常 · {rows.filter(judgeError).length} 项</option>
+        {hasCode&&<optgroup label="代码用例失败">
+          {Object.entries(verdictLabels).map(([key,name])=>key!=='passed'&&
+            <option key={key} value={'code-'+key}>{name} · {rows.filter(r=>codeFailure(r,'code-'+key)).length} 项</option>)}
+        </optgroup>}
         <option value="mixedFirst">首次结果有分歧的组</option>
         <option value="mixedFinal">最终结果有分歧的组</option>
         <option value="retry">发生重试</option>
@@ -292,6 +300,7 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     </div>
     {mixed&&<p role="status">{filter==='mixedFirst'?'首次':'最终'}结果有分歧的任务与候选共 {mixed.size} 组。组内同时有通过和未通过的有效主评分。未获有效评分的重复试验一并列出，仅供追溯。</p>}
     {filter==='judgeError'&&<p role="status">附加模型评审异常单独列出，主评分保持原判定。</p>}
+    {filter.startsWith('code-')&&<p role="status">按主评分中的代码用例筛选。同一试验可有多种失败原因，每种原因只计一次。展开试验可按用例顺序查看结果。</p>}
     {outside?<p role="status">试验 {outside.ordinal} 已不符合当前筛选，最新结果为「{labels[outside.final]}」。
       <button type="button" onClick={()=>{
         focusResult.current=true;

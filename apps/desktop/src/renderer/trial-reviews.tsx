@@ -1,4 +1,5 @@
 import {useImperativeHandle,useRef,useState,type Ref} from 'react';
+import {GradeChecks} from './verification-file';
 import type {ExperimentManifest,ExperimentProgress,JudgeVerifier,TrialReview,TrialReviewPage,TrialVerification} from '@harniqo/client/runtime';
 
 const decisions={pass:'通过',fail:'未通过',uncertain:'无法判断'};
@@ -94,8 +95,7 @@ export function TrialReviews({ref,plan,progress,denied,refresh,errorMessage,grad
     {v.reason && v.reason!=='matched' && <p>{gradeReasons.get(v.reason)??v.reason}</p>}
     {policy && <p>评审模型 · {policy.model}</p>}
     {policy && <ol>{policy.rubric.map((s,i)=><li key={i}>{s} · {v.checks?.[i]===undefined?'无结论':v.checks[i]?'通过':'未通过'}</li>)}</ol>}
-    {!policy && v.checks && <p>逐项检查 · {v.checks.map(ok=>ok?'通过':'未通过').join(' / ')}</p>}
-    {v.verdicts && <p>代码用例 · {v.verdicts.join(' / ')}</p>}
+    {!policy && <GradeChecks grade={v}/>}
   </div>;
   return <details className="trial-reviews" ref={panel}>
     <summary>抽样人审 · 可复核 {ready.length} 项 · 未复核 {unreviewed.length} 项</summary>

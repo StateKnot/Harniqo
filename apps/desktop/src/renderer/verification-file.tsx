@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import type {TrialVerification,VerificationEvidence} from '@harniqo/client/runtime';
 
-const verdictLabels={passed:'通过',wrong_output:'输出不符',runtime_error:'运行出错',time_limit:'执行超时',output_limit:'输出超限'};
+export const verdictLabels={passed:'通过',wrong_output:'输出不符',runtime_error:'运行出错',time_limit:'执行超时',output_limit:'输出超限'};
 export function GradeChecks({grade,judge=false}:{grade:TrialVerification;judge?:boolean}) {
   return <>
     {grade.verdicts && <ol aria-label="代码测试结果">{grade.verdicts.map((x,i)=><li key={i}>{verdictLabels[x]}</li>)}</ol>}

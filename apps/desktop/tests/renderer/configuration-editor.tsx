@@ -3600,6 +3600,7 @@ async function configureDatasets() {
   let recoveringSave=false;
   let releasePreview:(()=>void)|undefined;
   experiment.manifest.draft.retry_undispatched=true;
+  experiment.manifest.tasks[0]!.verifier='code';
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false;
   let reportRequests=0;
@@ -3610,7 +3611,8 @@ async function configureDatasets() {
   const lateJudge=crypto.randomUUID();
   const reviewReads:number[]=[];
   const secondResult={run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
-    verification:{id:crypto.randomUUID(),state:'failed',reason:'text_mismatch'},
+    verification:{id:crypto.randomUUID(),state:'failed',reason:'tests_failed',
+      verdicts:['passed','time_limit','wrong_output','time_limit']},
     judge:{id:failedJudge,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'}} as const;
   let execution=executionFixture(experiment.manifest,'planned',0);
   const controlPosts:string[]=[];
@@ -4420,6 +4422,19 @@ async function configureDatasets() {
   const revised=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
   revised.value='mixedFirst';revised.dispatchEvent(new Event('change',{bubbles:true}));
   await until('retry excluded from first',()=>textIncludes('首次结果有分歧的任务与候选共 0 组')&&!enabled('查看试验 1'));
+  const codeOptions=()=>Array.from(revised.querySelectorAll('optgroup[label="代码用例失败"] option'),o=>o.textContent);
+  if(!codeOptions().includes('执行超时 · 1 项')||!codeOptions().includes('输出不符 · 1 项'))
+    throw Error('missing code failure filters or counted cases instead of trials');
+  for(const verdict of ['time_limit','wrong_output']) {
+    revised.value='code-'+verdict;revised.dispatchEvent(new Event('change',{bubbles:true}));
+    await until('same trial with '+verdict,()=>enabled('查看试验 2')&&!enabled('查看试验 1')&&
+      !enabled('查看试验 3')&&textIncludes('共 1 项 · 第 1 页')&&textIncludes('1 / 180'));
+  }
+  const candidateScope=root.querySelector<HTMLSelectElement>('.experiment-report select')!;
+  candidateScope.value='2';candidateScope.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('code failure scoped to selected candidate',()=>!enabled('查看试验 2')&&codeOptions().includes('输出不符 · 0 项'));
+  candidateScope.value='0';candidateScope.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('code failure after restoring candidates',()=>enabled('查看试验 2'));
   for(const [filter,ordinal,counts] of [
     ['reviewed',1,'审批 0 次 · 回答 0 次 · 人审 2 次'],
     ['decisions',2,'审批 2 次 · 回答 1 次 · 人审 0 次'],
@@ -4452,6 +4467,10 @@ async function configureDatasets() {
   await until('after discarding draft the second review opens',()=>reviewReads.at(-1)===2 &&
     !!root.querySelector('.trial-reviews article h4')?.textContent?.startsWith('试验 2 ·') &&
     textIncludes('人审记录 · 0 条'));
+  for(const scope of ['.report-detail','.trial-reviews article']) {
+    const verdicts=Array.from(root.querySelectorAll(scope+' [aria-label="代码测试结果"] li'),li=>li.textContent);
+    if(verdicts.join('/')!=='通过/执行超时/输出不符/执行超时') throw Error('code verdict order in '+scope);
+  }
   click('收起试验 2');
   await until('review opener removed',()=>!enabled('复核此试验'));
   click('返回报告中的试验 2');
