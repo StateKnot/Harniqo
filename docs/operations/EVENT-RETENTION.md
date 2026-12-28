@@ -27,6 +27,14 @@ operation accepts bounded retention-days and batch options for the later
 organization policy integration. The CLI outputs counts, never credentials or
 reply bodies. Its dry-run counters describe eligible planned changes.
 
+Use the writable primary for the preview. On policy-managed sites with legacy
+Runs, the planner must see the validated reply before it can decide whether
+the corresponding events may expire. The preview stages that reply under a
+savepoint and rolls it back immediately after checking the policy, including
+when the policy prevents expiry. No event is deleted and no reply or watermark
+change is committed by the preview. A busy session is skipped. Recheck the
+scope if writers, policy or the retention cutoff change before applying.
+
 When `hasMore` is true, pass the returned `nextAfter` Run UUID as the final
 argument after `--apply` (or `--dry-run`) to continue the bounded scan. If it is
 null, repeat without the final argument: the first Run was only partially
@@ -51,10 +59,10 @@ projection produces an explicit read failure, not an empty successful reply.
 Queries at the exact watermark remain valid, even after all events are deleted.
 
 This operation expires replay events only. It retains Run metadata, instructions
-and terminal text. Active-stream compaction, organization policy administration,
-legal holds, audit/archive deletion and backup destruction belong to the original
-M3/M7 tasks. Production retention must use that policy integration before being
-scheduled; this M2 development change does not enable automatic production
-deletion. Downgrade by stopping maintenance and deploying the previous reader;
-already pruned events require a verified backup restore. Do not drop the output
-projection or reset its watermark while retained histories depend on it.
+and terminal text. On policy-managed sites, event expiry additionally requires
+an effective trace retention period, no hold and an eligible workspace. Without
+that policy, applying the command can backfill complete legacy replies while
+retaining every event. The command does not schedule deletion. To downgrade,
+stop maintenance and deploy a compatible reader. Already pruned events require
+a verified backup restore. Do not drop the output projection or reset its
+watermark while retained histories depend on it.

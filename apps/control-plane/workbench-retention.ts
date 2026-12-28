@@ -42,7 +42,7 @@ export async function pruneRunEvents(db: Kysely<unknown>, scope: ProjectPrincipa
     for (const run of rows) {
       if (result.prunedEvents >= maxEvents) { result.hasMore = true; break; }
       result.examined++;
-      if(managed && apply) {
+      if (managed) {
         const current=await sql<{id:string}>`SELECT id FROM harniqo.runs WHERE id=${run.id} AND
           pg_try_advisory_xact_lock(hashtextextended(session_id::text,111)) AND
           events_pruned_through=${run.events_pruned_through} AND last_seq=${run.last_seq}`.execute(tx);
@@ -73,11 +73,23 @@ export async function pruneRunEvents(db: Kysely<unknown>, scope: ProjectPrincipa
         output = projection.rows[0]!.text;
         if (output.length > 262144) { skip(run.id); continue; }
         result.backfilled++;
-        if (apply) await sql`UPDATE harniqo.runs SET output_text = ${output} WHERE id = ${run.id}`.execute(tx);
+        if (apply || managed) {
+          // trace_plan requires a durable reply. Let it see the same validated
+          // projection in preview, then discard it before processing another Run.
+          if (!apply) await sql`SAVEPOINT preview_reply`.execute(tx);
+          const updated = await sql`UPDATE harniqo.runs SET output_text = ${output}
+            WHERE id = ${run.id} AND output_text IS NULL AND last_seq = ${run.last_seq}
+              AND events_pruned_through = 0`.execute(tx);
+          if (updated.numAffectedRows !== 1n) throw new Error('retention_history_changed');
+        }
       }
       const through = Math.min(last, floor + maxEvents - result.prunedEvents);
       if(managed) {
         const plan=await sql<{ready:boolean}>`SELECT harniqo.trace_plan(${run.id},false,${apply}) IS NOT NULL AS ready`.execute(tx);
+        if (!apply && run.output_text === null) {
+          await sql`ROLLBACK TO SAVEPOINT preview_reply`.execute(tx);
+          await sql`RELEASE SAVEPOINT preview_reply`.execute(tx);
+        }
         if(!plan.rows[0]?.ready) { skip(run.id); continue; }
         if(apply) await sql`SELECT harniqo.remove_trace_ranges(${JSON.stringify([[run.id,floor,through]])}::jsonb)`.execute(tx);
       } else if (apply) {

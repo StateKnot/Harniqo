@@ -480,7 +480,13 @@ test('assigned workbench Runs make at most one start and commit a confirmed Herm
     await sql`UPDATE harniqo.runs SET output_text = NULL, ended_at = statement_timestamp() - interval '31 days'
       WHERE id IN (${finishes.runId}, ${next.runId})`.execute(owner);
     await sql`DELETE FROM harniqo.run_events WHERE run_id = ${next.runId} AND seq = 1`.execute(owner);
+    const legacyPreview = await pruneRunEvents(owner, scope);
+    const untouched = await readRunSnapshot(control, scope, finishes.runId, true, true) as { last_seq: number };
+    assert.equal(Object.hasOwn(untouched, 'output'), false, 'preview must not persist the legacy reply');
+    assert.equal((await readRunEvents(control, scope, finishes.runId, 0, 1) as { next_after: number }).next_after, 1);
+    assert.equal(legacyPreview.prunedEvents, untouched.last_seq, 'preview includes only the complete legacy stream');
     const legacy = await pruneRunEvents(owner, scope, { apply: true });
+    assert.deepEqual(legacy, { ...legacyPreview, apply: true });
     assert.equal(legacy.backfilled, 1);
     assert.equal(legacy.skipped, 1);
     assert.equal((await readRunSnapshot(control, scope, finishes.runId, true, true) as { output: { text: string } }).output.text, nativeOutput);
