@@ -47,6 +47,23 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
+// Dedicated qualification site only. Do not mix these synthetic turns with
+// arbitrary instructions, account-denial checks or historical Run IDs.
+export function hermesDrill(env: NodeJS.ProcessEnv) {
+  const tag = env['HARNIQO_SMOKE_HERMES_DRILL'];
+  if (tag === undefined) return;
+  const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
+  const match = /^(cancel|deny|allow)-([a-f0-9]{8})$/u.exec(tag);
+  if (!match || !deployment || !uuid.test(deployment) || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
+    || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  const prompt = 'APPROVAL-hermes-' + tag;
+  const followup = 'APPROVAL-hermes-again-' + match[2];
+  return { action: match[1], prompt, expected: 'done-' + prompt,
+    ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
+}
+
 type SwitchTurn = {deploymentId:string; prompt:string; expected:string};
 
 // Validate the full itinerary before issuing even the first potentially billed turn.
@@ -128,6 +145,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
+    || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'] !== undefined
@@ -286,10 +304,11 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
-  const prompt = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
-  const expected = process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
-  const followupPrompt = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'];
-  const followupExpected = process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_EXPECT_REPLY'];
+  const drill = hermesDrill(process.env);
+  const prompt = drill?.prompt ?? process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
+  const expected = drill?.expected ?? process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
+  const followupPrompt = drill?.followup ?? process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'];
+  const followupExpected = drill?.followupExpected ?? process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_EXPECT_REPLY'];
   const deploymentId = process.env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const expectDenied = process.env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'] === '1';
   const exitAfterAccept = process.env['HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT'] === '1';
@@ -400,17 +419,23 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   const itinerary = turns.map(([prompt, expected]) => ({ deploymentId: selected, prompt, expected }));
   if (switches !== undefined) itinerary.push(...switchTurns(switches, selected, catalog.deployments));
-  const runs: { runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }[] = [];
+  const runs: ({ runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }
+    | { runId: string; state: 'cancelled'; waitExplained: true })[] = [];
   let current: string | undefined;
   for (const {deploymentId: target, prompt: input, expected: reply} of itinerary) {
     if (current !== target) await openHistory(window, target);
     current = target;
     const previousRunId = runs.at(-1)?.runId;
+    const cancelFirst = drill?.action === 'cancel' && !previousRunId;
+    const decision = drill && drill.action !== 'cancel';
+    const resume = drill?.action === 'cancel' && !!previousRunId;
     submissions.allowTurn();
     const result = await window.webContents.executeJavaScript(`(async () => {
       const text = document.querySelector('#harness-input');
       const button = document.querySelector('#harness-submit');
       if (!text || !button || text.disabled) return { status: 'form_unavailable' };
+      if (${!!drill} && !(await window.harniqo.listHarnessDeployments()).deployments?.some(
+        d => d.id === ${JSON.stringify(target)} && d.harness === 'hermes')) return { status: 'form_unavailable' };
       const knownRuns = new Set(Array.from(document.querySelectorAll('[data-history-run-id]'), item => item.dataset.historyRunId));
       knownRuns.add(document.querySelector('[data-run-id]')?.dataset.runId);
       knownRuns.add(${JSON.stringify(previousRunId)});
@@ -422,9 +447,10 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       if (button.disabled || !button.isConnected || !text.isConnected || text.value !== ${JSON.stringify(input)}
         || document.querySelector('#harness-deployment')?.value !== ${JSON.stringify(target)}) return { status: 'form_unavailable' };
       text.form.requestSubmit();
-      const deadline = performance.now() + 95000;
+      const deadline = performance.now() + ${resume ? 410000 : 95000};
       let observedRunId;
       let observedRunState;
+      let started, stopped;
       while (performance.now() < deadline) {
         const section = document.querySelector('[data-run-state]');
         const runId = section?.dataset.runId;
@@ -432,6 +458,18 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
           const state = section.dataset.runState;
           observedRunId = runId;
           observedRunState = state;
+          if (${!!decision} && state === 'waiting_approval') return { status: 'pending', runId };
+          if (${cancelFirst}) {
+            const stop = section.querySelector('#harness-stop:enabled');
+            if (state === 'running') started ??= performance.now();
+            if (!stopped && stop && state === 'running' && performance.now() - started >= 3000
+              && section.querySelector('.workbench-turn p')?.textContent === ${JSON.stringify(input)}) {
+              stopped = runId;
+              stop.click();
+            }
+            if (state === 'cancelled' && stopped === runId && !stop && section.textContent.includes('无需重发')
+              && !section.querySelector('.workbench-reply')) return {status:'cancel_confirmed', runId};
+          }
           if (${exitAfterAccept} && ['accepted', 'queued', 'provisioning', 'running'].includes(state)) {
             return { status: 'accepted_in_flight', runId, runState: state };
           }
@@ -448,6 +486,17 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       return { status: 'timeout', runId: observedRunId, runState: observedRunState };
     })()`, true) as { status: string; runId?: string; runState?: string; replyMatched?: boolean };
     if (result.runId && uuid.test(result.runId)) {
+      if (cancelFirst && result.status === 'cancel_confirmed') {
+        runs.push({runId: result.runId, state: 'cancelled', waitExplained: true});
+        continue;
+      }
+      if (decision && input && reply && result.status === 'pending') {
+        const pending = await readPendingApproval(window, result.runId, input);
+        await observeDecision(window, pending, drill.action === 'allow');
+        const completed = await readHistoryRun(window, result.runId, reply, false);
+        return { deploymentId: selected, pending, decision: drill.action, completed, submittedRuns: submissions.count() };
+      }
+      if (drill && (cancelFirst || decision)) throw dialogueError(result);
       if (exitAfterAccept && result.status === 'accepted_in_flight') {
         return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
       }
@@ -517,6 +566,25 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
   const digest = hash(JSON.stringify([item.attemptId, 'result.txt', 'text/plain', Buffer.byteLength(content), hash(content)]));
   if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
   return { runId, attemptId: item.attemptId, deadline: item.deadline, digestMatched: true, actionsVisible: true };
+}
+
+// Reveal the verified request to the operator. No test path grants permission.
+async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnType<typeof readPendingApproval>>, allow: boolean) {
+  window.showInactive();
+  const seen = await window.webContents.executeJavaScript(`(async () => {
+    const selector = '.tool-approvals article[data-task-run="${pending.runId}"][data-attempt="${pending.attemptId}"]';
+    document.querySelector(selector)?.scrollIntoView({block:'center'});
+    const end = Math.min(Date.now() + 60000, ${pending.deadline} + 10000);
+    while (Date.now() < end) {
+      const card = document.querySelector(selector);
+      const status = card?.querySelector('strong')?.textContent;
+      if (card && Number(card.dataset.deadline) === ${pending.deadline} && !card.querySelector('button:enabled')
+        && status === ${JSON.stringify((allow ? '允许一次' : '已拒绝') + ' · 执行端已接收决定')}) return true;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`);
+  if (!seen) throw new SmokeFailure('HARNESS_APPROVAL_DECISION_NOT_RECEIVED');
 }
 
 async function interruptApprovalRead(window: BrowserWindow, runId: string): Promise<void> {

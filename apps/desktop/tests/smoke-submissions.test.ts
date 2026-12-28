@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { hermesDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 
 test('switches require distinct available deployments and complete turns before the first submission', () => {
@@ -18,6 +18,22 @@ test('switches require distinct available deployments and complete turns before 
 
 const session = 'https://platform.invalid/v1/organizations/o/projects/p/sessions/s';
 const runs = session + '/runs';
+
+test('Hermes drill is opt-in, constrained to synthetic prompts and a named deployment', () => {
+  const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };
+  const drill = (action: string, other = {}) =>
+    hermesDrill({...env, HARNIQO_SMOKE_HERMES_DRILL: action + '-ae123456', ...other});
+  assert.equal(hermesDrill(env), undefined);
+  assert.equal(drill('cancel')?.followup, 'APPROVAL-hermes-again-ae123456');
+  for (const action of ['deny','allow']) {
+    assert.equal(drill(action)?.followup, undefined);
+    assert.equal(drill(action)?.expected, 'done-APPROVAL-hermes-' + action + '-ae123456');
+  }
+  for (const key of ['DEPLOYMENT_ID','PROMPT','SWITCH','RESTORE_RUN_ID','EXIT_AFTER_ACCEPT','FOLLOWUP_PROMPT']) {
+    assert.throws(() => drill('cancel', {['HARNIQO_SMOKE_HARNESS_' + key]:'x'}), /CONFIGURATION_INVALID/);
+  }
+  assert.throws(() => drill('other'), /CONFIGURATION_INVALID/);
+});
 
 function fixture() {
   const guard = new SmokeSubmissions();
