@@ -29,6 +29,18 @@ bash deploy/identity/qualify-keycloak.sh bash -c '
 
 身份提供方使用独立启动的 Keycloak。测试目标由临时数据库中的专用配置提供，仅验证指令受理、去重和事件传输。脚本不启动 Worker，不访问模型。目标设备的已安装客户端、实际用户的身份提供方、文件下载与续传、Harness 执行仍按各自用例验收。
 
+### 安装版跨重启找回提交（M1-06 / AC-04）
+
+按上面的外部身份环境准备，使用与当前干净提交一致、已核验来源的内部安装包。将参数换成安装版可执行文件的绝对路径。
+
+```sh
+bash deploy/identity/qualify-session.sh --installed-receipt "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
+```
+
+脚本用同一临时配置目录启动两次客户端。首次提交后，临时站点在事务提交后断开响应。再次登录时从工作台查询上次提交，核对原键、任务编号、指令原文、受理状态和数据库计数。两行 JSON 给出各阶段累计值。成功时总提交和回执查询各一次，任务和预算预留各一条。
+
+本用例的业务请求由 Node 校验临时 CA，仅允许回环 HTTPS 站点，不写入系统信任。仅核对受理和恢复，未启动执行端。
+
 ### 外部身份撤权时保存文件（M2-07 / AC-31）
 
 执行 `bash deploy/identity/qualify-session.sh --external-files`。在外部登录环境上另需 Docker Compose、回环端口 10089、10090 和已缓存的私有部署 SeaweedFS 镜像。若镜像在本机另有仓库名，可用 `HARNIQO_TEST_SEAWEED_REPOSITORY` 指定仓库名，仍按 `deploy/private/bundle.py` 固定摘要启动。仅创建本次临时项目，结束后删除该项目的容器、网络和卷。
