@@ -36,7 +36,7 @@ async function login(metadata) {
       assert.equal(new URL(url).origin, new URL(issuer).origin);
       const child = spawn(process.execPath, [browser, url], { stdio: ['ignore','ignore','pipe'], timeout: 20000 });
       child.stderr.on('data', chunk => {
-        const safe = String(chunk).match(/^Browser check failed at (startup|authorization|submit|callback) line (\d+|unknown)\n$/);
+        const safe = String(chunk).match(/^Browser check failed at (startup|target|socket|browser_exited|authorization|submit|callback) line (\d+|unknown)\n$/);
         if (safe) console.error(safe[0].trim());
         else if (/ENOTEMPTY/.test(chunk)) console.error('Browser profile cleanup failed');
       });
