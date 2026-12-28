@@ -497,7 +497,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         text.dispatchEvent(new Event('input',{bubbles:true}));
       }
       const deadline=performance.now()+9000;
-      let acted=false, queried=false;
+      let acted=false, queries=0;
       while (performance.now()<deadline) {
         if (document.querySelector('#harness-deployment')?.value!==${JSON.stringify(selected)}) return;
         if (!acted) {
@@ -506,12 +506,13 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
             acted=true;
             button.click();
           }
-        } else if (submit && !queried) {
-          if (document.querySelector('.workbench-notice .probe-error')?.textContent.includes('尚未确认服务器是否受理')) {
+        } else if (submit && queries<2) {
+          const notice=document.querySelector('.workbench-notice .probe-error')?.textContent;
+          if (notice?.includes('尚未确认服务器是否受理') && (!queries || notice.includes('组织请求过于频繁'))) {
             if (!live) return 'unconfirmed';
             const lookup=Array.from(document.querySelectorAll('button:enabled')).find(b=>b.textContent==='仅查询回执');
-            if (!lookup || !text.disabled || text.value!=='AC-04 receipt') return;
-            queried=true;
+            if (!lookup || !text.disabled || text.value!=='AC-04 receipt' || document.querySelector('#harness-submit:enabled')) return;
+            queries++;
             lookup.click();
           }
         } else if (!pending()) {

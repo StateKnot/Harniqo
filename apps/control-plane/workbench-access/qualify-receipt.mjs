@@ -4,8 +4,18 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { WorkbenchAccessError } from './index.ts';
 
 export function disconnectReceipt(server, observed) {
+  // Fail only the first authenticated lookup in the live window. Use the
+  // normal workbench error handler so this also checks the response header.
+  if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-lookup') {
+    server.addHook('preHandler',async request=>{
+      if (request.url.endsWith('/run-submissions:lookup') && observed.lookups===0) {
+        throw new WorkbenchAccessError('QUOTA_EXCEEDED');
+      }
+    });
+  }
   server.addHook('onSend',async (request,reply,payload)=>{
     if (request.method==='POST' && request.url.endsWith('/runs')) {
       observed.posts++;
@@ -17,6 +27,10 @@ export function disconnectReceipt(server, observed) {
       }
     } else if (request.url.endsWith('/run-submissions:lookup')) {
       observed.lookups++;
+      if (observed.lookups===1 && reply.statusCode===429) {
+        observed.limited=reply.getHeader('x-harniqo-limit-scope')==='organization-requests'
+          && request.headers['idempotency-key']===observed.key;
+      }
       observed.matched=reply.statusCode===200 && request.headers['idempotency-key']===observed.key
         && JSON.parse(String(payload)).run_id===observed.run;
     }
@@ -56,7 +70,8 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
       }}});
     assert.ok(observed.key && observed.run);
     assert.equal(observed.posts,1);
-    assert.equal(observed.lookups,phase==='submit'?0:1);
+    assert.equal(observed.lookups,phase==='submit'?0:phase==='live'?2:1);
+    if(phase==='live') assert.equal(observed.limited,true);
     if(phase!=='submit') assert.equal(observed.matched,true);
     const {rows:[counts]}=await admin.query(`SELECT
       (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
