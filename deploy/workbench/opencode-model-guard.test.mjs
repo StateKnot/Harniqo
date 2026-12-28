@@ -28,7 +28,7 @@ test('OpenCode validates a whole split UTF-8 stream before releasing any reply',
   const text=': ping\n\n'+line(model)+line(model)+done;
   assert.deepEqual(await guarded(text),{sent:1,status:200,text});
   for(const body of [line('other')+done,line(model)+line('other')+done,line(model),line(undefined)+done,
-    done,line(model)+done+line('other'),'data: invalid\n\n'+done,line(model)+'data: [DONE]\n\ndata: junk\n\n']) {
+    done,line(model).trim()+'\n'+done,line(model)+done+line('other'),'data: invalid\n\n'+done,line(model)+'data: [DONE]\n\ndata: junk\n\n']) {
     const result=await guarded(body);
     assert.equal(result.status,422);
     assert.ok(!result.text.includes('中文'));
@@ -42,4 +42,18 @@ test('OpenCode refuses wrong requests before dispatch and preserves upstream aut
     assert.equal(result.status,422);
   }
   assert.equal((await guarded('',undefined,401)).status,401);
+});
+
+test('OpenCode bounds response storage and cancels oversized streams',async()=>{
+  let stopped=false;
+  const options={baseURL:'http://127.0.0.1:0',fetch:async ()=>new Response(new ReadableStream({
+    pull(c){c.enqueue(new Uint8Array(65536));},
+    cancel(){stopped=true;},
+  }),{headers:{'content-type':'text/event-stream'}})};
+  const guard=await plugin(null,{apiBase,model});
+  const provider={options,npm:'@ai-sdk/openai-compatible',models:{[model]:{}}};
+  await guard.config({provider:{harniqo:provider},enabled_providers:['harniqo'],model:'harniqo/'+model});
+  const result=await options.fetch(apiBase+'/chat/completions',{method:'POST',body:JSON.stringify({model,stream:true})});
+  assert.equal(result.status,422);
+  assert.ok(stopped);
 });

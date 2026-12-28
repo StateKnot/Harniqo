@@ -8,22 +8,33 @@ async function checked(response,model) {
   const reader=response.body?.getReader();
   if (!reader) return reject();
   let size=0;
-  const chunks=[];
+  // Bound retained memory even if the peer sends one byte per read.
+  const buffer=Buffer.alloc(2*1024*1024);
   try {
     if (response.status!==200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='text/event-stream') return reject();
     while (true) {
       const {done,value}=await reader.read();
       if (done) break;
+      if (value.byteLength>buffer.length-size) return reject();
+      buffer.set(value,size);
       size+=value.byteLength;
-      if (size>2*1024*1024) return reject();
-      chunks.push(value);
     }
-    const bytes=Buffer.concat(chunks);
+    const bytes=buffer.subarray(0,size);
+    return validateStream(bytes,model);
+  } finally {
+    await reader.cancel().catch(()=>{});
+  }
+}
+
+function validateStream(bytes,model) {
+  try {
     const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-    let seen=false,finished=false;
+    let seen=false,finished=false,inEvent=false;
     for (const line of text.split(/\r\n|\n|\r/u)) {
-      if (line==='' || line.startsWith(':')) continue;
-      if (finished || !line.startsWith('data:')) return reject();
+      if (line==='') {inEvent=false;continue;}
+      if (line.startsWith(':')) continue;
+      if (finished || inEvent || !line.startsWith('data:')) return reject();
+      inEvent=true;
       const data=line.slice(5).trim();
       if (data==='[DONE]') {finished=true;continue;}
       if (JSON.parse(data)?.model!==model) return reject();
@@ -34,14 +45,12 @@ async function checked(response,model) {
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof TypeError) return reject();
     throw error;
-  } finally {
-    await reader.cancel().catch(()=>{});
   }
 }
 
 export default async function modelGuard(_input,{apiBase,model}) {
   const endpoint=new URL(apiBase);
-  if (endpoint.protocol!=='https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash
+  if (typeof model!=='string' || endpoint.protocol!=='https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash
     || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/u.test(model)) throw Error('invalid_model_guard');
   return {async config(config) {
     const provider=config.provider?.harniqo;
