@@ -67,6 +67,15 @@
     "private_logs_sha256": {
       "failure": "22fbc753961594f6e090eeab6e90297dcee76bb3fafa05f36861c425c4588075",
       "success": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+    },
+    "report_snapshot": {
+      "source": "54a6ea8bd3f64fbd57696f42425083ed64d96339",
+      "before": "已打开的报告未提示迟到的附加评审，新增 Electron 用例失败。",
+      "after": "真实渲染器配合模拟 IPC，较旧进度不误报，附加模型评审产生结果后提示当前报告保留原快照。未自动重读报告，保留当前候选筛选，手动刷新后显示一项评分冲突且提示消失。渲染器与测试类型检查通过。",
+      "private_logs_sha256": {
+        "failure": "b3ee8bab9c99d6d9d84d7715f748d1cabb925c390f1fc9300432b7038c889597",
+        "success": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+      }
     }
   },
   "limitations": [
