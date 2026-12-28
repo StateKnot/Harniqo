@@ -1,0 +1,52 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M6-01",
+    "M6-02",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-18",
+    "AC-19"
+  ],
+  "phase": "installed preflight only",
+  "source": "28a28c49ae9d2f48aa7cb793ceb2bda0853644e8",
+  "environment": "macOS arm64 临时安装副本，Node 24.22.1。11 的 HTTP 发现和既有 OIDC 联调登录，转发到隔离 HTTPS 工作台。PostgreSQL 和三种原生部署使用独立项目。",
+  "steps": [
+    "从批量评测面板载入内置 Harniqo Starter 20，核对 MIT 许可、20 个样本后发布 v1。",
+    "选择 Hermes、OpenCode 和 OpenClaw 各自对应的预览版本，每项重复三次。正式基线预检逐页核对 180 项均显示发布阶段不匹配，禁用保存。",
+    "改为探索实验，通过界面逐页核对并保存 180 项清单。在该实验中预检固定版本重跑，核对新清单来源、序号、任务 ID、候选和重复序号，另存独立重跑实验。",
+    "使用独立只读 SQL 结果核对数据集版本、每份清单的全部 180 个唯一组合及顺序、预览版本、配置和清单摘要、重跑来源和空执行队列。"
+  ],
+  "initial_failure": "aa1e4d31 任务集发布后验收脚本将任务版本当成候选之一，停在基线预检。数据库实验数和运行数均为零。28a28c49 分开核对两类信息并从干净项目复验。类型检查及定向回归通过。",
+  "observed": {
+    "versions": 1,
+    "formal": {
+      "planned": 180,
+      "ineligible": 180,
+      "saved": 0
+    },
+    "exploratory": {
+      "original": 180,
+      "fixed_rerun": 180,
+      "scheduled": 0,
+      "runs": 0,
+      "provider_calls": 0
+    }
+  },
+  "sha256": {
+    "dataset": "e4a0297fdc9324d2e978049a5e8cb17ba58088114d345dd2dc9270e6fa6ea34b",
+    "original": "7337ac1ed29144bacd969044c3486db578f1cd29cd1f9fc36112962182164167",
+    "rerun": "dc380c2984b7f2c1cdaa864be8baf788119e34e90508ee91c8661a00ee72124a",
+    "same_manifest_except_draft_and_digest_pg_jsonb": "94c66fd689edb0622e9719ba24a59d41d422e119eca56a153c28135dac936006",
+    "same_draft_except_identity_and_origin_pg_jsonb": "c362a95f2a871654ea9b3b6e551d27c1ae6ad2af4b813aacb0dd9216e5af7c1e",
+    "asar": "827fe1e52c961f37dafce9fbdd76ece30822abb81937b7b2352c09b4d784f434",
+    "installation_receipt": "bb8f18b2e1a47b521f30fa885b86651a08acba061a5f9efe40617e5c57257004",
+    "initial_failure": "935d729482990d66cb45709247b2a5d9c5e86fc472de663469f08cfd15671855",
+    "installed_flow": "b4f76a0205f9e592f3a114cfc60d9fb92a9b4666686bbab4c9cf409340952663"
+  },
+  "limits": [
+    "仅完成发布、预检与保存。未在本轮运行、评分或结算。真实正式基线、固定重跑和独立故障实验仍待执行，需三种获准稳定组合、专用执行与评分资源和预算。",
+    "未升级用户客户端或常驻服务。M6-01/02 仍为 IMPLEMENTED，M6-08 仍为 IN_PROGRESS。"
+  ]
+}
