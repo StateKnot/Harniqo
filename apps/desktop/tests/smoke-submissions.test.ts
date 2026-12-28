@@ -19,6 +19,22 @@ test('switches require distinct available deployments and complete turns before 
 const session = 'https://platform.invalid/v1/organizations/o/projects/p/sessions/s';
 const runs = session + '/runs';
 
+test('only an exact input restore may request a native artifact save', () => {
+  const sha = 'b'.repeat(64);
+  const env = { HARNIQO_SMOKE_HARNESS_INPUT: 'orders.txt@' + 'a'.repeat(64),
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(), HARNIQO_SMOKE_HARNESS_EXPECT_REPLY: 'ok',
+    HARNIQO_SMOKE_HARNESS_SAVE_OUTPUT: 'totals.txt@' + sha };
+  const restore = { ...env, HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID: randomUUID() };
+  assert.deepEqual(inputDrill(restore), { name: 'orders.txt', sha256: 'a'.repeat(64), restore: true,
+    output: { name: 'totals.txt', sha256: sha } });
+  for (const plan of [{...env, HARNIQO_SMOKE_HARNESS_PROMPT: 'write'},
+    {...restore,HARNIQO_SMOKE_HARNESS_INPUT:undefined},
+    {...restore,HARNIQO_SMOKE_HARNESS_SAVE_OUTPUT:'../totals.txt@' + sha},
+    {...restore,HARNIQO_SMOKE_HARNESS_SAVE_OUTPUT:'totals.txt@bad'}]) {
+    assert.throws(() => inputDrill(plan), /CONFIGURATION_INVALID/);
+  }
+});
+
 test('installed file probe binds the upload to a pinned text fixture and never resubmits on restore', async () => {
   const sha256 = 'a'.repeat(64);
   const env = { HARNIQO_SMOKE_HARNESS_INPUT: 'orders.txt@' + sha256,

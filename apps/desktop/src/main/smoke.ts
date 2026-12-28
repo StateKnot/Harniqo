@@ -7,22 +7,28 @@ import { APP_URL, SmokeFailure } from './policy';
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
-type InputFixture = { name: string; sha256: string; restore: boolean };
+type TextFixture = { name: string; sha256: string };
+type InputFixture = TextFixture & { restore: boolean; output?: TextFixture };
+const pinnedText = /^([a-zA-Z0-9_-]{1,80}\.txt)@([a-f0-9]{64})$/u;
 
 export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
   const value = env['HARNIQO_SMOKE_HARNESS_INPUT'];
-  if (value === undefined) return;
-  const match = /^([a-zA-Z0-9_-]{1,80}\.txt)@([a-f0-9]{64})$/u.exec(value);
+  const save = env['HARNIQO_SMOKE_HARNESS_SAVE_OUTPUT'];
+  if (value === undefined && save === undefined) return;
+  const match = pinnedText.exec(value ?? '');
+  const output = pinnedText.exec(save ?? '');
   const restore = env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'];
   const keys = ['INPUT','DEPLOYMENT_ID','EXPECT_REPLY',restore === undefined ? 'PROMPT' : 'RESTORE_RUN_ID'];
-  if (!match || !uuid.test(env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'] ?? '')
+  if (restore !== undefined && output) keys.push('SAVE_OUTPUT');
+  if (!match || (save !== undefined && !output) || !uuid.test(env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'] ?? '')
     || !env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'] || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || (restore === undefined ? !env['HARNIQO_SMOKE_HARNESS_PROMPT']?.trim() : !uuid.test(restore))
     || Object.keys(env).some(key => key.startsWith('HARNIQO_SMOKE_HARNESS_')
       && !keys.includes(key.slice('HARNIQO_SMOKE_HARNESS_'.length)))) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  return { name: match[1]!, sha256: match[2]!, restore: restore !== undefined };
+  return { name: match[1]!, sha256: match[2]!, restore: restore !== undefined,
+    ...(output && { output: { name: output[1]!, sha256: output[2]! } }) };
 }
 
 // Only the isolated smoke process uses this transport. Allow one start per
@@ -444,12 +450,14 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     await openHistory(window, selected);
     const restoredRuns = [await readHistoryRun(window, restoredId, expected, false)];
     if (fixture) await verifyInputPreview(window, restoredId, fixture);
+    if (fixture?.output) await saveRestoredArtifact(window, restoredId, fixture.output);
     if (olderId && olderExpected) {
       if (exerciseReconnect) await interruptHistoryRead(window, olderId);
       restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
     }
     return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: submissions.count(),
       ...(fixture && { inputPreviewSha256: fixture.sha256 }),
+      ...(fixture?.output && { savedOutputSha256: fixture.output.sha256 }),
       ...(exerciseReconnect ? { reconnected: true, snapshotRequestInterrupted: true } : {}),
       ...(process.env['HARNIQO_SMOKE_HARNESS_RESTORE_USAGE_MODEL'] !== undefined && { restoredUsageMatched: true }) };
   }
@@ -556,6 +564,33 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   return { deploymentId: selected, runs, submittedRuns: submissions.count(),
     ...(fixture && { inputPreviewSha256: fixture.sha256 }) };
+}
+
+// Use the installed renderer and the native Save dialog. The acceptance
+// driver chooses a fresh path and independently hashes the file on disk.
+async function saveRestoredArtifact(window: BrowserWindow, runId: string, fixture: TextFixture) {
+  window.show();
+  const saved = await window.webContents.executeJavaScript(`(async () => {
+    const detail = document.querySelector('[data-run-id="${runId}"][data-run-state="succeeded"]');
+    const deadline = performance.now() + 120000;
+    let clicked = false;
+    while (detail?.isConnected && detail.dataset.runId === '${runId}' && performance.now() < deadline) {
+      const rows = detail.querySelectorAll('.workbench-artifacts[aria-label="运行产物"] > ul > li');
+      if (rows.length > 1) return false;
+      const row = rows[0];
+      if (row) {
+        if (row.querySelector('strong bdi')?.textContent !== ${JSON.stringify(fixture.name)}
+          || row.querySelector('code')?.textContent !== ${JSON.stringify(fixture.sha256)}
+          || !row.textContent.includes('${runId}')) return false;
+        const button = row.querySelector('button[aria-label="保存文件 · ${fixture.name}"][aria-disabled="false"]');
+        if (!clicked && button?.checkVisibility()) { clicked = true; button.click(); }
+        if (clicked && row.querySelector('[role="status"]')?.textContent.includes('文件已通过校验并保存')) return true;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`, true);
+  if (!saved) throw new SmokeFailure('HARNESS_SAVE_OUTPUT_FAILED');
 }
 
 async function pickInput(window: BrowserWindow, fixture: InputFixture) {
