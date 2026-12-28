@@ -1,0 +1,42 @@
+{
+  "task": "M1-06",
+  "related": [
+    "M2-05",
+    "AC-28"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "e10ba64be57913c5463c18713c19a6bf50463de3",
+  "environment": "macOS arm64，Node 24.22.1，PostgreSQL 17.11 临时库，pg-boss 12.38.2，实际 Worker，受控 Hermes 接口。",
+  "command": "node --test apps/control-plane/workbench-worker/index.test.ts",
+  "prior_evidence": [
+    "m106-ac04-receipt-2026-12-22.json",
+    "m803-api-crash-2026-12-27.json",
+    "m206-stop-replay-2026-12-23.json"
+  ],
+  "failure": "最初用普通 Worker 连接触发 pg-boss fail，父表拒绝访问。故障注入改由临时库所有者在独立事务内执行，领取和确认仍用原 Worker 权限。没有更改授权。",
+  "checks": [
+    "原领取者未确认，恢复扫描将同一任务推进到 running，停止轮询后保留受控执行端回执。首次重新投递后，原领取者迟到的确认未改动任何记录。",
+    "第二次重新投递后，重新启动的 Worker 经正常队列接口领取并完成确认，任务成功。查询对应任务只有一次执行尝试，匹配已记录的唯一启动。原有丢失启动回执、停止、重启和项目范围检查及控制面类型检查均通过。"
+  ],
+  "observed": {
+    "retryCounts": [
+      0,
+      1,
+      2
+    ],
+    "lateAckRows": 0,
+    "queue": "completed",
+    "run": "succeeded",
+    "attempts": 1,
+    "startsForThisRun": 1
+  },
+  "limits": [
+    "为跳过退避等待，首次重投使用 ignoreStartAfter，第二次只提前临时库中该项的 start_after。未验证维护进程自动过期计时或实际原生模型调用。"
+  ],
+  "private_sha256": {
+    "initial": "cdc1c79766110676f3b69c1ed5dc9d29d714c7945ad49a1cfd006f684b5dd292",
+    "worker": "885765bb3bdde46125c65c0502547e361b16f3182c442b25868efb2b5d138cea",
+    "typecheck": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
