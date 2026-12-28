@@ -1,0 +1,76 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M3-07",
+  "related": [
+    "M1-06",
+    "M7-02",
+    "M8-02",
+    "AC-04"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "phase": "集中验收 · Mac 安装版受理恢复",
+  "sourceCommit": "a82d75a91d5c1c7eb7fb0ecd5fd1df0fdc6d859c",
+  "sourceDirty": false,
+  "sourceInputHash": "527a5d0377531a31cbd90dcd5a0ac731d2f601076e6651acdbe79ca66a95f61b",
+  "osVersion": "26.6.2",
+  "osBuild": "25G83",
+  "arch": "arm64",
+  "signingMode": "ad-hoc-local",
+  "installedAsarSha256": "490ed023138ca8914a94cdd89c33b25ad18bf024ec38ff4498ffafd23e6d96a3",
+  "local_sha256": {
+    "build.log": "b1a741eb9bf073dd00e30108b6ab29883727d12e7ae7ec56bd161fee2cd18b25",
+    "unit.log": "ba3c076a066c77fe3243b49d39fc1b39551a531eaeca4306a305cbfd4830191c",
+    "install.json": "2c9b9d1b387f62c483503688cc245e8c2aa2d1e19c5ab2914f97705fccf78990",
+    "site.log": "bc6061eb8d6f91de2b89e762798736fc898e6bed206e9be6c8ef8a7ffc83ee36",
+    "reopen.log": "eaea84b79f4feb5c84bbe0be93b6268426445b41be181dbdd5a38bc9b74c1442",
+    "install.mjs": "4f66806d0490c3d1962168de7d1e58345b0b5c2306cadef729a226acbb2ad9ed",
+    "smoke.mjs": "96ebd750983f406d390ce995c827933236641be87305648e55f35d8affe7ab20"
+  },
+  "per_site_cumulative": [
+    {
+      "phase": "live",
+      "revision": "a82d75a91d5c1c7eb7fb0ecd5fd1df0fdc6d859c",
+      "posts": 1,
+      "lookups": 2,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "phase": "submit",
+      "revision": "a82d75a91d5c1c7eb7fb0ecd5fd1df0fdc6d859c",
+      "posts": 1,
+      "lookups": 0,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "phase": "recover",
+      "revision": "a82d75a91d5c1c7eb7fb0ecd5fd1df0fdc6d859c",
+      "posts": 1,
+      "lookups": 1,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    }
+  ],
+  "environment": "Node 24.22.1、Electron 45.2.1。两个临时 PostgreSQL 17.11 空库、独立浏览器 OIDC 登录、HTTP 发现与 HTTPS API。内部应用安装至独立用户目录，逐一验证构建输入、签名和安装归档摘要。",
+  "setup": "使用临时构建目录，安装脚本和 smoke 脚本的本地副本改为读取该目录的构建及清单，未修改验证判据。构建清单中的 pkg 仅标记目标格式，本次安装的是本地签名的 .app，未经 Developer ID 签名或公证。",
+  "checks": [
+    "主进程类型检查与 12 项 smoke-submissions 通过，内部包启动、IPC 和渲染器检查通过。",
+    "--installed-lookup 在数据库提交后断开 202 响应。首次只读查询在鉴权后注入组织请求限流，通过控制面真实错误处理返回带范围的 HTTP 429。窗口显示组织限流，保留原文、锁定输入、禁止新下发。第二次点仅查询回执后显示原任务编号、原文与 accepted，草稿清空。两次查询使用同一幂等键。",
+    "--installed-receipt 使用另一空库。首次提交断开响应，退出后同一临时配置重新登录，查询一次恢复原任务。两个站点各自独立核对提交、命令、运行、事件、队列任务和预算预留数均为一。"
+  ],
+  "limits": [
+    "仅受理，未启动执行端、调用模型或检查最终扣费。真实组织限流的独立验证见 m702-saas-rate-2026-12-28.json。",
+    "未更改日用安装、指定服务器或正式渠道。真实网络、其他系统安装及 AC-25 全流程待验。"
+  ],
+  "cleanup": "已确认两站点测试结束，清除本轮临时安装和独立打包目录。"
+}
