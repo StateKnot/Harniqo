@@ -60,8 +60,16 @@ xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app"
     for mode in receipt lookup version; do
         echo "Checking installed workbench: $mode"
         xvfb-run -a bash deploy/identity/qualify-session.sh "--installed-$mode" "$app" |
-            jq -Rsce 'split("\n") | map(fromjson? | objects | select(.phase != null))' \
-                > "$out/ubuntu-login/$mode.json"
+            jq -Rsce --arg mode "$mode" '
+              split("\n") | map(fromjson? | objects | select(.phase != null)) |
+              if map(.phase) == ({receipt:["submit","recover"],lookup:["live"],version:["version"]}[$mode])
+              then . else error("missing or unexpected installed workbench receipt") end' \
+                > "$out/ubuntu-login/$mode.json" || {
+                    statuses=("${PIPESTATUS[@]}")
+                    printf 'Installed %s failed (session %d, receipt check %d)\n' \
+                        "$mode" "${statuses[0]}" "${statuses[1]}" >&2
+                    exit 1
+                }
     done
 )
 trap - EXIT

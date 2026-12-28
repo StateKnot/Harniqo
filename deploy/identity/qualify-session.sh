@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# CI filters stdout to approved receipts. Report only the failing location and
+# status, never the command, environment, or connection details.
+trap 'printf "Session check failed at line %d (exit %d)\n" "$LINENO" "$?" >&2' ERR
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
 export HARNIQO_TEST_EXTERNAL_FILES=0
@@ -45,6 +48,7 @@ for _ in {1..35}; do
 done
 ready
 docker exec "$db" postgres -V
+if [[ -n "${HARNIQO_TEST_RECEIPT_APP:-}" ]]; then echo "Installed session database ready" >&2; fi
 HARNIQO_TEST_SHORT_SESSION=1 bash deploy/identity/qualify-keycloak.sh bash -ec '
   export NODE_EXTRA_CA_CERTS="$HARNIQO_TEST_CA"
   if [[ "$HARNIQO_TEST_EXTERNAL_SESSION" == 1 ]]; then

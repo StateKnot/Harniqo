@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+trap 'printf "Identity check failed at line %d (exit %d)\n" "$LINENO" "$?" >&2' ERR
 
 if [[ $# -eq 0 ]]; then
   printf 'Usage: %s <integration command> [args ...]\n' "$0" >&2
@@ -109,4 +110,5 @@ export HARNIQO_TEST_KEY_FILE="$work_dir/server.key"
 export HARNIQO_TEST_DISCOVERY_FILE="$work_dir/discovery.json"
 export HARNIQO_TEST_USERNAME=harniqo-integration
 export HARNIQO_TEST_PASSWORD_FILE="$work_dir/password"
+if [[ -n "${HARNIQO_TEST_RECEIPT_APP:-}" ]]; then echo "Installed session issuer ready" >&2; fi
 "$@"
