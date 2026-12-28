@@ -7267,6 +7267,7 @@
             "model",
             "model_authorization",
             "native_authorization",
+            "execution_deadline",
             "model_mismatch",
             "file_boundary",
             "model_rate_limit",

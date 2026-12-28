@@ -36,6 +36,7 @@ export type ConnectorAuthority = {
   // Existing writer only. May neither allocate a grant nor start a container.
   authorizeInteraction?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   // Control-plane stop authority only. It must never allocate or restart a runtime.
+  deadlineStopped?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   authorizeStop(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<{ expiresAt: number } | null>;
   retireUnstarted?(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
   hasNativeSession(assignment: Readonly<AssignmentIdentity>, signal: AbortSignal): Promise<boolean>;
@@ -479,7 +480,13 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       case 'inspect': {
         if (stored.nativeRunId !== message.payload.nativeRunId) throw new HermesConnectorError('identity_mismatch');
         if (stored.observedRun?.status === 'completed' || stored.phase === 'terminal') return stored.observedRun;
-        const native = retainTerminalMetering(stored.observedRun,
+        const deadline = stored.phase === 'running' && !stored.stopRequested
+          && (!stored.observedRun || ['queued','running','waiting_for_approval'].includes(stored.observedRun.status))
+          && await options.authority.deadlineStopped?.(assignment, signal);
+        const native: HermesRun = deadline ? {
+          nativeRunId: stored.nativeRunId, nativeSessionId: assignment.nativeSessionId,
+          status: 'failed', diagnostic: 'execution_deadline',
+        } : retainTerminalMetering(stored.observedRun,
           await inspectOutput(assignment, await options.hermes.inspect(message.payload.nativeRunId, message.payload.nativeSessionId, signal)));
         parseConnectorResponse(message, { version: 1, assignment, result: native });
         journal.update({ ...stored, observedRun: native });

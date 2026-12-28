@@ -136,9 +136,9 @@ function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | 
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
   if (Object.hasOwn(run,'diagnostic')) {
-    if (run.status!=='failed' || !isNativeDiagnostic(run.diagnostic)) return;
+    if (run.status!=='failed' || (run.diagnostic !== 'execution_deadline' && !isNativeDiagnostic(run.diagnostic))) return;
     const session=assignment.nativeSessionId;
-    const guarded=run.diagnostic==='model_mismatch' && ['harniqo_','agent:main:harniqo-'].some(
+    const guarded=(run.diagnostic==='model_mismatch' || run.diagnostic==='execution_deadline') && ['harniqo_','agent:main:harniqo-'].some(
       prefix=>session.startsWith(prefix) && uuid.test(session.slice(prefix.length)));
     if (!guarded && !/^ses_[A-Za-z0-9]{26}$/u.test(session) && !octopSession.test(session)) return;
   }

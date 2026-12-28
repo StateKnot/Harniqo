@@ -1,4 +1,4 @@
-import type { NativeDiagnostic } from '@harniqo/hermes-adapter';
+import type { NativeDiagnostic, RunDiagnostic } from '@harniqo/hermes-adapter';
 import { nativeProgress, type NativeEventPage } from '../workbench-connector/event-protocol.ts';
 import { recordAttemptModelUsage, type ModelTokens } from '../workbench-usage/index.ts';
 import { randomUUID } from 'node:crypto';
@@ -547,7 +547,7 @@ export type ConfirmedResult = {
   nativeRunId: string;
   writerExited: true;
   state: 'succeeded' | 'failed' | 'cancelled';
-  diagnostic?: NativeDiagnostic;
+  diagnostic?: RunDiagnostic;
   reply?: string;
   servedModel?: string;
   usageModel?: string;

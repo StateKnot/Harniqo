@@ -510,7 +510,7 @@ export interface RunIdentity {
   };
 }
 
-export const NATIVE_FAILURES = ['native_authorization','model_mismatch','file_boundary','model_authorization'] as const;
+export const NATIVE_FAILURES = ['execution_deadline','native_authorization','model_mismatch','file_boundary','model_authorization'] as const;
 export const RECOVERY_CATEGORIES = ['execution','model','model_rate_limit',...NATIVE_FAILURES,'authorization',
   'budget','continuation','uncertain'] as const;
 export type RunRecovery = {

@@ -2369,7 +2369,7 @@ async function taskCenter() {
   const markers: string[] = [];
   const cleaning: string[] = [];
   const attempts:string[]=[];
-  let category:'native_authorization'|'model_authorization'|'file_boundary'|'model_mismatch'|'model_rate_limit'='model_rate_limit';
+  let category:'execution_deadline'|'native_authorization'|'model_authorization'|'file_boundary'|'model_mismatch'|'model_rate_limit'='model_rate_limit';
   const diagnosticCalls:string[]=[];
   let diagnosticError:''|'diagnostic_expired'|'access_denied'='';
   let archived=false,archiveKey='',archiveAttempts=0,exportsRequested=0;
@@ -2738,6 +2738,7 @@ async function taskCenter() {
   for (const [reason,notice] of [
     ['native_authorization','原生服务拒绝了连接器的身份凭据'],
     ['model_authorization','模型请求未获授权'],
+    ['execution_deadline','已达到执行时限，宿主已确认停止任务'],
     ['model_mismatch','原生会话或回复中的模型'],
     ['file_boundary','文件权限或工作目录与部署配置不符'],
     ['model_rate_limit','模型请求受到限流'],

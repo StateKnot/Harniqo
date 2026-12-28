@@ -67,7 +67,9 @@ export class NativeFault extends Error {
   }
 }
 
-export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; diagnostic?:NativeDiagnostic; approval?: HermesApproval; question?: HermesQuestion }>);
+// Host deadlines apply only after a durable start, never to pre-start refusals.
+export type RunDiagnostic = NativeDiagnostic | 'execution_deadline';
+export type HermesRun = HermesCompletedRun | (RunIdentity & Readonly<{ status: NonCompletedStatus; diagnostic?:RunDiagnostic; approval?: HermesApproval; question?: HermesQuestion }>);
 
 export type HermesQuestion = Readonly<{
   promptId: string; generation: number; question: string; choices: string[]; multiple: boolean;

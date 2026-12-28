@@ -7643,6 +7643,15 @@
       }
     },
     {
+      "id": "valid-RunRecovery-execution_deadline",
+      "schema": "RunRecovery",
+      "valid": true,
+      "instance": {
+        "category": "execution_deadline",
+        "can_rerun": false
+      }
+    },
+    {
       "id": "valid-RunRecovery-file_boundary",
       "schema": "RunRecovery",
       "valid": true,

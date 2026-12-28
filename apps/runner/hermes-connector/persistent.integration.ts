@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { createPersistentDockerAuthority, initializePersistentDockerState } from './persistent.ts';
 
 const execute = promisify(execFile);
-test('one dedicated runtime accepts two new grants after 128 stored terminal grants and preserves unknown attempts across restart', { timeout: 30_000 }, async () => {
+test('one dedicated runtime accepts a deadline and a subsequent grant after 128 stored terminal grants and preserves unknown attempts across restart', { timeout: 30_000 }, async () => {
   assert.equal(process.platform, 'linux');
   const image = process.env.HARNIQO_PERSISTENT_TEST_IMAGE;
   assert.match(image ?? '', /^sha256:[0-9a-f]{64}$/u);
@@ -112,15 +112,45 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
       { nativeRunId: runId, writerExited: true });
     assert.equal(await authority.authorize(second, AbortSignal.timeout(3000)), null);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), true);
+    assert.equal(await authority.deadlineStopped!(second, AbortSignal.timeout(3000)), false);
+    const timed = identity(131);
+    const expires = (await admit(timed)).expiresAt;
+    assert.equal(await authority.deadlineStopped!(timed, AbortSignal.timeout(3000)), false);
+    authority.close();
+    await new Promise(resolve => setTimeout(resolve, expires - Date.now() + 300));
+    authority = createPersistentDockerAuthority(options);
+    const signal = AbortSignal.timeout(5000);
+    while (!await authority.deadlineStopped!(timed, signal)) {
+      signal.throwIfAborted();
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const path = join(directory, 'grant-' + timed.attemptId, 'deadline-' + container + '.json.receipt.json');
+    const bytes = await readFile(path);
+    const receipt = JSON.parse(bytes.toString('utf8'));
+    for (const change of [{ reason: undefined }, { attemptId: second.attemptId }, { enforcedAt: expires - 1 },
+      { observedAt: expires - 1 }, { pid: 1 }, { imageId: 'wrong' }]) {
+      await writeFile(path, JSON.stringify({ ...receipt, ...change }));
+      assert.equal(await authority.deadlineStopped!(timed, signal), false);
+    }
+    await writeFile(path, bytes);
+    assert.equal(await authority.ready(signal), false, 'only terminal confirmation can release the workspace');
+    assert.deepEqual(await authority.requestStop!(timed, runId, signal), { nativeRunId: runId, writerExited: true });
+    const nextWriter = identity(132);
+    await admit(nextWriter);
+    assert.equal(await authority.deadlineStopped!(timed, signal), false);
+    assert.equal(await authority.requestStop!(timed, runId, signal), null);
+    assert.equal(await authority.hasNativeSession(nextWriter, signal), true);
+    assert.deepEqual(await authority.requestStop!(nextWriter, runId, AbortSignal.timeout(8000)),
+      { nativeRunId: runId, writerExited: true });
     // An unexpected already-running writer cannot become a new authorized start.
     await docker(['container', 'start', container]);
-    const uncertain = identity(131);
+    const uncertain = identity(133);
     assert.equal(await authority.authorize(uncertain, AbortSignal.timeout(3000)), null);
     await docker(['container', 'stop', '--time', '1', container]);
     authority.close();
     authority = createPersistentDockerAuthority(options);
     assert.equal(await authority.authorize(uncertain, AbortSignal.timeout(3000)), null);
-    assert.equal(await authority.authorize(identity(132), AbortSignal.timeout(3000)), null);
+    assert.equal(await authority.authorize(identity(134), AbortSignal.timeout(3000)), null);
     assert.equal(await authority.ready(AbortSignal.timeout(3000)), false);
     const stopped = (await docker(['container', 'inspect', '--format', '{{.State.Running}} {{.State.Pid}}', container])).stdout.trim();
     assert.equal(stopped, 'false 0');

@@ -48,7 +48,7 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
     !['runId', 'commandId', 'attemptId', 'leaseGeneration', 'nativeSessionId', 'inputSnapshotId'].includes(name))) as HermesConnectorOptions['binding'];
   const nativeRunId = 'run_' + 'e'.repeat(32);
   const counts = { authorize: 0, attach: 0, start: 0, inspect: 0, reply: 0, stop: 0 };
-  const current = { expired: false, nativeAlive: true, loseStop: false, stopAllowed: true };
+  const current = { deadline: false, expired: false, nativeAlive: true, loseStop: false, stopAllowed: true };
   const profile: HermesConnectorOptions = {
     tls: { ca, cert, key }, controllerFingerprint256: new X509Certificate(clientCert).fingerprint256,
     binding, stateDirectory: state, ...(withFiles ? { workspaceDirectory: workspace } : {}),
@@ -56,6 +56,7 @@ async function fixture(withFiles: boolean, status: 'completed' | 'failed' | 'run
       async ready() { return !current.expired; },
       async authorize() { counts.authorize++; assert.equal(current.expired, false, 'recovery cannot call execution authorize');
         return { expiresAt: Date.now() + 30_000 }; },
+      async deadlineStopped(actual) { assert.deepEqual(actual,identity); return current.deadline; },
       async authorizeStop() { return current.stopAllowed ? { expiresAt: Date.now() + 30_000 } : null; },
       async hasNativeSession() { assert.fail('recovery cannot attach a session'); },
       async confirmTerminal() { assert.fail('recovery must use the existing stop authority'); },
@@ -110,7 +111,7 @@ test('mTLS replays a natural result before stop confirmation after expiry and pu
     assert.equal(observed.status, 'completed'); if (observed.status !== 'completed') assert.fail();
     assert.equal(await f.execution.hermes.readReply(observed, f.signal), 'verified native reply');
     const prior = { ...f.counts };
-    f.current.expired = true; f.current.nativeAlive = false;
+    f.current.expired = true; f.current.nativeAlive = false; f.current.deadline = true;
     await f.restart();
     assert.equal((await f.open.ready(f.signal)).ready, false);
     const recovered = await f.open(f.identity, f.signal); assert.ok(recovered?.files);
@@ -173,4 +174,25 @@ test('text-only failed, unknown and missing-reply outcomes remain exact after ex
       assert.equal(f.counts.authorize, before); assert.equal(f.counts.start, 1); assert.equal(f.counts.attach, 1);
     } finally { await f.close(); }
   });
+});
+
+test('a host-enforced deadline survives connector restart and a lost stop acknowledgement without another start', async () => {
+  const f = await fixture(false, 'running');
+  try {
+    await f.execution.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal);
+    f.current.expired = true; f.current.nativeAlive = false; f.current.deadline = true;
+    await f.restart();
+    const recovered = await f.open(f.identity, f.signal); assert.ok(recovered);
+    const result = { nativeRunId:f.nativeRunId, nativeSessionId:f.identity.nativeSessionId,
+      status:'failed', diagnostic:'execution_deadline' };
+    assert.deepEqual(await recovered.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal), result);
+    f.current.loseStop = true;
+    await assert.rejects(recovered.confirmTerminal(f.nativeRunId, f.signal));
+    await f.restart();
+    const replay = await f.open(f.identity, f.signal); assert.ok(replay);
+    assert.deepEqual(await replay.hermes.inspect(f.nativeRunId, f.identity.nativeSessionId, f.signal), result);
+    assert.deepEqual(await replay.confirmTerminal(f.nativeRunId, f.signal), { nativeRunId:f.nativeRunId, writerExited:true });
+    assert.equal(f.counts.start, 1);
+    assert.equal(f.counts.stop, 2);
+  } finally { await f.close(); }
 });

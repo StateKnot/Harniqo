@@ -1,7 +1,7 @@
 import { NativeFault } from '../../../packages/adapters/hermes/adapter.ts';
 import { execFile } from 'node:child_process';
 import { closeSync, lstatSync, openSync, realpathSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
@@ -11,7 +11,7 @@ import type { AssignmentIdentity } from '../../control-plane/workbench-execution
 import type { ConnectorAuthority, ConnectorBinding } from './index.ts';
 import { createDockerHermesAuthority } from './docker-authority.ts';
 import { installModelCredential, workspaceModelCredential } from './workspace-credential.ts';
-import { readDeadline } from './deadline.ts';
+import { readDeadline, readDeadlineRecord } from './deadline.ts';
 
 const execute = promisify(execFile);
 const databaseName = 'persistent-runtime.sqlite';
@@ -67,13 +67,16 @@ export function initializePersistentDockerState(directory: string): void {
   } finally { db.close(); }
 }
 
-async function hasStoppedReceipt(directory: string, options: Pick<PersistentDockerOptions, 'containerId' | 'imageId'>, grant: Grant): Promise<boolean> {
+async function readStoppedReceipt(directory: string, options: Pick<PersistentDockerOptions, 'containerId' | 'imageId'>, grant: Grant) {
   try {
-    const raw = await readFile(join(directory, 'grant-' + grant.assignment.attemptId, 'deadline-' + options.containerId + '.json.receipt.json'), 'utf8');
-    const receipt = JSON.parse(raw) as Record<string, unknown>;
-    return receipt.containerId === options.containerId && receipt.imageId === options.imageId
-      && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false;
-  } catch { return false; }
+    const receipt = await readDeadlineRecord(join(directory, 'grant-' + grant.assignment.attemptId, 'deadline-' + options.containerId + '.json.receipt.json')) as Record<string, unknown>;
+    if (receipt.containerId === options.containerId && receipt.imageId === options.imageId
+      && receipt.expiresAt === grant.expiresAt && receipt.state === 'stopped' && receipt.pid === 0 && receipt.running === false) return receipt;
+  } catch { /* No usable stop evidence. */ }
+}
+
+async function hasStoppedReceipt(...args: Parameters<typeof readStoppedReceipt>): Promise<boolean> {
+  return !!await readStoppedReceipt(...args);
 }
 
 // Do not grant another assignment while the maintenance process reads HOME.
@@ -264,6 +267,24 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     async authorizeInteraction(actual, signal) {
       if (closed || existing(actual)?.phase !== 'running') return null;
       return this.authorize(actual, signal);
+    },
+    async deadlineStopped(actual, signal) {
+      // Guest evidence cannot speak for its host. Never allocate or re-arm here.
+      if (closed || options.workspaceModelKey) return false;
+      const grant = existing(actual);
+      if (!grant || grant.phase !== 'running' || grant.expiresAt > Date.now()) return false;
+      const current = stopAuthority(actual);
+      if (!current) return false;
+      const receipt = await readStoppedReceipt(directory, options, grant);
+      if (!receipt || receipt.version !== 1 || receipt.reason !== 'execution_deadline'
+        || receipt.attemptId !== actual.attemptId || !Number.isSafeInteger(receipt.enforcedAt)
+        || !Number.isSafeInteger(receipt.observedAt) || Number(receipt.enforcedAt) < grant.expiresAt
+        || Number(receipt.observedAt) < Number(receipt.enforcedAt) || Number(receipt.observedAt) > Date.now()) return false;
+      const armed = await readDeadline(join(grantDirectory(actual), 'deadline-' + options.containerId + '.json'));
+      if (!sameAssignment(armed.assignment, actual) || armed.expiresAt !== grant.expiresAt || !armed.awaitStart
+        || armed.containerId !== options.containerId || armed.imageId !== options.imageId) return false;
+      const state = await current.inspectRuntime(signal);
+      return !state.running && state.pid === 0 && !closed && active()?.assignment.attemptId === actual.attemptId;
     },
     async authorizeStop(actual, signal) {
       const current = stopAuthority(actual);

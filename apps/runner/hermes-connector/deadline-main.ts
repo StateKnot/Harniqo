@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { open, rename } from 'node:fs/promises';
+import { link, open, rename, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { parseAssignmentIdentity } from '../../control-plane/workbench-connector/protocol.ts';
@@ -50,6 +50,7 @@ try {
   });
   if (process.connected) process.disconnect();
   let started = initial === 'running';
+  let enforcedAt: number | undefined;
   for (;;) {
     try {
       let observed = await state();
@@ -59,7 +60,9 @@ try {
         if (marker) { started = true; await marker.close(); }
       }
       if (observed === 'running' && (interrupted || Date.now() >= grant.expiresAt)) {
+        const requestedAt = interrupted ? undefined : Date.now();
         await docker(['container', 'stop', '--time', '1', grant.containerId]);
+        enforcedAt = requestedAt;
         observed = await state();
       }
       if (observed !== 'running' && (!grant.awaitStart || started || interrupted || Date.now() >= grant.expiresAt)) {
@@ -69,11 +72,20 @@ try {
         try {
           await handle.writeFile(JSON.stringify({
             version: 1, containerId: grant.containerId, imageId: grant.imageId, expiresAt: grant.expiresAt,
+            ...(observed === 'stopped' && enforcedAt !== undefined ? {
+              reason: 'execution_deadline', attemptId: assignment.attemptId, enforcedAt,
+            } : {}),
             observedAt: Date.now(), state: observed, ...(observed === 'stopped' ? { pid: 0, running: false } : {}),
           }));
           await handle.sync();
         } finally { await handle.close(); }
-        await rename(temporary, receipt);
+        // A second observer after connector restart must not erase enforcement evidence.
+        if (enforcedAt !== undefined && observed === 'stopped') await rename(temporary, receipt);
+        else {
+          try { await link(temporary, receipt); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+          finally { await unlink(temporary); }
+        }
         const directory = await open(dirname(file), 'r');
         try { await directory.sync(); } finally { await directory.close(); }
         break;
