@@ -7,6 +7,17 @@ import { join } from 'node:path';
 import { WorkbenchAccessError } from './index.ts';
 
 export function disconnectReceipt(server, observed, platform) {
+  if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-dataset') {
+    server.addHook('onSend',async (request,reply,payload)=>{
+      const path=request.url.split('?')[0];
+      if(request.method==='POST' && path.endsWith('/runs')) observed.posts++;
+      if(request.method==='POST' && path.endsWith('/datasets')) observed.publications=(observed.publications??0)+1;
+      if(request.method==='GET' && path.includes('/datasets/') && reply.statusCode===200)
+        observed.dataset=path.split('/').at(-1);
+      return payload;
+    });
+    return;
+  }
   if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-version') {
     // Let the actual desktop negotiate and load the authorized session.
     // Change only this disposable site's minimum. The production handshake
@@ -67,7 +78,8 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     'HARNIQO_TEST_USERNAME','HARNIQO_TEST_PASSWORD_FILE','HARNIQO_TEST_CERT','HARNIQO_TEST_CHROME'];
   const env=Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
   const mode=process.env.HARNIQO_TEST_RECEIPT_MODE;
-  const phases=mode==='--installed-version' ? ['version'] : mode==='--installed-lookup' ? ['live'] : ['submit','recover'];
+  const phases=mode==='--installed-dataset' ? ['dataset'] : mode==='--installed-version' ? ['version']
+    : mode==='--installed-lookup' ? ['live'] : ['submit','recover'];
   for(const phase of phases) {
     const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:38000,killSignal:'SIGKILL',env:{
       ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
@@ -86,8 +98,8 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     assert.equal(code,0);
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
       runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,workbench:{
-        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:phase==='recover'||phase==='version'?0:1,
-        observed:phase==='version'?'upgrade_required':phase==='submit'?'unconfirmed':observed.run,
+        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:['recover','version','dataset'].includes(phase)?0:1,
+        observed:phase==='dataset'?observed.dataset:phase==='version'?'upgrade_required':phase==='submit'?'unconfirmed':observed.run,
       }}});
     const {rows:[counts]}=await admin.query(`SELECT
       (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
@@ -95,7 +107,23 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
       (SELECT count(*) FROM harniqo.run_events)::int AS events,
       (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
       (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`);
-    if (phase==='version') {
+    if (phase==='dataset') {
+      const {rows}=await admin.query(`SELECT id,version,previous_id,sha256,confidential,task_count
+        FROM harniqo.dataset_versions WHERE project_id=$1 AND name='Harniqo Starter 20' ORDER BY version`,[profile.projectId]);
+      assert.equal(rows.length,2);
+      const [first,second]=rows;
+      assert.equal(first.previous_id,null);
+      assert.equal(second.previous_id,first.id);
+      assert.notEqual(first.sha256,second.sha256);
+      assert.deepEqual(rows.map(v=>[v.version,v.confidential,v.task_count]),[[1,false,20],[2,true,20]]);
+      assert.deepEqual(observed,{posts:0,lookups:0,publications:2,dataset:first.id});
+      assert.deepEqual(counts,{commands:0,runs:0,events:0,jobs:0,holds:0});
+      const {rows:[totals]}=await admin.query(`SELECT
+        (SELECT count(*) FROM harniqo.dataset_publications)::int AS publications,
+        (SELECT count(*) FROM harniqo.experiment_manifests)::int AS experiments`);
+      assert.deepEqual(totals,{publications:2,experiments:0});
+      Object.assign(counts,totals,{reopened:first.version,latest:second.version});
+    } else if (phase==='version') {
       assert.deepEqual(observed,{raised:true,rejected:true,explained:true,posts:0,lookups:0});
       assert.deepEqual(counts,{commands:0,runs:0,events:0,jobs:0,holds:0});
     } else {

@@ -37,6 +37,14 @@ bash deploy/identity/qualify-keycloak.sh bash -c '
 bash deploy/identity/qualify-session.sh --installed-version "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
 ```
 
+### 安装版任务集复用（M6-01）
+
+使用上面的临时外部身份站点和干净提交的安装包。脚本在空项目中发布项目可见的 v1 和保密的 v2，重新载入原示例后从预览打开 v1。核对界面、读取回执和数据库版本链，要求只有两次发布，实验、运行和预算预留均为零。
+
+```sh
+bash deploy/identity/qualify-session.sh --installed-dataset "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
+```
+
 ### 安装版跨重启找回提交（M1-06 / AC-04）
 
 按上面的外部身份环境准备，使用与当前干净提交一致、已核验来源的内部安装包。将参数换成安装版可执行文件的绝对路径。

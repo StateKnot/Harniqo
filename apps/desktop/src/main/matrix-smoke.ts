@@ -6,8 +6,8 @@ type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
 
 // Preflight only. Publish the bundled MIT sample in an empty qualification
 // project, then save two unstarted exploratory manifests. No Run is submitted.
-type MatrixStep = 'IMPORT' | 'PUBLISH' | 'BASELINE' | 'EXPLORE' | 'SAVE' | 'RECHECK' | 'RESAVE';
-async function matrix(targets: Fixture['targets'], action: MatrixStep, source?: string) {
+type MatrixStep = 'IMPORT' | 'PUBLISH' | 'REVISE' | 'REUSE' | 'BASELINE' | 'EXPLORE' | 'SAVE' | 'RECHECK' | 'RESAVE';
+async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, source?: string) {
   const wait = async <T>(read: () => T) => {
     const end = performance.now() + 18000;
     while (performance.now() < end) {
@@ -47,6 +47,38 @@ async function matrix(targets: Fixture['targets'], action: MatrixStep, source?: 
     await wait(() => panel.querySelector('.experiment-editor'));
     return;
   }
+  if (action === 'REVISE' || action === 'REUSE') {
+    await click('载入 20 项示例');
+    const text = await wait(() => {
+      const box = panel.querySelector<HTMLTextAreaElement>(':scope > fieldset textarea');
+      return box?.value.includes('Harniqo Starter 20') ? box : undefined;
+    });
+    if (action === 'REVISE') {
+      const copy = JSON.parse(text.value);
+      copy.confidential = true;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, JSON.stringify(copy));
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+      await wait(() => JSON.parse(text.value).confidential === true);
+    }
+    await click('校验并预览');
+    const preview = await wait(() => panel.querySelector(':scope > fieldset > section'));
+    if (action === 'REVISE') {
+      if (!preview.textContent?.includes('保密，仅维护者可预览')) throw new Error();
+      preview.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+      await click('发布任务集 v2');
+      await wait(() => panel.querySelector('.experiment-editor'));
+      return;
+    }
+    const id = preview.textContent?.match(/版本 ID · ([a-f0-9-]{36})/u)?.[1];
+    if (!id || !preview.textContent?.includes(sample) || button('发布任务集 v1')) throw new Error();
+    await click('打开已发布版本 v1');
+    await wait(() => panel.querySelector('.experiment-editor'));
+    const shown = panel.querySelector('[aria-label="已选任务集版本"]');
+    if (!shown?.textContent?.includes(id) || !shown.textContent.includes(sample)
+      || !shown.textContent.includes('项目成员可预览') || shown.querySelectorAll('article option').length !== 20) throw new Error();
+    return id;
+  }
+  if (!targets) throw new Error();
   const editor = panel.querySelector('.experiment-editor')!;
   if (action === 'BASELINE' || action === 'EXPLORE') {
     const form = editor.querySelector('fieldset')!;
@@ -103,13 +135,17 @@ async function matrix(targets: Fixture['targets'], action: MatrixStep, source?: 
   if (keys.size !== 180) throw new Error();
 }
 
-export async function inspectMatrix(window: BrowserWindow, { targets }: Fixture) {
-  const steps: MatrixStep[] = ['IMPORT', 'PUBLISH', 'BASELINE', 'EXPLORE', 'SAVE', 'RECHECK', 'RESAVE'];
+export async function inspectMatrix(window: BrowserWindow, fixture: Fixture | null) {
+  const targets = fixture?.targets ?? null;
+  const steps: MatrixStep[] = targets
+    ? ['IMPORT', 'PUBLISH', 'BASELINE', 'EXPLORE', 'SAVE', 'RECHECK', 'RESAVE']
+    : ['IMPORT', 'PUBLISH', 'REVISE', 'REUSE'];
   let original: string | undefined;
   for (const action of steps) {
     const args = JSON.stringify([targets, action, original]);
     try {
       const id = await window.webContents.executeJavaScript('(' + matrix.toString() + ')(...' + args + ')', true);
+      if (action === 'REUSE' && id) return { dataset: id };
       if (action === 'SAVE') original = id;
       if (action === 'RESAVE' && original && id && id !== original) return { original, rerun: id };
     } catch {
