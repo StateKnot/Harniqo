@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { rootCertificates } from 'node:tls';
 import { runtime } from './openclaw-entrypoint.mjs';
 
 test('dedicated Gateway pins one model, limits tools and leaves credentials out of configuration',()=>{
@@ -21,6 +22,20 @@ test('dedicated Gateway pins one model, limits tools and leaves credentials out 
   assert.throws(()=>runtime(model,key,'',model.model));
   assert.throws(()=>runtime({...model,base_url:'http://example.invalid'},key,token,model.model));
   assert.throws(()=>runtime({...model,tools:['exec']},key,token,model.model));
+});
+
+test('dedicated Gateway accepts one explicit CA without relaxing transport or writing it to the native profile',()=>{
+  const input={model:'private',base_url:'https://provider.test/v1'};
+  const prepare=model=>runtime(model,randomUUID(),randomUUID(),input.model);
+  const ca=rootCertificates[0];
+  assert.equal(prepare(input).gatewayCa,undefined);
+  const {config,gatewayCa}=prepare({...input,gateway_ca_pem:ca});
+  assert.equal(gatewayCa,new X509Certificate(ca).toString());
+  assert.ok(!JSON.stringify(config).includes('CERTIFICATE'));
+  for (const value of [null,42,'','/tmp/file',ca+'\n'+ca,ca+'\nother']) {
+    assert.throws(()=>prepare({...input,gateway_ca_pem:value}));
+  }
+  assert.throws(()=>prepare({...input,gateway_ca_pem:ca,base_url:'http://provider.test'}));
 });
 
 import { mkdtemp, mkdir, readFile, realpath, rm } from 'node:fs/promises';

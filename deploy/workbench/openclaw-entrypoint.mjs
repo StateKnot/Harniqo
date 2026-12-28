@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { lstatSync, renameSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { nativeConfiguration, privateFile } from '../qualification/openclaw/entrypoint.mjs';
 
@@ -14,7 +14,17 @@ export function runtime(model,key,token,expectedModel,approval=false) {
   if (typeof expectedModel!=='string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(expectedModel)
     || model?.model!==expectedModel || typeof key!=='string' || !/^[!-~]{1,8192}$/u.test(key)
     || typeof token!=='string' || !/^[A-Za-z0-9_-]{32,128}$/u.test(token)) throw Error('invalid_gateway_inputs');
-  const config=nativeConfiguration(model);
+  const {gateway_ca_pem:pem,...provider}=model;
+  let gatewayCa;
+  if (pem!==undefined) {
+    const body=typeof pem==='string' && /^-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)-----END CERTIFICATE-----$/u.exec(pem.trim());
+    if (!body) throw Error('invalid_gateway_ca');
+    const cert=new X509Certificate(pem);
+    // Reject trailing data and re-encode only the parsed public certificate.
+    if (!cert.ca || cert.raw.toString('base64')!==body[1].replace(/[\r\n]/gu,'')) throw Error('invalid_gateway_ca');
+    gatewayCa=cert.toString();
+  }
+  const config=nativeConfiguration(provider);
   config.commands={text:false,native:false,nativeSkills:false};
   if (approval) {
     config.tools.toolSearch=false;
@@ -24,7 +34,7 @@ export function runtime(model,key,token,expectedModel,approval=false) {
       entries:{'harniqo-output':{enabled:true}}};
   }
   return {
-    config,
+    config,gatewayCa,
     env:{
       PATH:'/usr/local/bin:/usr/bin:/bin',HOME:home,OPENCLAW_STATE_DIR:home,OPENCLAW_CONFIG_PATH:path,
       OPENCLAW_AGENT_DIR:home+'/agents/main/agent',OPENCLAW_NO_AUTO_UPDATE:'1',
@@ -105,8 +115,13 @@ function launch() {
     const stat=lstatSync(dir);
     if (!stat.isDirectory() || stat.uid!==process.getuid() || (stat.mode & 0o077)) throw Error('invalid_gateway_directory');
   }
-  const {config,env}=runtime(JSON.parse(privateFile('/run/config/model.json')),
+  const {config,env,gatewayCa}=runtime(JSON.parse(privateFile('/run/config/model.json')),
     privateFile('/run/secrets/model-api-key',8192).trim(),privateFile('/run/secrets/api-token',1024).trim(),process.argv[2],approval);
+  if (gatewayCa) {
+    const ca='/tmp/harniqo-model-ca-'+randomUUID()+'.pem';
+    writeFileSync(ca,gatewayCa,{mode:0o600,flag:'wx'});
+    env.NODE_EXTRA_CA_CERTS=ca;
+  }
   if (pairing) config.gateway.bind='loopback';
   const temp=path+'.'+randomUUID();
   writeFileSync(temp,JSON.stringify(config)+'\n',{mode:0o600,flag:'wx',flush:true});

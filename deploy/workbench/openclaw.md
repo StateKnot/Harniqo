@@ -15,6 +15,8 @@ This development profile serves one pre-bound Session per identity and workspace
 | `ca.pem`, `connector.pem`, `connector.key`, `worker.pem`, `worker.key` | Distinct server and client certificates issued directly by this CA and matching keys. Include IP SAN 127.0.0.1 on the server. |
 | `deployment.json` | Exactly `imageId`, `networkId`, `nativePort` and `connectorPort`. Use the full release ID reported by the local Docker image store (either pinned ID above), the full 64-hex ID of a dedicated bridge restricted by host egress controls to the approved provider, and two different loopback ports. |
 
+For an HTTPS model gateway with a private CA, add `gateway_ca_pem` to `model.json` before preparing the deployment. Supply one PEM-encoded public CA certificate with standard line wrapping. Keep the signing key outside the deployment. The complete model file (up to 16 KiB) is covered by the deployment digest. Changing the CA requires a fresh deployment. The Gateway child process loads this additional CA from its private container tmpfs. It applies to the process, so keep the bridge egress restriction to the approved provider. The host trust store and Worker mTLS configuration stay unchanged.
+
 ## Prepare and register
 
 Run from the repository root on the Linux amd64 host using the repository Node toolchain and installed control-plane dependencies. Set `private` to the dedicated directory above and `registry` to the Worker's existing private `managedTargetsDirectory`. The worker and connector share this host. A separate installation needs distinct credentials and an independent directory.
