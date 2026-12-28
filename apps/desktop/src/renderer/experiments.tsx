@@ -1,7 +1,7 @@
 import {approvalRequirement} from '@harniqo/client/execution-requirements';
 import {experimentBudgetGaps} from '../shared/experiment-budget';
 import {experimentProgress,experimentSave,type SaveLookup} from './experiment-control';
-import { CandidateVersion } from './runtime-catalog';
+import { CandidateVersion, VersionSummary } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react';
@@ -252,6 +252,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   const [candidate,setCandidate]=useState(0);
   const [repetition,setRepetition]=useState(0);
   const {draft,candidates,tasks,trials,eligible,budget,dataset}=plan;
+  const filterControl=useRef<HTMLSelectElement>(null);
+  const excluded=draft.purpose==='baseline' ? candidates.flatMap(({pin,issues},index)=>{
+    if(!pin || !issues.includes('release')) return [];
+    const number=index+1;
+    const count=trials.filter(t=>t.candidate===number && t.issues.includes('release')).length;
+    return [{pin,number,count}];
+  }) : [];
   const gaps=experimentBudgetGaps(plan);
   const otherBlockers=plan.blockers.filter(b=>!gaps.some(g=>g.blocker===b));
   const taskName=(n:number)=>tasks[n-1]!.id??'保密任务 '+n;
@@ -300,6 +307,17 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         {otherBlockers.map(b=><li key={b}>{blockers[b]}</li>)}
       </ul>
     </div>}
+    {excluded.length>0 && <section aria-label="发布阶段受限的候选">
+      <p>正式基线只接受目录稳定版。以下候选的试验保留在计划中，不会派发。
+        {draft.rerun_of || denied ? '要更换候选，请新建实验并重新预检。' : '请在上方改选稳定版部署，再点「预检实验」。'}</p>
+      <ul>{excluded.map(({number,pin,count})=><li key={number}>
+        <bdi>{pin.name}</bdi> · <VersionSummary item={pin}/>{' '}
+        <button type="button" onClick={()=>{
+          setFilter('issue-release');setCandidate(number);setTask(0);setRepetition(0);setPage(0);
+          filterControl.current?.focus();
+        }}>查看候选 {number} 的 {count} 项试验</button>
+      </li>)}</ul>
+    </section>}
     {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{
       const count=trials.filter(t=>t.candidate===i+1&&!t.issues.length).length;
       return <details key={session_id}>
@@ -320,7 +338,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     </div>}
     <details><summary>任务输入与评分版本</summary><pre>{JSON.stringify(tasks,null,2)}</pre></details>
     <div className="matrix-filters">
-    <label>计划明细<select value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
+    <label>计划明细<select ref={filterControl} value={filter} onChange={e=>{setPage(0);setFilter(e.currentTarget.value as typeof filter);}}>
       <option value="all">全部试验</option><option value="incompatible">仅不兼容</option><option value="approval">要求审批</option>
       {issues.length>0&&<optgroup label="不兼容原因">{issues.map(issue=>
         <option key={issue} value={'issue-'+issue}>{labels[issue]} · {subset.filter(t=>t.issues.includes(issue)).length} 项</option>

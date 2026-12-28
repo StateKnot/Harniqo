@@ -4052,6 +4052,15 @@ async function configureDatasets() {
   const onlyFirst=root.querySelector<HTMLSelectElement>('.experiment-matrix select[aria-label="筛选候选"]')!;
   onlyFirst.value='1';onlyFirst.dispatchEvent(new Event('change',{bubbles:true}));
   await until('exclusion follows candidate filter',()=>textIncludes('发布阶段不匹配 · 0 项')&&textIncludes('没有匹配项。'));
+  const releases=root.querySelector('[aria-label="发布阶段受限的候选"]');
+  if(releases?.querySelectorAll('button').length!==1 || !releases.textContent?.includes('Service B · octop 1.0')
+    || !releases.textContent.includes('目录预览版') || !releases.textContent.includes('目录稳定版'))
+    throw Error('baseline must identify the excluded release and how to replace it');
+  click('查看候选 2 的 60 项试验');
+  await until('navigate to original excluded trials without modifying baseline',()=>onlyFirst.value==='2'
+    && issue.value==='issue-release' && document.activeElement===issue && textIncludes('匹配 60 / 180')
+    && root.querySelector('.experiment-matrix tbody tr')?.firstElementChild?.textContent==='4'
+    && purpose.value==='baseline' && !enabled('确认保存实验'));
   if(confirmed||controlPosts.length) throw Error('a blocked preflight must not create or start an experiment');
   limits('1','','');
   purpose.value='exploratory';purpose.dispatchEvent(new Event('change',{bubbles:true}));

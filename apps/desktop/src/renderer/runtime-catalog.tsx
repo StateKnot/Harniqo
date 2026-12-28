@@ -19,7 +19,7 @@ type Message=(code:string)=>string;
 
 type Version = Pick<RuntimeRelease,'harness'|'harness_version'|'adapter_version'|'stage'|'integration_mode'|'profile'|'stop_guarantee'>;
 
-function VersionSummary({item}:{item:Version}) {
+export function VersionSummary({item}:{item:Version}) {
   return <><bdi>{item.harness} {item.harness_version}</bdi> · {stages[item.stage]} · {modes[item.integration_mode]} · {profiles[item.profile]}</>;
 }
 
