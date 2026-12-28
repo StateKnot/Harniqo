@@ -1,0 +1,47 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-03",
+  "related": [
+    "M1-06",
+    "M8-02",
+    "AC-02",
+    "AC-25"
+  ],
+  "phase": "集中验收 · 登录检查冷启动失败与受控复验",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "bac965f4193bd5faa988091c7486925a024be333",
+  "source": "882396ab918918f3267a85752d2bd65e338524f5",
+  "previous_source": "966c3ce6c7137dd55e86a68088fed3cccc5b2c70",
+  "failed_jobs": [
+    {
+      "run": 52341112433,
+      "job": 161884407288,
+      "source": "bac965f4193bd5faa988091c7486925a024be333",
+      "observed": "Ubuntu 24.04 安装后的首次浏览器登录返回 LOGIN_SMOKE_FAILED。未到指令用例。未记录更细原因。"
+    },
+    {
+      "run": 52342547568,
+      "job": 161889381218,
+      "source": "268933634ce1f808ce9ca630f310a29090efe2de",
+      "observed": "与 966c3ce6 同应用及脚本的 Ubuntu 单项复验。HTTP 发现后浏览器辅助进程在 startup 阶段失败，未到授权页。"
+    }
+  ],
+  "controlled_checks": [
+    "macOS arm64、Node 24.22.1、隔离 Chrome、临时回环 Keycloak 26.8.2。只在验收浏览器首次读取自身初始标签列表时注入空结果，原脚本在 startup 阶段失败。等待首次页面后桌面授权和回调成功。",
+    "先返回空列表，再将下一次列表读取延迟 1750 毫秒，原 1500 毫秒单步超时复现登录失败。改为共用原 13 秒总期限后，相同条件下浏览器登录和回调成功。未重发授权或修改正式身份策略。",
+    "脚本语法及 diff 检查通过。安装版检查失败时记录发现方式及固定阶段，临时文件随站点清除。"
+  ],
+  "limits": [
+    "两次受控用例可复现启动阶段失败。既有日志无法确认托管运行机的具体失败原因。Ubuntu 后续结果单独核对，前次通过不覆盖失败提交。",
+    "没有更新日用安装包或常驻服务。"
+  ],
+  "private_log_sha256": {
+    "diag-161884407288.log": "f94b95a731652471b1421e0fa83a906635d3ec741d8079aef6d8c5f8c6813773",
+    "diag-161889381218.log": "abd6ebef662a0b092a4eea710b66db41e1a56be665b65392caa26f7c637f9b25",
+    "startup-red.log": "fe144ac7589a305515910b3347ee50e4dc3e73797cf22a9262a3725d5e88dc38",
+    "startup-green.log": "f6f22a202b18b5e036a4e0f1c5b01c823c30706c668824b53806402a39bb0c91",
+    "handshake-red.log": "5e40a08db5fd55bae5b5b09bb885ff8b3fc14eb3d882f8918f259e534dff863b",
+    "handshake-green.log": "f6f22a202b18b5e036a4e0f1c5b01c823c30706c668824b53806402a39bb0c91"
+  }
+}
