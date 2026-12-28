@@ -8,17 +8,18 @@ Use this path for a running, authenticated OpenCode 1.19.5 provider on Linux amd
 
 ### Provider requirements
 
-Use the pinned image and the [existing read-only input mounts](../qualification/opencode/README.md) on the provider host. The provider must enable response validation **before** enrollment. With this repository checked out at a reviewed commit, add these two read-only binds to the provider's container definition. Use the same image and keep its existing resource, identity, TLS and workspace restrictions.
+Use the pinned image and the [existing read-only input mounts](../qualification/opencode/README.md) on the provider host. The provider must enable response validation **before** enrollment. With this repository checked out at a reviewed commit, add these three read-only binds to the provider's container definition. Use the same image and keep its existing resource, identity, TLS and workspace restrictions.
 
 ```sh
 --mount "type=bind,src=$PWD/deploy/workbench/opencode-provider.py,dst=/opt/harniqo/opencode-provider.py,readonly" \
 --mount "type=bind,src=$PWD/deploy/workbench/opencode-model-guard.mjs,dst=/opt/harniqo/opencode-model-guard.mjs,readonly" \
+--mount "type=bind,src=$PWD/deploy/workbench/model-stream.mjs,dst=/opt/harniqo/model-stream.mjs,readonly" \
 --entrypoint python3 "$image" /opt/harniqo/opencode-provider.py
 ```
 
 The provider keeps its own `model.json` and credentials. Use a dedicated upstream that returns the exact configured model in every OpenAI-compatible SSE data chunk and ends with `[DONE]`. The hook buffers at most 2 MiB per response before releasing text or tool calls. This delays first output. Unexpected group labels, missing model IDs, incomplete streams and mixed model responses fail closed. An unavailable plugin leaves the upstream route disabled. Enrollment and authorization check the provider's active configuration. Keep this HTTP API private to the provider-side account.
 
-The configuration marker is a compatibility check within a trusted operator boundary. Record the image, both mounted file hashes and independent upstream evidence for release review. A configured group ID can only confirm the group label. Matching model labels cannot prove model weights, billing or upstream cancellation. The managed profile installs the same guard during preparation.
+The configuration marker is a compatibility check within a trusted operator boundary. Record the image, the three mounted file hashes and independent upstream evidence for release review. A configured group ID can only confirm the group label. Matching model labels cannot prove model weights, billing or upstream cancellation. The managed profile installs the same guard during preparation.
 
 ### Enroll the connector
 
@@ -48,7 +49,7 @@ Confirm the pinned release and readiness before reopening admission. Draining bl
 
 ## Prepare a managed dedicated Server
 
-Preparation adds both [provider files](#provider-requirements) from this checkout as read-only mounts and checks the running guard before creating a Session. Keep the release checkout at its original absolute path. Both startup and execution depend on it. Use the same exact-model streaming requirements for tool and text responses.
+Preparation adds the three [provider files](#provider-requirements) from this checkout as read-only mounts and checks the running guard before creating a Session. Keep the release checkout at its original absolute path. Both startup and execution depend on it. Use the same exact-model streaming requirements for tool and text responses.
 
 Drain pre-guard deployments on their original revision before updating the connector. The new managed profile refuses to run a legacy container with the previous entrypoint or missing guard mounts. Preserve the original pinned checkout, container and state for recovery. Provision a new deployment, verify its release and model route, and reopen admission only after validation. Do not rebind an existing Session to a new container.
 

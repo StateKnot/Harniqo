@@ -123,10 +123,15 @@ function launch() {
     env.NODE_EXTRA_CA_CERTS=ca;
   }
   if (pairing) config.gateway.bind='loopback';
+  else {
+    env.HARNIQO_GUARD_BASE=config.models.providers.harniqo.baseUrl;
+    env.HARNIQO_GUARD_MODEL=process.argv[2];
+  }
   const temp=path+'.'+randomUUID();
   writeFileSync(temp,JSON.stringify(config)+'\n',{mode:0o600,flag:'wx',flush:true});
   renameSync(temp,path);
-  const child=spawn(process.execPath,['/app/openclaw.mjs','gateway','--port','18789','--bind',pairing?'loopback':'lan'],
+  const preload=pairing?[]:['--import=/opt/harniqo/deploy/workbench/openclaw-model-guard.mjs'];
+  const child=spawn(process.execPath,[...preload,'/app/openclaw.mjs','gateway','--port','18789','--bind',pairing?'loopback':'lan'],
     {env,stdio:pairing?'ignore':'inherit'});
   let paired=false;
   if (pairing) pairDevice(process.stdin,process.stdout,ok=>{

@@ -6,7 +6,7 @@ export const openCodeCommand='/opt/harniqo/opencode-provider.py';
 const providerDirectory=join(import.meta.dirname,'../../../deploy/workbench');
 export function openCodeLayout(root:string,privateCa=false) {
   return [
-    ...['opencode-provider.py','opencode-model-guard.mjs'].map(name=>({
+    ...['opencode-provider.py','opencode-model-guard.mjs','model-stream.mjs'].map(name=>({
       Source:join(providerDirectory,name),Destination:'/opt/harniqo/'+name,RW:false,
     })),
     {Source:join(root,'home'),Destination:'/data/opencode',RW:true},

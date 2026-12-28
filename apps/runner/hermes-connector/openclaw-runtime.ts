@@ -10,7 +10,7 @@ export function openClawLayout(root:string,model:string,approval:boolean) {
     {Source:join(root,'model.json'),Destination:'/run/config/model.json',RW:false},
     {Source:join(root,'model-api-key'),Destination:'/run/secrets/model-api-key',RW:false},
     {Source:join(root,'native-api-token'),Destination:'/run/secrets/api-token',RW:false},
-    ...[entry,profile].map(path=>({Source:join(repo,path),Destination:'/opt/harniqo/'+path,RW:false})),
+    ...[entry,profile,'deploy/workbench/openclaw-model-guard.mjs','deploy/workbench/model-stream.mjs'].map(path=>({Source:join(repo,path),Destination:'/opt/harniqo/'+path,RW:false})),
     ...(approval?[{Source:join(repo,'deploy/workbench/openclaw-output'),Destination:'/opt/harniqo/harniqo-output',RW:false}]:[]),
   ];
   return {mounts,cmd:['/opt/harniqo/'+entry,model,...(approval?['--approve-outputs']:[])]};
