@@ -156,9 +156,53 @@
       }
     ]
   },
+  "broker_host_stop": {
+    "source": "919a03fbb76df070c565e47a68d2c34f3bfd79f5",
+    "method": "Real ResourceBroker with independent disposable issuer and journal keys, direct Python calls, one preallocated disk, production workspace profile on KVM, transient isolated /30 network and a per-VM nwfilter. No worker or user requests. The two launches share a workspace and resource UUID.",
+    "lease_seconds": 24,
+    "first_generation": 1,
+    "watcher_after_broker_reopen": true,
+    "expiry_cause": "lease_expired_during_observation",
+    "absence_observed_after_expiry_ms": 1144,
+    "next_generation": 2,
+    "distinct_domain_runtime_ids": true,
+    "repeat_ensure_kept_domain_each_time": true,
+    "limits_checked_each_time": true,
+    "late_first_stop": "assignment_conflict",
+    "second_domain_remained_running": true,
+    "second_stop": "stop_intent",
+    "proof_method_both": "libvirt_destroy_then_absent",
+    "identity_and_signature_checked_both": true,
+    "proofs_replayed_after_reopen": true,
+    "private_proof_sha256": [
+      "0e20d87bbe2938bd963a129f46ae80980c641e84affc6578bcb71ab3db1a9173",
+      "8b8cd34ea330184c17f53a46eb72607ceda7048160431865b986dbd84425ae47"
+    ],
+    "domain_network_filter_inventory_restored": true,
+    "preflight_failure": "First disposable seed lacked the required broker read ACL. Rebuilt with the production prepare_seed_access helper before boot. No permission checks were disabled.",
+    "preflight_log_sha256": "c89abfd381cf0627688124366e7bc6b2ec3fc2f3778f622f1204ff2051748ff3",
+    "probe_sha256": "30a0db1d78df50158da22426fff11af3aa2c6677c532d58143d2e8b5e93b4478",
+    "log_sha256": "547bbf0530932a425dae4924eebab56b92d3324c6ddc249c24907bf132e70326"
+  },
   "remaining": [
-    "The resume pair used a controller and one workspace. The separate two-workspace capacity run exercised local file isolation and the guest data volume only. Managed cross-organization authorization, signed host stop, reassignment and production egress remain open.",
+    "Separate probes cover a controller/workspace file transfer, local filesystem separation and capacity of two independent guests, and a real Broker expiry and same-workspace reassignment. Managed cross-organization authorization, controlled production model egress and Supervisor-to-platform stop proof handling still require integrated verification.",
     "No live model or installed file submission. The existing site still runs its original release without the new file API. The macOS internal install verified HTTP discovery only.",
     "A migration rehearsal is not a coordinated recovery point, rollback or production upgrade."
-  ]
+  ],
+  "contracts": {
+    "local_source": "919a03fbb76df070c565e47a68d2c34f3bfd79f5",
+    "mac": "arm64 macOS 26.6.2 Python 3.12.13, hash-locked requirements, scripts/contracts/validate.py",
+    "result": "passed",
+    "fixture_count": 631,
+    "transition_cases": 15,
+    "report_sha256": "7e2ad75e647a3b727fd13136c0781c3e091b902b0cf620498bdf0f6fca8b9ee0",
+    "previous_ci": {
+      "source": "f79ee11243d8fa710fed3bff9204f937a0e29052",
+      "desktop_run": 52199721289,
+      "desktop": "success",
+      "contract_run": 52199721307,
+      "contract": "failure",
+      "details": "Windows and Ubuntu passed. Hosted macOS 15 job 161418477735 was cancelled before runner acquisition. Local evidence does not replace the hosted result."
+    }
+  }
 }
