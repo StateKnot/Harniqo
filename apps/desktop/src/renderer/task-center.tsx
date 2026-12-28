@@ -143,7 +143,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
 type TaskCenterProps = Actions & {
   projectId: string | undefined;
   archiveVersion?:number; removed?:(action:string)=>void;
-  labels:Labels; message:Message; children:ReactNode; changed:()=>void;
+  labels:Labels; message:Message; children:(openTask:(id:string)=>void)=>ReactNode; changed:()=>void;
 };
 
 // The project key owns navigation. Results and action handles must be fetched
@@ -169,10 +169,10 @@ export function TaskCenter({ready,...props}:TaskCenterProps & {ready:boolean}) {
 
 function TaskResults({navigation,projectId,labels,message,children,changed,stopControls,refreshHistory,archiveVersion,removed}:
   TaskCenterProps & {navigation:ReturnType<typeof useTaskNavigation>}) {
-  // A notification has its own lookup. Keep the original search draft, page
+  // Notifications and approvals share a separate lookup. Keep the original search draft, page
   // stack and selection, but reauthorize both views on each switch.
   const lookup = useTaskNavigation();
-  const noticeTarget = useRef('');
+  const lookupTarget = useRef('');
   const center = useRef<HTMLElement>(null);
   const {expanded,setExpanded,draft,setDraft,text,setText,filter,setFilter,pages,selected,setSelected} =
     lookup.expanded ? lookup : navigation;
@@ -190,7 +190,7 @@ function TaskResults({navigation,projectId,labels,message,children,changed,stopC
     setNotice('');
     setError('');
     setLast(undefined);
-    noticeTarget.current = id;
+    lookupTarget.current = id;
     lookup.pages.first();
     lookup.setFilter('all');
     lookup.setText(id);
@@ -233,8 +233,8 @@ function TaskResults({navigation,projectId,labels,message,children,changed,stopC
       setError(result.ok ? '' : result.error);
       if (result.ok) {
         // Search also matches command text. A mention of the ID in another
-        // command must never be presented as the notification's destination.
-        setPage(noticeTarget.current && text === noticeTarget.current
+        // command must never be presented as the requested task.
+        setPage(lookupTarget.current && text === lookupTarget.current
           ? {...result, items:result.items.filter(item=>item.id===text && item.projectId===projectId)}
           : result);
         setLast(Date.now());
@@ -317,6 +317,6 @@ function TaskResults({navigation,projectId,labels,message,children,changed,stopC
         </li>)}
       </ul><PageButtons pages={pages} next={page.nextCursor}/></>}
     </>}
-    <PendingInbox>{children}</PendingInbox>
+    <PendingInbox>{children(switchLookup)}</PendingInbox>
   </section>;
 }

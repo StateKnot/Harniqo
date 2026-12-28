@@ -1827,10 +1827,13 @@ async function approveOutputs() {
   const decisions: string[] = [];
   let releaseDecision!: () => void;
   const pendingDecision = new Promise<void>(resolve => { releaseDecision = resolve; });
+  const originalRead = window.harniqo.readHarnessRun;
+  let mayStop = true;
   const extra: Partial<DesktopInterface> = {
     listHarnessDeployments: async () => ({ ok: true, deployments: [] }),
+    readHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'waiting_approval',revision:2}}),
     listTasks: async () => ({ok:true, nextCursor:null, notificationsAvailable:false, unreadCount:1, items:[{
-      id:pending.runId, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:2,
+      id:pending.runId, mayStop, deploymentId, deploymentName:'报表', harness:'hermes', sessionId, projectId, revision:2,
       state:'waiting_approval', promptPreview:'发布报告', acceptedAt:new Date().toISOString(), unread:true,
     }]}),
     listQuestions: async () => ({ok:true,nextCursor:null,items:[{
@@ -1888,6 +1891,24 @@ async function approveOutputs() {
   await until('refreshed task list stays expanded', () => enabled('收起任务') && enabled('查看待办'));
   click('查看待办');
   await until('stale task cannot navigate to a completed or expired request',()=>textIncludes('仅显示当前账号有权处理的请求'));
+  click('查看对应任务');
+  await until('expired approval opens only its original task', () =>
+    root.querySelector('[aria-label="任务详情"] h4')?.textContent?.includes(pending.runId) === true
+    && enabled('取消运行') && enabled('返回原任务列表'));
+  if (decisions.join() !== 'deny,allow') throw Error('opening a stale request resent a decision');
+  click('返回原任务列表');
+  await until('approval lookup restores tasks', () => enabled('收起任务'));
+  mayStop = false;
+  const invalidated: DesktopInterface['listApprovals'] = async () => ({ok:true,nextCursor:null,
+    items:[{...pending,delivery:'invalidated',summary:'已失效的写入请求'}]});
+  Object.assign(api,{listApprovals:invalidated});
+  click('刷新审批');
+  await until('invalidated approval links to task', () => textIncludes('已失效的写入请求') && enabled('查看对应任务'));
+  click('查看对应任务');
+  await until('read-only lookup fetched the run', () => textIncludes('下发指令') && enabled('返回原任务列表')
+    && root.querySelector('[aria-label="任务详情"] h4')?.textContent?.includes(pending.runId) === true);
+  if (enabled('取消运行') || enabled('仅允许本次写入')) throw Error('read-only approval lookup exposed actions');
+  click('返回原任务列表');
   let revoked = false;
   let finishRead!: () => void;
   const delayedRead = new Promise<void>(resolve => { finishRead = resolve; });
@@ -1909,6 +1930,7 @@ async function approveOutputs() {
   if (textIncludes('保密附件') || textIncludes('仅允许本次写入')) throw Error('stale approval after permission loss');
   finishRead();
   tree.unmount();
+  Object.assign(api,{readHarnessRun:originalRead});
   return true;
 }
 

@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M3-03",
+    "M2-07"
+  ],
+  "cases": [
+    "AC-10",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "674ea37ddd6edd976174499355bca70b6e1bba3f",
+  "environment": "指定 Ubuntu amd64 主机，独立 PostgreSQL 与对象存储、测试身份、工作台 HTTPS API、共享 Worker、mTLS 连接器与三个专用原生容器。使用预览发布和受控的流式工具调用响应。未连接实际模型供应商。",
+  "reproduction": {
+    "source": "88b752ff8dae446ca5ea38ce30eabe2a493dfb06",
+    "initial_check": "最初校验程序对全部工具都按 text/plain 计算摘要。OpenCode 和 OpenClaw 实际为 application/octet-stream。更正校验后才进行以下判断。",
+    "failure": "OpenCode 的待审批进入 reconciling，原请求失效，合法操作返回 410。另一次在运行期间即转入核对，待办未生成。仅记录错误码和栈位置的诊断定位到 workbench-connector/index.ts:143。",
+    "run_sha256": [
+      "63c9d22c080fca579bb56145aa9d0b10a67248b40c321e422069bad81b3dd8fb",
+      "0edcc3c87e7681a11df7db6ae3f27000bb142473452a51c12ebbabba8097c8cb"
+    ],
+    "fix": "心跳协商期间打开执行句柄会读到空的能力集。现在等最新一次协商完成。协商失败仍禁止执行。新增并发用例修复前复现相同调用位置的 unavailable，修复后本机连接器 8 项及控制面类型检查通过。"
+  },
+  "approval": {
+    "procedure": "每个 Harness 在同一会话依次拒绝、允许、等待过期，检查同键提交与审批重放。核对摘要绑定执行尝试、文件名、媒体类型、字节数和内容哈希。检查参数不符与冲突操作返回 410。拒绝前撤销另一审批人的权限，核对其待办消失、操作返回 403。允许后按授权下载并核对哈希，未授权的任务提交、读取、审批和文件下载均返回 403。",
+    "expiry": "服务端期限 40 秒，超过期限后提交允许返回 410。三条过期审批都无派发、无回执。OpenCode 仍等待，未授权停止返回 403，用户停止及同键重放获受理，最终取消。Hermes 与 OpenClaw 继续返回受控文本，拒绝和超时均未发布文件。",
+    "attempts": 9,
+    "reconciling": 0,
+    "history_verified": 9,
+    "order": [
+      "deny",
+      "allow",
+      "expire"
+    ],
+    "published_per_target": [
+      0,
+      1,
+      0
+    ],
+    "audit_per_target": "明确拒绝和允许各派发一次、各收到一次回执。每次请求都记录两条 rejected。过期仅有 pending、expired 与 rejected。",
+    "targets": {
+      "hermes": {
+        "terminal": [
+          "succeeded",
+          "succeeded",
+          "succeeded"
+        ],
+        "events": [
+          12,
+          12,
+          12
+        ],
+        "download_bytes": 38,
+        "sha256": "1b58fa50021b55b9167b5bb28e0a71bf87094e067666803013f974c9422c2f24"
+      },
+      "openclaw": {
+        "terminal": [
+          "succeeded",
+          "succeeded",
+          "succeeded"
+        ],
+        "events": [
+          12,
+          12,
+          12
+        ],
+        "download_bytes": 40,
+        "sha256": "8f3c77cb3e41ab28efaef7d3809253bbd00f1392c94e4715300bc6562f3b85e2"
+      },
+      "opencode": {
+        "terminal": [
+          "failed",
+          "succeeded",
+          "cancelled"
+        ],
+        "events": [
+          10,
+          12,
+          8
+        ],
+        "download_bytes": 40,
+        "sha256": "8b1fadaf13abc198e1c8754b315fddc362c852019c3bd3003a7f5202f8eb581e"
+      }
+    },
+    "logs_sha256": {
+      "run": "d93619841b57e3f780e881e9930eaac936662722abf426ea2c5f851151baab65",
+      "model": "1bbb75b447b1261cb79863db03bfeb1accb3e4dc84d790d9f391099b57699738",
+      "database": "f9084a8d13374c0d50f678ccd0d0f8856ac0577471ced61cafed1d2607f2ed72"
+    }
+  },
+  "recovery": {
+    "procedure": "三种原生服务在同一项目同时等待批准。强制结束独立 Worker，确认退出后用原库和连接器启动新进程。重新读取待办并核对尝试与参数摘要，改用另一目标的尝试编号返回 410。批准后逐个下载核对。各自续聊发起第二次写入，向新请求提交上次的允许返回 410，复用原键返回 409。对原地址同键重放返回 202，新键返回 410。新待办仍在等待，随后明确拒绝。",
+    "attempts": 6,
+    "reconciling": 0,
+    "history_verified": 6,
+    "order": [
+      "allow",
+      "deny"
+    ],
+    "published_per_target": [
+      1,
+      0
+    ],
+    "audit_per_target": "各有一次允许、一次拒绝，分别只派发一次且都取得回执。首次请求记录四条 rejected，后一次记录三条。",
+    "targets": {
+      "hermes": {
+        "terminal": [
+          "succeeded",
+          "succeeded"
+        ],
+        "events": [
+          12,
+          12
+        ],
+        "download_bytes": 38,
+        "sha256": "b36fed374d4d1f85c74738fe1aeea3678da1570be57b0e0c558812c3ddd51899"
+      },
+      "openclaw": {
+        "terminal": [
+          "succeeded",
+          "succeeded"
+        ],
+        "events": [
+          12,
+          12
+        ],
+        "download_bytes": 40,
+        "sha256": "7128b3ab64dd136d4c1d63fa19f1adfe6e667733d393d311b0dcfecc90a6e573"
+      },
+      "opencode": {
+        "terminal": [
+          "succeeded",
+          "failed"
+        ],
+        "events": [
+          12,
+          10
+        ],
+        "download_bytes": 40,
+        "sha256": "865b7709436b7cc3d4fc6085427efe5ac7b33eba91e6f5eaae94aeaeab481539"
+      }
+    },
+    "logs_sha256": {
+      "run": "e3517e54724c955474f3b5cdab1c1ffe3d8770ca3bea6fb73421c976959eec31",
+      "model": "7a8720aec88c113575f54582d8f830dc6279711fb19aa28c3d6f49e87757c275",
+      "database": "0295d68b508a484445d08725ef96e88e4c75ce2a060a4a6a93e8bbdfaf7650b0"
+    }
+  },
+  "desktop": "Mac 隔离 Electron 窗口与受控 IPC。新增用例在修复前报缺少“查看对应任务”。本次同提交的界面改动后，过期审批可定位原项目和任务，具备取消权限时显示操作，可返回原列表且未重发审批。服务端标记失效、仅可查看时不提供取消或允许。主进程、渲染、测试类型和窗口回归通过。",
+  "limits": [
+    "每个运行仅一次执行尝试，事件序号和任务历史由 verifyRecordedRuns 核对，另查数据库的尝试、产物、状态及审批审计。结果仅覆盖工作台 API 与已发布文件，未证明运行环境内不存在任何其他副作用。",
+    "OpenCode 拒绝时原生轮次以工具错误结束，预期为 failed。过期任务通过用户请求取消，未证明自动取消或强停止。",
+    "临时测试站点已回收。未升级常驻服务或替换 Mac 安装包。窗口回归与服务端实测分开，安装版联动、真实模型归属、正式发布目录、外接与托管组合等仍待验收。"
+  ],
+  "candidates": [
+    {
+      "harness": "hermes",
+      "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
+      "image_digest": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+      "adapter_sha256": "863f1d418668ba5e31c59d40d3e511980a9e60f7b5c583b11cd96bad23f6341a"
+    },
+    {
+      "harness": "opencode",
+      "harness_version": "1.19.5",
+      "image_digest": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+      "adapter_sha256": "65265e6d26851fbba3c663f228a5a11f5805c9dac3474e5f43272b53df76789c"
+    },
+    {
+      "harness": "openclaw",
+      "harness_version": "2026.10.8",
+      "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "adapter_sha256": "2921edb7445e774492345879806252c7b1c3f23df9458d45d84953e7476a6942"
+    }
+  ]
+}

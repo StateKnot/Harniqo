@@ -13,7 +13,7 @@ function approvalKey(item: ToolApproval) {
   return [item.projectId,item.runId,item.attemptId,item.runtimeId,item.id,item.digest].join('/');
 }
 
-export function ToolApprovals({ waiting }: { waiting: boolean }) {
+export function ToolApprovals({ waiting, openTask }: { waiting: boolean; openTask?: (id: string) => void }) {
   const {pages,search,advance,candidateFor,cursor} = useInboxPages('waiting_approval');
   const [items, setItems] = useState<ToolApproval[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -98,6 +98,10 @@ export function ToolApprovals({ waiting }: { waiting: boolean }) {
           : (item.decision === 'allow' ? '允许一次 · ' : item.decision === 'deny' ? '已拒绝 · ' : '') + status[item.delivery]}</strong>
         <p><bdi>{item.summary}</bdi></p>
         <div>运行 <bdi>{item.runId}</bdi> · 项目 <bdi>{item.projectId}</bdi></div>
+        {openTask && (item.delivery === 'invalidated' || (pending && seconds <= 0)) && <div>
+          <p>此请求已无法审批。若任务仍在等待，有权限的成员可在任务详情中取消运行。</p>
+          <button type="button" onClick={() => openTask(item.runId)}>查看对应任务</button>
+        </div>}
         <details><summary>查看执行身份和参数摘要</summary>
           <p>工具 harniqo_write_output · 实例 {item.runtimeId}</p>
           <p>执行尝试 {item.attemptId} · 参数 SHA-256 {item.digest}</p>
