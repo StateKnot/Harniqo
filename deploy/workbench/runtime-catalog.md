@@ -96,7 +96,7 @@ Refresh the desktop, verify the draft model and advance the job. Each new primar
 
 ## Connect a provider-operated service
 
-Use one dedicated, identity-bound connector per member. The provider manages the native service, isolation and execution fencing. Confirm its exact native version, Adapter and image against the evidence before registration. Configure the Worker with the preauthorized mTLS connector and the matching personal bootstrap profile. Keep credentials and endpoints in private operator configuration.
+For OpenCode, follow the [provider-side enrollment steps](opencode.md#connect-an-existing-provider-operated-server). Use one dedicated, identity-bound connector per member. The provider manages the native service, isolation and execution fencing. Confirm its exact native version, Adapter and image against the evidence before registration. Configure the Worker with the preauthorized mTLS connector and the matching personal bootstrap profile. Keep credentials and endpoints in private operator configuration.
 
 1. Seed a new personal deployment and Session with no Runs, VM route, managed configuration options or legacy link. Keep submissions paused until registration and readiness checks finish.
 2. Import the verified release with `profile=external` and `integration_mode=external_native`. Use the catalog release UUID for `release` and the deployment revision UUID for `revision`.

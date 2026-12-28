@@ -1,3 +1,4 @@
+import { externalOpenCode } from '../../apps/runner/hermes-connector/external-opencode.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PassThrough } from 'node:stream';
@@ -411,4 +412,49 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
     await put('seed.json',JSON.stringify(seed));
     await assert.rejects(octop.publish(root,registry),/TARGET_BINDING_MISMATCH/u);
   } finally {await service.close();adapter.close();}
+});
+
+test('connect a provider-operated OpenCode without provisioning or stopping a container',async t=>{
+  const {root,put,profile}=await setup(t,false);
+  const load=async name=>JSON.parse(await readFile(join(root,name),'utf8'));
+  const seed=await load('seed.json');
+  seed.profile.harness='opencode';
+  await rename(join(root,'seed.json'),join(root,'seed-input.json'));
+  const server=new OpenCodeFixture();
+  t.after(()=>server.close());
+  await server.listen({},10085);
+  await put('native-api-token',server.password);
+  const spec={nativePort:10085,connectorPort:10078,model:server.model};
+  await put('deployment.json',JSON.stringify(spec));
+  await put('seed-input.json',JSON.stringify({...seed,profile:{...seed.profile,outputApproval:true}}));
+  await assert.rejects(code.connect(root),/INVALID_EXTERNAL_OPENCODE/);
+  await put('seed-input.json',JSON.stringify(seed));
+  await put('deployment.json',JSON.stringify({...spec,networkId:'a'.repeat(64)}));
+  await assert.rejects(code.connect(root),/INVALID_EXTERNAL_OPENCODE/);
+  assert.equal(server.creates,0);
+  await put('deployment.json',JSON.stringify(spec));
+  const result=await code.connect(root);
+  assert.equal(result.runtimeInstanceId,profile.runtimeInstanceId);
+  assert.equal(result.nativeSessionId,server.id);
+  await assert.rejects(code.connect(root),/ALREADY_INITIALIZED/);
+  assert.equal(server.creates,1);
+  const config=await load('connector.json');
+  assert.equal(config.external,true);
+  for(const k of ['containerId','imageId','runDeadlineMs','outputApproval','workspaceDirectory']) assert.ok(!(k in config));
+  const native=new OpenCodeAdapter({...config,origin:config.nativeOrigin,model:config.opencodeModel,
+    nativeSessionId:config.opencodeSessionId,password:server.password});
+  const authority=externalOpenCode(native);
+  const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
+  const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
+    stateDirectory:config.stateDirectory,hermes:native,harness:'opencode',authority});
+  try {
+    const registry=join(root,'registry');
+    await mkdir(registry,{mode:0o700});
+    await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
+    assert.equal((await code.publish(root,registry)).registered,true);
+    await put('connector.json',JSON.stringify({...config,containerId:'x'}));
+    await assert.rejects(code.publish(root,registry),/TARGET_BINDING_MISMATCH/);
+    assert.equal(server.prompts.length,0);
+  } finally {await service.close();authority.close();}
+  assert.ok(server.server.listening);
 });

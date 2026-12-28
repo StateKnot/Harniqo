@@ -1,8 +1,38 @@
-# OpenCode Server 1.19.5 dedicated development profile
+# OpenCode Server 1.19.5 connection profiles
 
 M4-03 supports text commands, same-session follow-up, visible text and tool events, and native message totals. A separate opt-in profile accepts attachments and requests one-time approval for each new output. Branching and strong stop remain disabled. The [pinned runtime](../qualification/opencode/README.md) and host process fencing still need consolidated Linux and model acceptance.
 
-## Choose the file policy
+## Connect an existing provider-operated Server
+
+Use this path for a running, authenticated OpenCode 1.19.5 provider on Linux amd64. The provider owns the process, model configuration, network boundary, runtime limits and writer fencing. Reserve an isolated workspace at `/data/workspace` and a single writer per Session. The native abort API acts on the entire Session. Do not share the Session with another connector or interactive user. The provider-side connector needs no Docker socket.
+
+Use a fresh 0700 private directory on the provider host. Use the same non-root service account, 0600 seed input, certificates, Worker identity and model key as in the table below. Omit `outputApproval` and `opencodeSessionId` from the input profile. Supply the existing OpenCode password in `native-api-token` (32–256 letters, digits, underscores or hyphens). Keep the model key local for output filtering. Omit `model.json`. Write only the following three fields to `deployment.json`, adjusting the ports and configured model for this provider.
+
+```json
+{"nativePort":10016,"connectorPort":10078,"model":"qwen3.8-flash"}
+```
+
+Use distinct ports in 10000–10100 excluding 10023. Keep the native HTTP listener on loopback. Run the enrollment command once.
+
+```sh
+node deploy/workbench/opencode-provision.mjs connect "$private"
+```
+
+This checks the Server version and authentication, creates a new read-only Session for the member, then saves the seed, connector configuration and Worker target. Existing conversations stay separate. If interrupted, reconcile the private state and provider Session before continuing. A second invocation refuses an initialized directory.
+
+Apply `seed.json` while admission is closed. Follow [external registration](runtime-catalog.md#connect-a-provider-operated-service) with the matching external release and logical turn stop guarantee. Start the connector under a service manager and publish its mTLS target to the Worker.
+
+```sh
+HARNIQO_CONNECTOR_FILE="$private/connector.json" node apps/runner/hermes-connector/main.ts
+# In a separate operator shell after the connector is listening
+node deploy/workbench/opencode-provision.mjs publish "$private" "$registry"
+```
+
+Confirm the pinned release and readiness before reopening admission. Draining blocks new submissions. Cancellation requires an idle Session and a matching native cancellation record. If completion wins the race, inspect the resulting reply. The connector never stops the provider process. Keep file writes, attachments and strong stop disabled. A native model label alone cannot establish the actual upstream model.
+
+## Prepare a managed dedicated Server
+
+### Choose the file policy
 
 Keep `profile.outputApproval` absent for text-only operation. To use files, add `"outputApproval": true` to the new seed profile. Use a Worker with its approved object store configuration (`HARNIQO_ASSETS_FILE`) and grant the project Approver permission to a designated member. The release needs verified tool approval and file capabilities. A change of policy requires a fresh deployment with a separate Session. Each policy has its own mTLS route.
 
@@ -17,7 +47,7 @@ Before a follow-up, Harniqo checks every accepted turn against the native sessio
 
 If the transcript is incomplete or has changed, restore the matching session and ledger or explicitly start a new conversation. The previous result stays available in history. Reconnection on its own does not establish that the previous context is available.
 
-## Prepare a single target
+### Prepare a single target
 
 Use Linux amd64, the repository Node toolchain, installed control-plane dependencies and a trusted non-root service account. Drain assignments before upgrading. Apply all [bootstrap migrations](README.md) supplied with the selected release to the service database. Keep the API, connector, worker and desktop on compatible revisions. HTTP and HTTPS discovery are unchanged. The native HTTP port is loopback-only. The worker communicates with the connector over mTLS.
 

@@ -19,6 +19,7 @@ import { openClawImages, openCodeImage, octopImage } from '../../apps/runner/her
 import { openClawLayout } from '../../apps/runner/hermes-connector/openclaw-runtime.ts';
 import { OpenClawAdapter } from '../../packages/adapters/openclaw/adapter.ts';
 import { openCodeLayout } from '../../apps/runner/hermes-connector/opencode-runtime.ts';
+import { OpenCodeServer } from '../../packages/adapters/opencode/server.ts';
 import { OpenCodeAdapter } from '../../packages/adapters/opencode/adapter.ts';
 import { provisionSession } from './opencode-session.mjs';
 import { dedicatedModelDigest } from '../../apps/runner/hermes-connector/dedicated-runtime.ts';
@@ -169,6 +170,43 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   return {runtimeInstanceId:binding.runtimeInstanceId,deviceId,containerId,outputApproval:approval};
 }
 
+// Provider-side enrollment. Never start, reconfigure or stop the server.
+// Reserve the local ledger before creating the session. An interrupted POST
+// requires reconciliation by the provider, never an automatic second POST.
+export async function connectOpenCode(root) {
+  await privateDirectory(root);
+  const seed=await privateJson(join(root,'seed-input.json'));
+  validateSeed(seed,{beforeOpenCodeProvision:true});
+  const p=seed.profile;
+  const spec=await privateJson(join(root,'deployment.json'));
+  const {nativePort,connectorPort,model}=spec;
+  requireValue(p.harness==='opencode' && !p.outputApproval && Object.keys(spec).length===3
+    && port(nativePort) && port(connectorPort) && nativePort!==connectorPort,'INVALID_EXTERNAL_OPENCODE');
+  const reserved=['seed.json','connector-state','connector.json','worker-target.json','container-id'];
+  requireValue(!(await readdir(root)).some(name=>reserved.includes(name)),'DEPLOYMENT_ALREADY_INITIALIZED');
+  const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
+  const server=credentials(root,'connector'),controller=credentials(root,'worker');
+  requireValue(server.pin!==controller.pin,'INVALID_MTLS');
+  const target=parseWorkerTarget({binding,harness:'opencode',origin:'https://127.0.0.1:'+connectorPort,...controller.files});
+  const nativeOrigin='http://127.0.0.1:'+nativePort;
+  const nativeTokenFile=join(root,'native-api-token'),modelKeyFile=join(root,'model-api-key');
+  const password=privateFile(nativeTokenFile,1024).trim();
+  requireValue(privateFile(modelKeyFile,8192).trim(),'INVALID_EXTERNAL_OPENCODE');
+  const api=new OpenCodeServer({binding,origin:nativeOrigin,password,model});
+  const stateDirectory=join(root,'connector-state');
+  await mkdir(stateDirectory,{mode:0o700});
+  initializeConnectorState(stateDirectory);
+  p.opencodeSessionId=await api.createSession(AbortSignal.timeout(30000));
+  validateSeed(seed);
+  const config={external:true,binding,stateDirectory,nativeOrigin,nativeTokenFile,modelKeyFile,
+    opencodeModel:model,opencodeSessionId:p.opencodeSessionId,host:'127.0.0.1',port:connectorPort,
+    tls:server.files,controllerFingerprint256:controller.pin};
+  await writeAtomic(join(root,'seed.json'),JSON.stringify(seed));
+  await writeAtomic(join(root,'connector.json'),JSON.stringify(config));
+  await writeAtomic(join(root,'worker-target.json'),JSON.stringify(target));
+  return {runtimeInstanceId:binding.runtimeInstanceId,nativeSessionId:p.opencodeSessionId};
+}
+
 export async function publish(harness,root,directory) {
   const octop=harness==='octop';
   const code=harness==='opencode';
@@ -178,14 +216,18 @@ export async function publish(harness,root,directory) {
   const seed=await privateJson(join(root,'seed.json'));
   validateSeed(seed);
   const p=seed.profile;
-  requireValue(p.harness===harness && target.harness===harness
+  const external=config.external===true;
+  requireValue((!external || (code && !p.outputApproval && config.containerId===undefined && config.imageId===undefined
+      && config.runDeadlineMs===undefined && config.workspaceDirectory===undefined
+      && config.nativeTokenFile===join(root,'native-api-token') && config.modelKeyFile===join(root,'model-api-key')))
+    && p.harness===harness && target.harness===harness
     && (!octop || (config.octop?.thread===p.octopThreadId && config.imageId===octopImage))
-    && (!code || (config.opencodeSessionId===p.opencodeSessionId && config.imageId===openCodeImage))
+    && (!code || (config.opencodeSessionId===p.opencodeSessionId && (external || config.imageId===openCodeImage)))
     && target.outputApproval===p.outputApproval
     && target.outputApproval===config.outputApproval && isDeepStrictEqual(target.binding,config.binding)
     && bindingKeys.every(k=>target.binding[k]===(k==='instanceGeneration'?1:p[k]))
     && config.host==='127.0.0.1' && port(config.port) && target.origin==='https://127.0.0.1:'+config.port
-    && config.stateDirectory===join(root,'connector-state') && config.workspaceDirectory===join(root,'workspace')
+    && config.stateDirectory===join(root,'connector-state') && (external || config.workspaceDirectory===join(root,'workspace'))
     && config.controllerFingerprint256===credentials(root,'worker').pin
     && target.keyFile===join(root,'worker.key') && target.certFile===join(root,'worker.pem') && target.caFile===join(root,'ca.pem'),
     'TARGET_BINDING_MISMATCH');
@@ -201,9 +243,10 @@ export async function main(harness) {
   try {
     process.umask(0o077);
     const [action,root,registry]=process.argv.slice(2);
+    const connect=action==='connect' && harness==='opencode';
     requireValue(process.platform==='linux' && process.arch==='x64' && root
-      && ((action==='prepare' && process.argv.length===4) || (action==='publish' && registry && process.argv.length===5)));
-    console.log(JSON.stringify(action==='prepare'?await provision(harness,resolve(root)):await publish(harness,resolve(root),resolve(registry))));
+      && (((connect || action==='prepare') && process.argv.length===4) || (action==='publish' && registry && process.argv.length===5)));
+    console.log(JSON.stringify(connect?await connectOpenCode(resolve(root)):action==='prepare'?await provision(harness,resolve(root)):await publish(harness,resolve(root),resolve(registry))));
   } catch (error) {
     console.error(/^[A-Z_]{2,60}$/u.test(error.message)?error.message:harness.toUpperCase()+'_PROVISION_FAILED');
     process.exitCode=1;
