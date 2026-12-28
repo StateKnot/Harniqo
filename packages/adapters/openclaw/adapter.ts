@@ -87,6 +87,8 @@ function text(message:Json) {
   return message.content.map(object).map(part=>part.type==='text' && typeof part.text==='string'?part.text:'').join('');
 }
 
+const guardRejected=(message:unknown)=>typeof message==='string' && message.includes('harniqo_model_mismatch');
+
 function matchingTurn({messages,receipt}:History,id:string,prompt:string) {
   const last=messages.findLastIndex(m=>m.role==='user');
   if (last<0 || digest(text(messages[last]!))!==prompt) return;
@@ -398,7 +400,8 @@ export class OpenClawAdapter {
     }
     if (typeof payload.state!=='string' || payload.seq<=Number(turn.last_seq)) return;
     if (['aborted','final','error'].includes(payload.state) && payload.yielded!==true) {
-      this.#db.prepare('UPDATE turns SET terminal=?,last_seq=? WHERE id=?').run(payload.state,payload.seq,id);
+      const terminal=payload.state==='error' && guardRejected(payload.errorMessage)?'model_mismatch':payload.state;
+      this.#db.prepare('UPDATE turns SET terminal=?,last_seq=? WHERE id=?').run(terminal,payload.seq,id);
       return;
     }
     if (payload.state!=='delta' || turn.truncated || typeof payload.deltaText!=='string') return;
@@ -495,7 +498,14 @@ export class OpenClawAdapter {
       const reply=completed(history,this.model,expected,nativeRunId,current.terminal==='final');
       if (!reply) return {...identity,status:'unknown'};
       result={...identity,status:'completed',...reply};
-    } else result={...identity,status:terminal==='aborted'?'cancelled':'failed'};
+    } else if (terminal==='aborted') result={...identity,status:'cancelled'};
+    else {
+      const match=matchingTurn(history,nativeRunId,expected);
+      const answer=match?.turn.at(-1);
+      const rejected=terminal==='model_mismatch' || (!match?.conflict && answer?.role==='assistant'
+        && answer.stopReason==='error' && guardRejected(answer.errorMessage));
+      result={...identity,status:'failed',...(rejected?{diagnostic:'model_mismatch'}:{})};
+    }
     if (result.status==='completed' && this.#options.sensitive?.(result.output)) {
       const {output:_blocked,...rest}=result;
       result={...rest,status:'failed'};

@@ -576,3 +576,18 @@ test('OpenClaw drops a split echo before saving its full preview or terminal rep
   const page=await readNativeEventPage(restarted,g.runId,null,AbortSignal.timeout(1000));
   assert.ok(!page.events.map(e=>e.text).join('').includes('provider-marker'));
 });
+
+test('only a failed OpenClaw turn with a provider guard error exposes model_mismatch',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  await client.start(input());
+  g.finish('harniqo_model_mismatch');
+  const message=g.messages.at(-1)!;
+  message.stopReason='error';
+  message.errorMessage='422 harniqo_model_mismatch upstream-private-detail';
+  g.chat('error',1);
+  const result=await client.inspect(g.runId,session);
+  assert.deepEqual(result,{nativeRunId:g.runId,nativeSessionId:session,status:'failed',diagnostic:'model_mismatch'});
+  assert.deepEqual(await open().inspect(g.runId,session),result);
+});
