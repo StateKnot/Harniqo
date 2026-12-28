@@ -174,6 +174,19 @@ Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
   and submits the follow-up once. Allow time for the native session lease
   to expire. Verify a single session, one stop and no reply on the cancelled Run.
 
+For M4-07 file approval, use a disposable project with a dedicated file-enabled
+deployment, the smoke login, its explicit deployment ID, and
+`HARNIQO_SMOKE_APPROVAL_DRILL=<opencode|openclaw>-<allow|deny>-<suffix>`.
+Use a fresh eight-digit lowercase hex suffix. The controlled provider must
+request a single write of `output-<prompt>\n` to the attempt's `result.txt`
+and return `done-<prompt>` on continuation. The desktop verifies the action
+digest before requesting a fresh terminal confirmation for this Run and
+Attempt. For an allow case, select a new destination in the native Save
+dialog and independently compare the bytes with the receipt. For denial,
+check zero published artifacts. OpenCode ends the rejected turn as failed,
+while OpenClaw continues with the tool error. Verify the decision audit,
+tool receipt and workspace separately.
+
 For M4-07 on dedicated OpenCode or OpenClaw, set only the smoke login, the
 deployment ID and `HARNIQO_SMOKE_STOP_DRILL` (`opencode-<suffix>` or
 `openclaw-<suffix>`). Use the same controlled cancellation sequence, with

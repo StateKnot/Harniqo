@@ -96,15 +96,18 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
 export function nativeDrill(env: NodeJS.ProcessEnv) {
   const hermes = env['HARNIQO_SMOKE_HERMES_DRILL'];
   const stop = env['HARNIQO_SMOKE_STOP_DRILL'];
-  if (hermes === undefined && stop === undefined) return;
+  const approval = env['HARNIQO_SMOKE_APPROVAL_DRILL'];
+  const modes = [hermes,stop,approval].filter(v=>v!==undefined);
+  if (!modes.length) return;
+  const write = /^(opencode|openclaw)-((?:allow|deny)-[a-f0-9]{8})$/u.exec(approval ?? '');
   const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
   const transfer = /^octop-([a-f0-9]{8})-to-(.+)$/u.exec(stop ?? '');
   const handoff = transfer?.[2];
-  if (stop !== undefined && ((!native && !handoff) || hermes !== undefined)) {
+  if (modes.length !== 1 || (approval !== undefined && !write) || (stop !== undefined && !native && !handoff)) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  const harness = transfer ? 'octop' : native?.[1] ?? 'hermes';
-  const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : hermes ?? '';
+  const harness = transfer ? 'octop' : native?.[1] ?? write?.[1] ?? 'hermes';
+  const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : write?.[2] ?? hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
@@ -201,6 +204,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
+    || process.env['HARNIQO_SMOKE_APPROVAL_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'] !== undefined
@@ -578,7 +582,20 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         const choice = drill.action === 'allow' ? 'allow' : 'deny';
         const revoked = drill.action === 'revoke';
         await observeDecision(window, pending, choice, revoked);
+        if (drill.harness !== 'hermes' && choice === 'deny') {
+          // OpenCode ends the turn on a rejected write. OpenClaw continues
+          // with the tool error and must still produce the expected reply.
+          const completed = await verifyNoOutput(window,result.runId,drill.harness === 'opencode' ? 'failed' : 'succeeded');
+          if (completed.state === 'succeeded') await readHistoryRun(window,result.runId,reply,false);
+          return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),published:0};
+        }
         const completed = await readHistoryRun(window, result.runId, reply, false);
+        if (drill.harness !== 'hermes') {
+          const output = approvalOutput(input);
+          await saveRestoredArtifact(window,result.runId,output);
+          return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),
+            savedOutputSha256:output.sha256};
+        }
         return { deploymentId: selected, pending, completed, submittedRuns: submissions.count(),
           ...(revoked ? { attemptedDecision: choice, accessDenied: true, staleActionsRemoved: true } : { decision: choice }) };
       }
@@ -604,6 +621,26 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   return { deploymentId: selected, runs, submittedRuns: submissions.count(),
     ...(fixture && { inputPreviewSha256: fixture.sha256 }), ...(handoff && { inputPreviewSha256: orders.sha256 }) };
+}
+
+async function verifyNoOutput(window: BrowserWindow, runId: string, state: 'failed'|'succeeded') {
+  const observed = await window.webContents.executeJavaScript(`(async () => {
+    const deadline = performance.now()+95000;
+    while (performance.now()<deadline) {
+      const detail = document.querySelector('[data-run-id="${runId}"][data-run-read-state="loaded"]');
+      const current = detail?.dataset.runState;
+      if (['failed','succeeded','cancelled'].includes(current) && current!=='${state}') return false;
+      const panel = detail?.querySelector('.workbench-artifacts[aria-label="运行产物"]');
+      if (panel?.querySelector('li,[role="alert"]')) return false;
+      if (current==='${state}' && panel?.checkVisibility() && panel.textContent.includes('当前没有已发布的产物。')) {
+        return {runId:detail.dataset.runId,state:current};
+      }
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    return false;
+  })()`);
+  if (observed?.runId!==runId || observed.state!==state) throw new SmokeFailure('HARNESS_DENIAL_NOT_VERIFIED');
+  return observed;
 }
 
 // Use the installed renderer and the native Save dialog. The acceptance
@@ -775,6 +812,12 @@ export async function openHistory(window: BrowserWindow, deploymentId: string): 
   if (!loaded) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
 }
 
+function approvalOutput(tag:string) {
+  const content = 'output-' + tag + '\n';
+  const mediaType = tag.startsWith('APPROVAL-hermes-') ? 'text/plain' : 'application/octet-stream';
+  return { name:'result.txt',mediaType,size:Buffer.byteLength(content),sha256:createHash('sha256').update(content).digest('hex') };
+}
+
 // Read only. Neither approval button may be clicked by a recovery probe.
 async function readPendingApproval(window: BrowserWindow, runId: string, tag: string) {
   const item = await window.webContents.executeJavaScript(`(async () => {
@@ -794,9 +837,8 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
     }
   })()`) as { attemptId: string; deadline: number; digest?: string } | undefined;
   if (!item || !uuid.test(item.attemptId)) throw new SmokeFailure('HARNESS_APPROVAL_NOT_RESTORED');
-  const hash = (data: string) => createHash('sha256').update(data).digest('hex');
-  const content = 'output-' + tag + '\n';
-  const digest = hash(JSON.stringify([item.attemptId, 'result.txt', 'text/plain', Buffer.byteLength(content), hash(content)]));
+  const file = approvalOutput(tag);
+  const digest = createHash('sha256').update(JSON.stringify([item.attemptId,file.name,file.mediaType,file.size,file.sha256])).digest('hex');
   if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
   return { runId, attemptId: item.attemptId, deadline: item.deadline, digest, digestMatched: true, actionsVisible: true };
 }

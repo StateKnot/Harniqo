@@ -105,6 +105,26 @@ test('Hermes drill is opt-in, constrained to synthetic prompts and a named deplo
   assert.throws(() => drill('other'), /CONFIGURATION_INVALID/);
 });
 
+test('installed approval drills require one dedicated deployment and an isolated file case', () => {
+  const drill=(value:string,extra={})=>nativeDrill({HARNIQO_SMOKE_APPROVAL_DRILL:value,
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID(),...extra});
+  for (const harness of ['openclaw','opencode']) for (const action of ['allow','deny']) {
+    const value=harness+'-'+action+'-ac123456';
+    assert.equal(drill(value)?.harness,harness);
+    assert.equal(drill(value)?.action,action);
+    assert.equal(drill(value)?.prompt,'APPROVAL-'+value);
+    assert.equal(drill(value)?.followup,undefined);
+    for (const extra of [{HARNIQO_SMOKE_HERMES_DRILL:'allow-ac123456'},{HARNIQO_SMOKE_STOP_DRILL:'openclaw-ac123456'},
+      {HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:''},{HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED:'1'},
+      {HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID:randomUUID()},{HARNIQO_SMOKE_HARNESS_PROMPT:'other'}]) {
+      assert.throws(()=>drill(value,extra),/CONFIGURATION_INVALID/);
+    }
+  }
+  for(const invalid of ['', 'octop-allow-ac123456','openclaw-revoke-ac123456','openclaw-allow','opencode-allow-xxxxxxxx']) {
+    assert.throws(()=>drill(invalid),/CONFIGURATION_INVALID/);
+  }
+});
+
 test('stop drills name the exact runtime and cannot mix with approval or ordinary submissions', () => {
   const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };
   const drill = (tag:string,extra={}) => nativeDrill({...env,HARNIQO_SMOKE_STOP_DRILL:tag,...extra});
