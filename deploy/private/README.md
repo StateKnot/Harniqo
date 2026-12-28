@@ -29,6 +29,35 @@ python3 -I -B bundle.py install "$PWD" "$MANIFEST_SHA256" /opt/harniqo
 
 [执行运维与文件巡检](../operations/README.md)使用独立的系统身份，面板只展示汇总数据。
 
+### 断网组装前准备 pnpm 缓存
+
+目标节点只需要已核验的发布包。以下步骤仅供需要在断网环境**组装**发布包的维护者使用。
+
+pnpm 11.5.2 将依赖内容和锁文件策略核验结果分开保存。只复制 store 时，即使带 `--offline`，缺少核验记录也可能触发对 npm 仓库的元数据请求。在可信的联网准备机上，用相同的 Linux 架构、Node 24.22.1、pnpm 版本、提交和策略执行以下命令。`PNPM` 为绝对路径。临时目录仅展开部署源码，不会改动现有工作区的依赖。
+
+```sh
+set -eu
+umask 077
+df -h .
+test "$(node --version)" = v24.22.1
+test "$(node "$PNPM" --version)" = 11.5.2
+python3 -B - "$PNPM" <<'PY'
+import os, pathlib, subprocess, sys, tarfile, tempfile
+from deploy.private.bundle import SOURCES
+pnpm = pathlib.Path(sys.argv[1]).resolve(strict=True)
+with tempfile.TemporaryDirectory() as temp:
+    archive = pathlib.Path(temp) / "source.tar"
+    subprocess.run(["git", "archive", "--output", archive, "HEAD", "--", *SOURCES], check=True)
+    with tarfile.open(archive) as source:
+        source.extractall(temp, filter="data")
+    subprocess.run(["node", pnpm, "install", "--frozen-lockfile", "--prod", "--ignore-scripts",
+                    "--package-import-method=copy"], cwd=temp, check=True,
+                   env=dict(os.environ, CI="true", npm_config_manage_package_manager_versions="false"))
+PY
+```
+
+使用相同账号和缓存目录切换到断网环境。默认 Linux 路径为 `~/.local/share/pnpm/store` 及 `~/.cache/pnpm/lockfile-verified.jsonl`。如需跨机传递，使用专用准备账号的缓存，校验来源和传输摘要，勿混入其他项目或凭据。断网由构建环境保证。按上文追加离线参数，缺少依赖或策略核验失败时，构建会停止并给出 pnpm 错误码或退出码。检查提交、策略及两处缓存后重新准备，保留完整的依赖校验。
+
 ## 初始化控制节点
 
 创建 `0700` 的输入目录，由 root 持有。下列文件均为 root 持有的 `0600` 普通文件，禁止链接。站点首次初始化后请备份整个 `/etc/harniqo-private`、凭据来源、数据库及对象，迁移时沿用原站点身份。

@@ -112,8 +112,19 @@ def runtime(repo, revision, output, pnpm, offline):
         env = dict(os.environ, PATH=str(node.parent) + os.pathsep + os.environ['PATH'],
                    CI='true', npm_config_manage_package_manager_versions='false')
         require(run(node, pnpm, '--version', cwd=root, env=env) == '11.5.2', 'wrong pnpm')
-        run(node, pnpm, 'install', '--frozen-lockfile', '--prod', '--ignore-scripts',
-            '--package-import-method=copy', *(['--offline'] if offline else []), cwd=root, env=env)
+        # pnpm 11 also needs its lockfile policy cache. A missing entry can
+        # cause registry retries even with a complete offline content store.
+        try:
+            run(node, pnpm, 'install', '--frozen-lockfile', '--prod', '--ignore-scripts',
+                '--package-import-method=copy', *(['--offline', '--fetch-retries=0'] if offline else []),
+                cwd=root, env=env)
+        except subprocess.CalledProcessError as exc:
+            if not offline:
+                raise
+            code = re.search(r'\bERR_PNPM_[A-Z0-9_]+\b', exc.stdout or '')
+            detail = code[0] if code else f'exit {exc.returncode}'
+            raise ValueError(f'offline pnpm install failed ({detail}); check the pinned lockfile, '
+                             'pnpm store and lockfile verification cache. See deploy/private/README.md') from exc
         # Avoid embedding package manager state, host paths or installer logs.
         for name in ('.modules.yaml', '.pnpm-workspace-state-v1.json'):
             (root / 'node_modules' / name).unlink(missing_ok=True)
