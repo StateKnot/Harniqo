@@ -148,6 +148,27 @@ its embedded identity must still equal the current build. Each run uses and
 removes a caller-created private temporary profile, leaving ordinary app data
 alone. A GUI session is required; use an actual native desktop or Xvfb on Linux.
 
+For M2-05, M2-06 and M3-03, use a disposable project, a dedicated Hermes
+deployment and a controlled model responder. Configure the smoke login,
+`HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` and `HARNIQO_SMOKE_HERMES_DRILL`.
+Use one action per invocation with a fresh eight-digit lowercase hex suffix.
+Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
+
+- `deny-<suffix>` and `allow-<suffix>` send `APPROVAL-hermes-<action>-<suffix>`.
+  The responder must request a single text/plain `result.txt` containing
+  `output-` followed by that prompt and a newline. After the tool result
+  it must reply with `done-` followed by the original prompt.
+  The probe checks the pending request digest. Confirm the exact action,
+  Run and Attempt in the interactive terminal before expiry to exercise the
+  enabled UI button. Keep the terminal transcript private. Check the ordered
+  approval audit, actor and delivery independently. Expect zero artifacts
+  on denial and one matching artifact on approval, even if both chats succeed.
+- `cancel-<suffix>` requires a delayed first reply and an immediate reply to
+  `APPROVAL-hermes-again-<suffix>`. Prefix replies with `done-` as above.
+  The probe clicks Stop during execution, checks the cancellation notice
+  and submits the follow-up once. Allow time for the native session lease
+  to expire. Verify a single session, one stop and no reply on the cancelled Run.
+
 For M4-07, configure a login and the first `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID`,
 `HARNIQO_SMOKE_HARNESS_PROMPT` and `HARNIQO_SMOKE_HARNESS_EXPECT_REPLY`. Set
 `HARNIQO_SMOKE_HARNESS_SWITCH` to a JSON array of one or two additional
