@@ -335,6 +335,9 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
       case 'POST /api/users':
         assert.equal(auth,'Bearer '+admin);
         assert.equal(body.role,'user');
+        assert.deepEqual(body.permissions,['tools']);
+        assert.equal(body.max_agents,1);
+        if (Object.hasOwn(body,'workspace_root_dir')) return send({code:'WORKSPACE_ROOT_CONTAINER_UNSUPPORTED'},400);
         password=body.password;
         return send(user,201);
       case 'POST /api/auth/login':
@@ -344,7 +347,10 @@ for (const [stopped,files] of [[true,false],[false,false],[true,true]]) test('Oc
     if(auth!=='Bearer '+access) return send({},403);
     switch(req.method+' '+req.url) {
       case 'GET /api/auth/me':return send(user);
-      case 'POST /api/agents':return send(agent,201);
+      case 'POST /api/agents':
+        assert.deepEqual(body.config.backend,{type:'filesystem',root_dir:'/data/workspace'});
+        assert.equal(body.is_shared,false);
+        return send(agent,201);
       case 'GET /api/agents/expert':return send(agent);
       case 'PUT /api/agents/expert/workspace/file?path=.bootstrapped':return send({});
       case 'GET /api/agents/expert/tool-settings':

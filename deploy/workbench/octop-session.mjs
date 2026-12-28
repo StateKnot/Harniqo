@@ -45,8 +45,9 @@ export async function provisionOctop(run,containerId,options,root,model,key) {
     const provider='harniqo',username='harniqo-runner';
     await api('/admin/providers',{name:provider,kind:'openai',base_url:model.base_url,api_key:key,
       models:[{id:model.model,name:model.model,api_mode:'chat_completions'}]},admin,201);
-    const user=await api('/users',{username,password:token,role:'user',permissions:['tools'],
-      workspace_root_dir:'/data/workspace',max_agents:1},admin,201);
+    // Octop rejects host workspace policies in containers. The expert's
+    // filesystem backend below owns the dedicated /data/workspace bind.
+    const user=await api('/users',{username,password:token,role:'user',permissions:['tools'],max_agents:1},admin,201);
     const login=await api('/auth/login',{username,password:token});
     if (user.username!==username || login.user.id!==user.id || login.user.role==='admin') throw Error('OCTOP_USER_MISMATCH');
     const access=login.access_token;
