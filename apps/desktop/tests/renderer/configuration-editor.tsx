@@ -4120,6 +4120,40 @@ async function configureDatasets() {
   await until('cancelled and denominator preserved',()=>textIncludes('已取消 120')&&textIncludes('不兼容 60')&&!textIncludes('启动实验'));
   if(!textIncludes('已重新读取进度') || controlPosts.join()!=='start,start,pause,resume,cancel')
     throw Error('uncertain experiment control was replayed');
+  // A finished Run can precede its Harbor receipt. Advance only the grading clock.
+  const schedule=window.setTimeout;
+  const ticks:(()=>void)[]=[];
+  window.setTimeout=((fn:TimerHandler,ms?:number,...args:unknown[])=>{
+    if(ms!==15000 || typeof fn!=='function') return schedule(fn,ms,...args);
+    ticks.push(()=>fn(...args));
+    return -ticks.length;
+  }) as typeof window.setTimeout;
+  try {
+    const trial=execution.items[0]!;
+    Object.assign(trial,{state:'succeeded',session_id:crypto.randomUUID(),run_id:missingRun,attempt_id:crypto.randomUUID()});
+    click('刷新进度');
+    await until('terminal run without a receipt must schedule a grade refresh',()=>
+      textIncludes('待出分 0 · 缺少评分 1') && ticks.length===1);
+    const id=crypto.randomUUID();
+    trial.verification={id,state:'pending'};
+    ticks.shift()!();
+    await until('late grade queued',()=>textIncludes('待出分 1 · 缺少评分 0') && ticks.length===1);
+    waitFilter.value='pendingScore';
+    waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+    await until('locate only queued grades',()=>visibleTrials().join()==='1' && textIncludes('等待评分'));
+    trial.verification={id,state:'running'};
+    ticks.shift()!();
+    await until('grade leaves queue',()=>textIncludes('没有匹配项') && ticks.length===1);
+    waitFilter.value='runningScore';
+    waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+    await until('locate running grade',()=>visibleTrials().join()==='1' && textIncludes('评分中'));
+    trial.verification={id,state:'passed',reason:'matched'};
+    ticks.shift()!();
+    await until('late grade complete',()=>textIncludes('独立评分 · 通过 1') && textIncludes('没有匹配项'));
+    waitFilter.value='waiting';
+    waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
+    if(ticks.length || controlPosts.join()!=='start,start,pause,resume,cancel') throw Error('unexpected grade poll or control');
+  } finally {window.setTimeout=schedule;}
   execution={...executionFixture(experiment.manifest,'paused',5),can_control:false,can_delegate_stop:true};
   click('刷新进度');
   await until('delegate paused execution',()=>textIncludes('代停实验'));

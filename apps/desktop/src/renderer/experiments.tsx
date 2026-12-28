@@ -50,6 +50,10 @@ const reasons=new Map<string,string>([
 ]);
 type TrialStatus=ExperimentProgress['items'][number];
 const missingScore=(item:TrialStatus)=>item.state==='succeeded' && !item.verification;
+const scoreFilters={pendingScore:'pending',runningScore:'running',failedScore:'failed',scoreError:'verifier_error'} as const;
+function hasScore(item:TrialStatus,state:typeof scoreFilters[keyof typeof scoreFilters]) {
+  return item.verification?.state===state || item.judge?.state===state;
+}
 const waiting=(item:TrialStatus)=>!!item.issue && (item.state==='pending'||item.state==='preparing');
 function WaitSummary({items}:{items:TrialStatus[]}) {
   const groups=new Map<string,number>();
@@ -98,11 +102,14 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   const active=progress && ['running','paused','cancelling'].includes(progress.state);
   const cancellations=plan.draft.injections?.run_cancel;
   const missing=progress?.items.filter(missingScore).length??0;
-  const grading=progress?.items.some(t=>[t.verification,t.judge].some(v=>v?.state==='pending'||v?.state==='running'));
+  const queued=progress?.items.filter(t=>hasScore(t,'pending')).length??0;
+  const scoring=progress?.items.filter(t=>hasScore(t,'running')).length??0;
+  // A Run can finish before its Harbor receipt creates a verification record.
+  const follow=active || missing>0 || queued>0 || scoring>0;
   // Refresh only the read side. Never supersede an in-flight command or
   // change the revision under an open confirmation.
   const reconnect=useEffectEvent(()=>{
-    if(!busy && !confirm && (error || active || grading || missing)) void load();
+    if(!busy && !confirm && (error || follow)) void load();
   });
   useEffect(()=>{
     void load();
@@ -110,10 +117,10 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
     return ()=>{seq.current++;window.removeEventListener('online',reconnect);};
   },[id,projectId]);
   useEffect(()=>{
-    if((!active&&!grading)||busy||confirm||error) return;
+    if(!follow||busy||confirm||error) return;
     const timer=setTimeout(()=>void load(),active?3000:15000);
     return ()=>clearTimeout(timer);
-  },[progress,busy,confirm,error]);
+  },[progress,busy,confirm,error,active,follow]);
   const button=(action:Action)=>progress&&<button type="button" disabled={busy} onClick={()=>{
     const command={action,sha256:plan.sha256,revision:progress.revision};
     if(action==='cancel'||action==='start') setConfirm(command); else void load(command);
@@ -132,6 +139,9 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         {' · 未通过 '}{progress.items.filter(i=>i.judge?.state==='failed').length}
         {' · 评分异常 '}{progress.items.filter(i=>i.judge?.state==='verifier_error').length}
         {' · 待出分 '}{progress.items.filter(i=>i.judge?.state==='pending'||i.judge?.state==='running').length}</p>}
+      {(queued>0||scoring>0)&&<p>等待评分 {queued} 项试验 · 评分中 {scoring} 项试验。可在计划明细中分别筛选，包含附加模型评审。</p>}
+      {missing>0&&<p>部分运行已成功，尚未收到评分记录。若持续缺失，请核对执行器回执和评分版本。</p>}
+      {!active&&follow&&!error&&!confirm&&<p>执行已结束，每 15 秒自动刷新评分进度。</p>}
       {progress&&cancellations&&(progress.state==='running'||progress.state==='paused')&&
         <p>取消样本中正在运行 {cancellations.filter(n=>progress.items[n-1]?.state==='running').length} / {cancellations.length} 项。
           在计划明细筛选「运行中取消」核对目标。取消实验会影响全部试验，尚未启动就取消的样本不计入运行中取消。</p>}
@@ -222,7 +232,7 @@ function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:Exp
 
 function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|'failedScore'|'scoreError'|'missingScore'|FaultPoint|`issue-${TrialIssue}`>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|keyof typeof scoreFilters|'missingScore'|FaultPoint|`issue-${TrialIssue}`>('all');
   const [page,setPage]=useState(0);
   const [task,setTask]=useState(0);
   const [candidate,setCandidate]=useState(0);
@@ -250,8 +260,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     filter.startsWith('issue-')?t.issues.some(issue=>filter==='issue-'+issue):
     filter==='incompatible'?t.issues.length>0:
     filter==='missingScore'?progress && missingScore(progress.items[t.ordinal-1]!):
-    filter==='failedScore'||filter==='scoreError'?[progress?.items[t.ordinal-1]?.verification,progress?.items[t.ordinal-1]?.judge]
-      .some(v=>v?.state===(filter==='failedScore'?'failed':'verifier_error')):
+    filter in scoreFilters?progress && hasScore(progress.items[t.ordinal-1]!,scoreFilters[filter as keyof typeof scoreFilters]):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t)));
   const ranges=Array.from({length:Math.ceil(rows.length/perPage)},(_,i)=>i);
   const current=Math.max(0,Math.min(page,ranges.length-1));
@@ -304,7 +313,8 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       )}</optgroup>}
       {[...new Set(marks.values())].map(point=><option key={point} value={point}>{faultLabels[point]}</option>)}
       {progress && draft.retry_undispatched && <option value="retry">仅已重试</option>}
-      {progress && <><option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option>
+      {progress && <><option value="pendingScore">仅等待评分</option><option value="runningScore">仅评分中</option>
+        <option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option>
         <option value="missingScore">运行成功但缺少评分</option></>}
       {progress && <option value="waiting">仅等待派发</option>}
     </select></label>
