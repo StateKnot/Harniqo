@@ -1,0 +1,76 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M6-03",
+    "M6-04",
+    "M6-05",
+    "M6-06",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-18",
+    "AC-19"
+  ],
+  "phase": "探索性原生执行与桌面迟到评分回归，非基线",
+  "source": "37459718377c9b2d82baac5cb2a8297476032f84",
+  "environment": "指定 Linux 隔离项目。通过 HTTPS 工作台 API 提交，PostgreSQL、S3 兼容对象存储、三套原生容器、Harbor 0.30.0、授权网关 qwen3.8-flash。未从安装版下发本实验。",
+  "experiment": {
+    "purpose": "exploratory",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "concurrency": 3,
+    "confidential": true,
+    "fixture": "内置 MIT 示例首项，使用 examples/evaluation/comparison/tasks.json 的 file 指令与 orders.txt，导入时核对输入字节。",
+    "file_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "expected": "East=55,West=60",
+    "checks": [
+      "预检三项可执行，无阻塞，清单未带预期正文。保存后核对摘要。",
+      "同一幂等键并发启动两次，均返回修订 1。无权账号请求报告返回 403。",
+      "数据库核对 1 条命令、3 个 Trial、3 个 Run、3 个原生 Attempt。三个 Run 的事件数分别等于其 last_seq，均只有一个有原生 ID 且已释放的 Attempt。",
+      "每份 Harbor 回执已签发并完成，confirmed、无重试、ATIF-v1.8。逐项核对 Harness、Run、Attempt、清单输入摘要、输出正文摘要。",
+      "每条 exact_text 评分记录匹配 Trial、原生 Attempt 和回执输出摘要。报告计划数与用量准入数均为 3。"
+    ]
+  },
+  "observed": [
+    {
+      "ordinal": 1,
+      "harness": "hermes",
+      "run": "succeeded",
+      "last_seq": 14,
+      "output_matches_expected": true,
+      "verification": "pending"
+    },
+    {
+      "ordinal": 2,
+      "harness": "openclaw",
+      "run": "succeeded",
+      "last_seq": 13,
+      "output_matches_expected": true,
+      "verification": "pending"
+    },
+    {
+      "ordinal": 3,
+      "harness": "opencode",
+      "run": "succeeded",
+      "last_seq": 13,
+      "output_matches_expected": true,
+      "verification": "pending"
+    }
+  ],
+  "score_results_at_last_read": 0,
+  "desktop": {
+    "source": "16d04fda29ccdf32f9056d3f76cc47ff5dc0e44a",
+    "environment": "macOS arm64，Node 24.22.1，隔离 Electron 渲染器，模拟进度响应并推进评分计时器。",
+    "before": "最后一个 Run 成功但尚无评分记录，终态实验未再调度进度刷新。新增用例在等候下一次刷新时失败。",
+    "after": "相同用例依次观察到无记录、等待评分、评分中、通过，核对两种筛选与不重发控制命令。配置编辑器回归、渲染器和测试类型检查通过。未更新用户安装包。",
+    "private_logs_sha256": {
+      "failure": "22fbc753961594f6e090eeab6e90297dcee76bb3fafa05f36861c425c4588075",
+      "success": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+    }
+  },
+  "limitations": [
+    "输出与预期相符只表示正文核对成功。服务器访问中断，未验证独立评分 VM、最终分数和收费结算，临时环境清理需复核。",
+    "仅三个预览候选的小规模探索。未执行三种正式候选的 180 项基线、故障实验或全量重跑。M6-03 至 M6-06 保持 IMPLEMENTED，M6-08 保持 IN_PROGRESS。"
+  ]
+}
