@@ -716,7 +716,9 @@ async function interruptedUpload() {
     throw Error('duplicate selection changed the existing attachments or dispatched a command');
   remove()[0]!.focus();
   remove()[0]!.click();
-  await until('failed removal',()=>removals===1 && !!root.querySelector('.workbench-files [role=alert]'));
+  // The earlier duplicate-name alert can still be visible while removal is pending.
+  await until('failed removal',()=>removals===1 && remove()[0]?.disabled===false &&
+    !!root.querySelector('.workbench-files [role=alert]')?.textContent?.includes('当前账号无权执行此操作'));
   if(document.activeElement!==remove()[0] || remove().length!==2) throw Error('failed removal lost retry focus');
   remove()[0]!.click();
   await until('removed first file',()=>remove().length===1 && textIncludes('sample.txt'));
