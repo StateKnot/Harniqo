@@ -1,0 +1,200 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-03",
+  "related": [
+    "M1-01",
+    "M1-06",
+    "M6-01",
+    "M8-02",
+    "AC-02",
+    "AC-04",
+    "AC-25"
+  ],
+  "phase": "集中验收 · 同源 Ubuntu 与 macOS arm64 安装版登录及指令恢复",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "3d43c080104015508bf83b350f4003dd2579f7b9",
+  "qualification_source": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+  "git_tree": "286a023722265876de064a64b493deff2cbfcc0a",
+  "source_input_hash": "08fe589b244672adb52d6974985dc067cea0bcee7ed786360f8e3ba83c8f9bab",
+  "workflow_run": 52343905822,
+  "job_id": 161893968387,
+  "job_url": "https://github.com/StateKnot/Harniqo/actions/runs/52343905822/job/161893968387",
+  "previous_failures": "m103-browser-readiness-2026-12-28.json",
+  "environment": "原生 Ubuntu 24.04 amd64、Google Chrome 158.0.8127.88、Electron 45.2.1、普通用户、Xvfb、内部测试签名 deb、临时浏览器与身份站点。PR 合并预览与 3d43c080 对应同一源码树。",
+  "job_result": "passed",
+  "checks": [
+    "同一安装包完成 HTTP 和 HTTPS 发现、自有身份 HTTPS 登录、本机退出。独立外部 OIDC 完成任务集两次发布、打开旧版 v1。",
+    "按照 m106-ubuntu-submissions-2026-12-28.json 的三个独立用例，分别检查事务提交后断连重开、查询限流和登录后提高最低版本。原提交查回，使用同一运行，无重复预留，不兼容时保留草稿。",
+    "安装、渲染、应用及安装包身份和卸载均通过。未调用模型。"
+  ],
+  "receipt": {
+    "task": "M1-01",
+    "source": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+    "version": "0.1.0-1",
+    "installerSha256": "fce1d9ed387b2f1f7552e80392a5737c0bd3bc140bab30ee62e392c1b44b8caa",
+    "asarSha256": "3681c8358c55c7e1bfc8dc055c945b68fb9d956b74afead7984883d8c9913160",
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "external": {
+      "phase": "dataset",
+      "revision": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2
+    },
+    "submissions": {
+      "restart": [
+        {
+          "phase": "submit",
+          "revision": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+          "posts": 1,
+          "lookups": 0,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        },
+        {
+          "phase": "recover",
+          "revision": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+          "posts": 1,
+          "lookups": 1,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "limited": [
+        {
+          "phase": "live",
+          "revision": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+          "posts": 1,
+          "lookups": 2,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "incompatible": [
+        {
+          "phase": "version",
+          "revision": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+          "posts": 0,
+          "lookups": 0,
+          "commands": 0,
+          "runs": 0,
+          "events": 0,
+          "jobs": 0,
+          "holds": 0
+        }
+      ]
+    },
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "limits": [
+    "修订后的 Ubuntu 作业通过。先前失败的具体触发因素未由原始运行机日志完全锁定。",
+    "未覆盖 GNOME 实际桌面、系统凭据、客户身份、真实 Harness 执行、三端正式发行或 180 项基线。M6 页面两项改动已包含在此安装包，页面行为本身为独立的 Electron 受控回归。"
+  ],
+  "private_log_sha256": {
+    "git-52343905822.json": "948e7e558d0a9aad65d1b190bd785f5e2c3550b37a9cbd060b7fa96ceb34cc3a",
+    "job-52343905822.json": "d67ea78f8bf45df701fc6937ad19ea70ff647b7eaeeec7ab9f1e30ce86a79caa",
+    "summary-52343905822.log": "7271896f7eaa082dabcfb044136f15fb269b7690d9826b1e9eda80bfc392610d",
+    "checks-3d43c080.json": "d0ce2df370749db61fb43de9bebef90973dcdf9d0465e0c86025b79fd3f1b51a",
+    "retry-3d43c080.json": "9ea7cc4c3193b294d92a99b10f2483a5e5ecf1649cd3c2c82cfd924dbe5caed6"
+  },
+  "mac_arm64": {
+    "environment": "macOS 26.6.2 arm64，Node 24.22.1。以项目私有临时 HOME 安装 ad-hoc 签名应用，未替换日用客户端。",
+    "source": "3d43c080104015508bf83b350f4003dd2579f7b9",
+    "source_input_hash": "08fe589b244672adb52d6974985dc067cea0bcee7ed786360f8e3ba83c8f9bab",
+    "installed_asar_sha256": "b6bbd366eb3975e7ff57e2628631aec49899322ca613cc844d3738c6f236aaa5",
+    "checks": [
+      "检查发行材料、签名、安装前后应用摘要、启动渲染。自有身份 HTTP 及 HTTPS 发现、浏览器授权及退出通过。HTTP 场景退出后可补填业务地址。",
+      "临时外部 OIDC 和独立 PostgreSQL。提交后丢失回执，重开同一安装版并重新登录，查回同一 Run。各项计数为同一数据库的累计值。",
+      "会话使用临时测试配置和浏览器，未启用记住账号。测试包已核对摘要、占用并移除，留存回执。"
+    ],
+    "submissions": [
+      {
+        "phase": "submit",
+        "revision": "3d43c080104015508bf83b350f4003dd2579f7b9",
+        "posts": 1,
+        "lookups": 0,
+        "commands": 1,
+        "runs": 1,
+        "events": 1,
+        "jobs": 1,
+        "holds": 1
+      },
+      {
+        "phase": "recover",
+        "revision": "3d43c080104015508bf83b350f4003dd2579f7b9",
+        "posts": 1,
+        "lookups": 1,
+        "commands": 1,
+        "runs": 1,
+        "events": 1,
+        "jobs": 1,
+        "holds": 1
+      }
+    ],
+    "private_log_sha256": {
+      "mac.json": "2382e8583bf5be3dad3417606d2bbb6dde3d2f2495f6080644dd345700b358e0",
+      "login/http.json": "0d709ba11c63b123cabd1cae355ea80ca568a805798cb1d8eefafb71eea2b022",
+      "login/https.json": "2435d224ef8abd0f8929f75f7ea992426782143bd756d5c96de849a140967e05",
+      "restart.log": "df2a52b5ea9e37515fa83f9566be7e86a40f37b6e71211fe83bb7e3e7d645a90"
+    }
+  },
+  "ci": {
+    "pr": 10,
+    "success": 9,
+    "skipped": [
+      "Windows MSIX（单独触发）"
+    ],
+    "cancelled": [
+      {
+        "name": "macOS 26 arm64 应用",
+        "original": 161893968666,
+        "retry": 161903821882
+      },
+      {
+        "name": "macOS 15 契约",
+        "original": 161893969193,
+        "retry": 161903841298
+      }
+    ],
+    "reason": "两轮托管作业均未分配到运行机。Mac 本机结果独立登记。",
+    "other_desktop_jobs": [
+      {
+        "job": 161893968730,
+        "platform": "macOS 15 Intel",
+        "scope": "构建、归档、内部签名包安装及启动",
+        "result": "passed"
+      },
+      {
+        "job": 161893968694,
+        "platform": "Windows Server 2025 x64",
+        "scope": "构建、启动与归档，未验证 Windows 11 安装",
+        "result": "passed"
+      }
+    ]
+  }
+}
