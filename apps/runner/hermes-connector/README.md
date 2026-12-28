@@ -33,7 +33,7 @@ The Docker authority also requires `deadlineDirectory`, normally the existing co
 
 For terminal confirmation, the connector first persists the actual native `completed` or `failed` Run and required verified reply. It then uses the existing stop authority to stop the pinned container ID and check `State.Running=false` and `State.Pid=0`. Disable container auto-removal so the stopped identity remains available for inspection. Docker control stays in the trusted connector process. The Agent receives no Docker socket.
 
-An optional `servedModelReceipt` callback can provide independently correlated model evidence. The pinned Hermes canonical Run route may omit served-model metadata. Omitted model information remains unknown.
+The canonical Hermes Run may omit its model. For a completed Run, the connector can recover a reported label from the matching sealed attempt in the dedicated private Hermes home. It checks the immutable container's workspace and home binds and compares the receipt with the read-only model configuration. An absent receipt never turns configuration into a measurement. A conflict with a native label blocks the reply. This is native usage metadata only. The stop path continues to require separate writer-exit evidence. A group name cannot establish the underlying inference model.
 
 This dedicated-container profile requires an administrator-controlled trust domain. Shared untrusted tenant execution requires the separately qualified workspace VM and credential egress policy. Production deployment must additionally provision and renew current assignment grants, maintain immutable runtime identity, and reconcile a stopped runtime before authorizing its next assignment.
 

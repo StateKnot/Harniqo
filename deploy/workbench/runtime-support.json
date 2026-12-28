@@ -2,14 +2,14 @@
   {
     "harness": "hermes",
     "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
-    "image_digest": "sha256:aa17762d08f1acfa86575ca8f4d979c1e1fc07bc6af3b89f50c09175f6a5c3fb",
+    "image_digest": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
     "models": [
       "qwen3.8-flash",
       "deepseek-v4.1-flash"
     ],
     "test": "packages/adapters/hermes/adapter.test.ts",
-    "guide": "docs/operations/m407-installed-switch-2026-12-28.json",
-    "limitations": "支持当前工具策略配置。候选镜像逐块核对响应模型，每次最多缓存 2 MiB。续聊要求原始指令和已确认回答可核对。网关报告模型组，组内实际服务模型待核实。工作区 VM 与工具权限单独验收。",
+    "guide": "deploy/qualification/hermes/README.md",
+    "limitations": "支持当前工具策略配置。候选镜像逐块核对响应模型，每次最多缓存 2 MiB。续聊要求原始指令和已确认回答可核对。用量可显示同一次执行的响应标签。网关只报告模型组时，底层模型仍待核实。工作区 VM 与工具权限单独验收。",
     "adapter_sha256": "9616ab18b8ed45de2d0d0a6a697cc7148552fd015b56135af0d5ac76d919d01a",
     "adapter_version": "0.1.0"
   },

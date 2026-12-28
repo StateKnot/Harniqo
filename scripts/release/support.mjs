@@ -26,7 +26,7 @@ function adapterHash(name) {
 }
 
 function checkPins() {
-  const hermes=json('docs/operations/m407-stream-model-2026-12-28.json').environment;
+  const hermes=json('docs/operations/m407-hermes-response-label-2026-12-28.json').environment;
   assert.equal(hash(readFileSync(file('deploy/qualification/hermes/entrypoint.py'))),hermes.entrypoint_sha256,
     'Hermes entrypoint changed; check the candidate image and refresh its evidence');
   assert.equal(hash(readFileSync(file('deploy/qualification/hermes/transport_audit.py'))),hermes.transport_sha256,

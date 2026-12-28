@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-03",
+    "M5-03",
+    "M5-04"
+  ],
+  "cases": [
+    "AC-05",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "archive_sha256": "73bdebfaa5b1b520d96508f9802d9126ec29286388c07755729582f3b4ecda6e",
+    "entrypoint_sha256": "66dd2eaad09da77b3cfacbbe363ae4fc12a33ee22852e99f33e17f10bb35c06f",
+    "transport_sha256": "66189c25dbaac80142543489a5ee0f31fd02739b2fba729d03452c62832870cb",
+    "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
+    "build_source": "238f67bec4a43d9892a908afe4ba607d861b8d0e",
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 18 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+  },
+  "baseline": {
+    "source": "af4c72a690932db7330eb2770bc0ed56cfe0a526",
+    "image": "sha256:aa17762d08f1acfa86575ca8f4d979c1e1fc07bc6af3b89f50c09175f6a5c3fb",
+    "field_check_sha256": "161e8e63e6373ca1b00dbb82ec781dcb2c386a903b472d1950801418a216d9a7",
+    "result": "Isolated dedicated Hermes Run. On a completed native response the retained runtime.model was empty and usage.runtime was absent. A diagnostic adapter observed field presence only after identity checks. The top-level requested model was never accepted as evidence."
+  },
+  "scope": "Report the validated JSON or SSE response label for the same sealed attempt. A gateway label may represent a routing group. Neither writer proof nor underlying inference identity is derived from the receipt."
+}
