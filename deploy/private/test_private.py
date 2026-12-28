@@ -204,6 +204,28 @@ class Installation(unittest.TestCase):
         with self.assertRaises(ValueError):
             control.secure(target)
 
+    def test_single_platform_import_without_registry_names(self):
+        # Docker's containerd store can identify an untagged import by the
+        # linux/amd64 manifest rather than the upstream index or config.
+        platform = 'sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28'
+        image = dict(source=bundle.IMAGES['postgres'],config=bundle.CONFIGS['postgres'])
+
+        def inspect(*args):
+            if args[-1] != platform:
+                raise subprocess.CalledProcessError(1, args)
+            return json.dumps([dict(Os='linux',Architecture='amd64',Id=platform,RepoDigests=[])])
+
+        with patch.object(bundle, 'run', side_effect=inspect):
+            self.assertEqual(bundle.verify_image(image), platform)
+        with patch.object(bundle, 'run', return_value=json.dumps([
+                dict(Os='linux',Architecture='amd64',Id='sha256:'+'1'*64)])):
+            with self.assertRaises(ValueError):
+                bundle.verify_image(dict(image,id='sha256:'+'1'*64))
+        with patch.object(bundle, 'run', return_value=json.dumps([
+                dict(Os='linux',Architecture='arm64',Id=platform)])):
+            with self.assertRaises(ValueError):
+                bundle.verify_image(image)
+
     def test_digest_anchored_closure(self):
         (self.root/'wheels').mkdir()
         files = {}

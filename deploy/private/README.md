@@ -29,6 +29,21 @@ python3 -I -B bundle.py install "$PWD" "$MANIFEST_SHA256" /opt/harniqo
 
 [执行运维与文件巡检](../operations/README.md)使用独立的系统身份，面板只展示汇总数据。
 
+### 断网组装前准备控制节点镜像
+
+在联网准备机上按当前提交拉取 Linux amd64 清单。以下命令准备自有身份所需的五个镜像。外部 OIDC 只需 `postgres`、`seaweed`、`bao`。
+
+```sh
+python3 -B - <<'PY'
+import subprocess
+from deploy.private.bundle import IMAGES, platform_ref
+for name in IMAGES:
+    subprocess.run(["docker", "image", "pull", "--platform=linux/amd64", platform_ref(name)], check=True)
+PY
+```
+
+断网组装须使用已预热的镜像库。构建器核对仓库来源以及导出包内唯一的 amd64 配置摘要。导入后 Docker 可能只保留单平台清单或配置 ID。安装、启动和恢复共用同一组固定摘要，旧版按上游索引拉取的 Linux amd64 镜像仍可核对。
+
 ### 断网组装前准备 pnpm 缓存
 
 目标节点只需要已核验的发布包。以下步骤仅供需要在断网环境**组装**发布包的维护者使用。

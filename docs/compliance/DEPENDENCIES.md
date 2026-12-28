@@ -330,6 +330,8 @@ M4-06 的受管 VM 离线迁移使用 Linux 宿主的 [Ubuntu Noble python3-gues
 
 ## M7-01 私有安装包
 
+2026-12-28 核对原有镜像的 Linux amd64 清单。PostgreSQL、Keycloak、Nginx 在 [bundle.py](../../deploy/private/bundle.py) 中分别保留上游索引（`IMAGES`）、平台清单（`AMD64_MANIFESTS`）和配置摘要（`CONFIGS`）。SeaweedFS 与 OpenBao 的固定来源已经指向单平台清单。依赖版本、许可与发行审核要求不变。更新镜像时须逐项核对这三类标识，并重新检查离线导入结果。
+
 [离线构建器](../../deploy/private/bundle.py) 只打包固定 Git 提交的服务源码、Node 24.22.1 Linux x64 及其 LICENSE、pnpm 11.5.2 按完整性锁安装的生产依赖。控制包另含 [Harbor 0.30.0 的 CPython 3.12 wheel 锁](../../apps/runner/evaluation/requirements.lock)、PostgreSQL 17.11、[SeaweedFS 4.58](https://github.com/seaweedfs/seaweedfs/releases/tag/4.58)（Docker Hub chrislusf/seaweedfs）与 [OpenBao 2.7.4](https://github.com/openbao/openbao/releases/tag/v2.7.4)（Docker Hub openbao/openbao）。独立身份包另含 Keycloak 26.8.2 与 Nginx 1.30.4。其余三个镜像来自 Docker Hub 的官方 postgres、nginx 仓库与 quay.io/keycloak/keycloak。源 digest 和 linux/amd64 config 摘要均在构建器固定。每个归档的实际文件摘要随 release.json 私有交付。客户自用包不发布至公共 GitHub。公开分发前仍需核查操作系统层、Java、具体 wheel 与 npm 组件许可、NOTICE、SBOM 及签名。
 
 ## M8-04 离线交付材料

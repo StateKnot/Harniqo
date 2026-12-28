@@ -29,6 +29,13 @@ IMAGES = {
     'identity': 'quay.io/keycloak/keycloak@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41',
     'proxy': 'nginx@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c',
 }
+# Linux amd64 child manifests of the pinned upstream indexes. For a
+# single-platform source the upstream digest is already the manifest.
+AMD64_MANIFESTS = {
+    'postgres': 'sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28',
+    'identity': 'sha256:c126f032d43b941ed7c5ccca7d6571596d8eab84d748afd7c86989e48ef07b8f',
+    'proxy': 'sha256:862dc06c359bfe5d3211e4106269f040d261e269e58ebf17060d8328c45067c0',
+}
 SOURCES = ['LICENSE', 'package.json', '.npmrc', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
            'apps/control-plane', 'apps/model-egress', 'apps/runner', 'packages', 'deploy',
            'scripts/deploy', 'scripts/qualification/fetch_ubuntu_image.py', 'docs/compliance', 'images/README.md']
@@ -60,12 +67,29 @@ def image_info(ref):
     return raw
 
 
+def platform_ref(name):
+    if name in AMD64_MANIFESTS:
+        return IMAGES[name].split('@')[0] + '@' + AMD64_MANIFESTS[name]
+    return IMAGES[name]
+
+
+def image_ids(name):
+    return (platform_ref(name).split('@')[1], IMAGES[name].split('@')[1], CONFIGS[name])
+
+
 def export_image(directory, name, offline):
-    ref = IMAGES[name]
+    ref = platform_ref(name)
     if not offline:
         run('docker', 'image', 'pull', '--platform=linux/amd64', ref)
-    image = image_info(ref)
-    require(ref in image['RepoDigests'], 'unexpected upstream digest')
+    try:
+        image = image_info(ref)
+    except subprocess.CalledProcessError:
+        # Existing offline builders may have pulled the original index only.
+        if not offline or ref == IMAGES[name]:
+            raise
+        ref = IMAGES[name]
+        image = image_info(ref)
+    require(ref in (image['RepoDigests'] or []) and image['Id'] in image_ids(name), 'unexpected upstream digest')
     target = directory / (name + '.tar')
     run('docker', 'image', 'save', '-o', target, ref)
     # A docker archive can lose RepoDigests on import. Keep the config hash,
@@ -76,7 +100,7 @@ def export_image(directory, name, offline):
         config = archive.extractfile(entries[0]['Config']).read()
         require(json.loads(config)['architecture'] == 'amd64', 'wrong platform')
     require('sha256:' + hashlib.sha256(config).hexdigest() == CONFIGS[name], 'unexpected platform config')
-    return {'source': ref, 'id': image['Id'], 'config': CONFIGS[name]}
+    return {'source': IMAGES[name], 'id': image['Id'], 'config': CONFIGS[name]}
 
 
 def check_runtime(root):
@@ -188,7 +212,7 @@ def verify(folder, expected):
     require(set(meta['images']) == names, 'wrong image inventory')
     for name, item in meta['images'].items():
         require(item['source'] == IMAGES[name] and item['config'] == CONFIGS[name] and
-                item['id'] in (CONFIGS[name], IMAGES[name].split('@')[1]), 'unapproved source')
+                item['id'] in image_ids(name), 'unapproved source')
     files = meta['files']
     fixed = {'bundle.py', 'runtime.tar.gz'} | {k + '.tar' for k in names}
     wheels = set(files) - fixed
@@ -250,12 +274,17 @@ def install(folder, meta, destination):
 
 
 def verify_image(image):
-    for ref in (image['source'], image['source'].split('@')[1], image['config']):
+    name = next((k for k, source in IMAGES.items() if source == image['source']), None)
+    require(name and image['config'] == CONFIGS[name], 'unapproved source')
+    # Load may drop both repository names and the multi-platform index.
+    # Resolve only compiled pins, never an arbitrary ID from the receipt.
+    manifest, index, config = image_ids(name)
+    for ref in dict.fromkeys((platform_ref(name), manifest, IMAGES[name], index, config)):
         try:
             raw = image_info(ref)
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, ValueError):
             continue
-        if raw['Id'] in (image['source'].split('@')[1], image['config']):
+        if raw['Id'] in (manifest, index, config):
             return ref
     raise ValueError('offline image identity missing')
 
