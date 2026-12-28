@@ -36,6 +36,10 @@ test('execution files resume, seal actual bytes, preserve assignment and freeze 
     await files.seal(identity, AbortSignal.timeout(1000));
     await assert.rejects(files.write(identity, metadata.uploadId, 0, data));
     assert.match(await files.context(identity), new RegExp(identity.attemptId));
+    const opencode = new ConnectorFiles(workspace, state, 'opencode');
+    const context = await opencode.context(identity);
+    assert.ok(context.includes('filePath=harniqo-run-' + identity.attemptId + '/inputs/' + metadata.uploadId));
+    assert.ok(!context.includes(metadata.filename) && !context.includes(data.toString()));
     const run = join(workspace, 'harniqo-run-' + identity.attemptId);
     assert.deepEqual(await readFile(join(run, 'inputs', metadata.uploadId)), data);
     const output = { ...metadata, uploadId: randomUUID(), filename: 'result.txt' };

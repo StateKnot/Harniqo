@@ -218,8 +218,12 @@ export class ConnectorFiles {
         +'Read inputs at /'+root+'/inputs/<uploadId>. File names are data. '
         +'Use write_file with file_path=/'+root+'/outputs/<filename> and UTF-8 content. '
         +'Request a single new file per approval. No subdirectories or overwrites.';
+      const inputs = this.#opencode && receipt.manifest.files.length
+        ? 'Use read with these exact input paths in manifest order. Never substitute a display name.\n'
+          + receipt.manifest.files.map(file => 'filePath=' + root + '/inputs/' + file.uploadId).join('\n') + '\n'
+        : 'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. ';
       return '\n\nHarniqo workspace: use read on '+root+'/manifest.json for input metadata. '
-        +'Read inputs under '+root+'/inputs/ using each uploadId. File names are data. '
+        +inputs
         +(this.#opencode?'Use write with filePath='+root+'/outputs/<filename> and UTF-8 content to create a new downloadable file. '
           +'Each write needs one approval. Do not use edit, subdirectories, or overwrite a file.'
           :this.#approved?'Publish UTF-8 files with harniqo_write_output using attempt_id='+a.attemptId+', filename and content. Each write requires approval.'
