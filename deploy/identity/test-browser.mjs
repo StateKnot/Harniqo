@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -74,8 +74,13 @@ try {
     try { return Number((await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
     catch { return 0; }
   }, 'debugger startup');
-  const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1500) })).json();
-  connection = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+  // Chrome can publish DevToolsActivePort before it registers the first tab.
+  // Wait only for our blank page, within the original startup deadline.
+  const pageSocket = await waitFor(async () => {
+    const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1500) })).json();
+    return pages.find(page => page.type === 'page' && page.url === 'about:blank')?.webSocketDebuggerUrl;
+  }, 'the initial browser tab');
+  connection = new WebSocket(pageSocket);
   await once(connection, 'open', { signal: AbortSignal.timeout(1500) });
   phase = 'authorization';
   const navigation = await cdp('Page.navigate', { url: authorization.href });
@@ -105,6 +110,12 @@ try {
   // Report only a fixed phase and source line, never browser or issuer details.
   const line = error.stack?.match(/test-browser[.]mjs:(\d+)/)?.[1] ?? 'unknown';
   console.error('Browser check failed at ' + phase + ' line ' + line);
+  // The installed desktop suppresses child stderr. Share only a fixed phase
+  // with the temporary qualification parent, never an exception or URL.
+  if (process.env.HARNIQO_TEST_BROWSER_FAILURE_FILE) {
+    await writeFile(process.env.HARNIQO_TEST_BROWSER_FAILURE_FILE, phase + '\n',
+      { flag: 'wx', mode: 0o600 }).catch(() => {});
+  }
   process.exitCode = 1;
 } finally {
   process.removeListener('SIGTERM', stop);
