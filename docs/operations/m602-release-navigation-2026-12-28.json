@@ -1,0 +1,31 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-02",
+  "related": [
+    "M4-07",
+    "M6-08",
+    "AC-18"
+  ],
+  "phase": "集中验收 · 基线预检中的候选版本和试验定位",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "7559d1e86d3a6408c3044794e0fb32d11c2b11f1",
+  "base": "b0ad7c88c3792acbc39eede9ce51e7b706a02af6",
+  "trigger": "m602-installed-starter-matrix-2026-12-28.json 中三种预览组合的 180 项预检均为发布阶段不匹配。",
+  "environment": "macOS arm64，Node 24.22.1，隔离 Electron 渲染器，控制面响应使用受控混合矩阵。",
+  "before": "预检显示发布阶段不匹配，需逐一展开版本并手动组合多个筛选。回归未找到受限版本的直接定位入口。",
+  "checks": [
+    "20 个任务、3 个候选、3 次重复。候选 1 允许，候选 2 受发布阶段限制，候选 3 缺配置。只列候选 2 的 60 项，显示部署名、Harness 版本和目录预览版。",
+    "原先按候选 1 筛选，没有匹配。点查看候选 2 的 60 项试验后焦点移到计划明细，筛选限定发布阶段和候选 2，保留 180 项分母，首行原序号 4。",
+    "正式基线用途未变，预算阻塞仍在，未保存或启动。配置编辑器回归与渲染器、测试类型检查通过。"
+  ],
+  "limits": [
+    "只展示服务端已报告的限制并切换本地筛选。未改变发布阶段、审批准入或计费。待安装版复核。",
+    "正式三候选、180 项实际执行、独立评分与对账仍未验收。"
+  ],
+  "private_log_sha256": {
+    "release-red.log": "b0ca24c1f5b7a924f95a6989351007b427e6c23f0210c932e8a9e61bede0ceda",
+    "release-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "types.log": "ae7b793c0299539d6821c96ff9d8d6ff8304c05da9bd411ee60c0675beedabe7"
+  }
+}
