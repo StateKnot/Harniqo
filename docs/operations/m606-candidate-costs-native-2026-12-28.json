@@ -1,0 +1,224 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M1-01",
+    "M1-06",
+    "M6-06"
+  ],
+  "cases": [
+    "AC-21",
+    "AC-25"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "prior": "m606-candidate-costs-2026-12-28.json",
+  "intel": {
+    "scope": "macos-x64-user-bundle-install",
+    "osVersion": "15.8.3",
+    "osBuild": "24H241",
+    "source": "0b72049f1660f02e8be076c138583a110a382086",
+    "asar": "44f2305738c89b9caf102ce98a77bc05ce434b9e8375d67012c0266b6686249a",
+    "signing": "ad-hoc-local",
+    "rendered": true,
+    "sandbox": true
+  },
+  "source": "89d7d3515823bb49a61bd8a2f5449d93e75eaef3",
+  "checkout": "0b72049f1660f02e8be076c138583a110a382086",
+  "tree": "9826e59ea9f3831f20151c0d50093535e633b325",
+  "local": {
+    "source": "89d7d3515823bb49a61bd8a2f5449d93e75eaef3",
+    "input_hash": "b5eafb94bf9ab5a9b2f352e486db2421ab3327bb946274443c5b0849f61a8b69",
+    "arch": "arm64",
+    "system": "26.6.2",
+    "ad_hoc": "ad-hoc-local",
+    "asar": "03ec65491f14309d6d46993e2b9a32a002bd162fca0abae6f152769014901162",
+    "notice": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+    "sbom": "21d70489ece431f5dfcd90ca22742c1c369a0a24552f6682b8cdc1beb63365ec",
+    "renderer": true,
+    "sandbox": true,
+    "context_isolation": true,
+    "connection": "disconnected",
+    "compiled_action": [
+      "dist/main/main.js",
+      "dist/main/workbench.js",
+      "dist/preload/preload.js",
+      "dist/renderer/assets/index-B2cEJI9-.js"
+    ]
+  },
+  "adapter_test_groups": [
+    5,
+    184,
+    1,
+    30,
+    2
+  ],
+  "ubuntu": {
+    "task": "M1-01",
+    "source": "0b72049f1660f02e8be076c138583a110a382086",
+    "version": "0.1.0-1",
+    "installerSha256": "f351c2965e486b31ef894b68f845c4defbab92eb708be9cd460c45a40b614828",
+    "asarSha256": "2729f4ce8352d0a5665d53529941178ce5aa97c1ce02b6cb3111d9525860eb7b",
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "external": {
+      "phase": "dataset",
+      "revision": "0b72049f1660f02e8be076c138583a110a382086",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2
+    },
+    "submissions": {
+      "restart": [
+        {
+          "phase": "submit",
+          "revision": "0b72049f1660f02e8be076c138583a110a382086",
+          "posts": 1,
+          "lookups": 0,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        },
+        {
+          "phase": "recover",
+          "revision": "0b72049f1660f02e8be076c138583a110a382086",
+          "posts": 1,
+          "lookups": 1,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "limited": [
+        {
+          "phase": "live",
+          "revision": "0b72049f1660f02e8be076c138583a110a382086",
+          "posts": 1,
+          "lookups": 2,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "incompatible": [
+        {
+          "phase": "version",
+          "revision": "0b72049f1660f02e8be076c138583a110a382086",
+          "posts": 0,
+          "lookups": 0,
+          "commands": 0,
+          "runs": 0,
+          "events": 0,
+          "jobs": 0,
+          "holds": 0
+        }
+      ]
+    },
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "private_log_sha256": {
+    "161943077414.summary": "1a86e489dcdbe50c32b61e5258101b935b35ab105bc85e81f76280718ee7b225",
+    "161943078224.summary": "aedc43c96b98f3473e76c5aa2a929ef01ad3f40aa066eb39c01592a8cb35be38",
+    "161943078330.summary": "e3315442af05a385f5ec333624fa346fa9e0a195ccf84276dc8d77370c5f4efa",
+    "161943078336.summary": "4987050573c7b0058a59ef76dee1dae85ba6b502d8648befe4b678e23dc3a450",
+    "additional-tests.log": "c4db5f36c079cd0c7aec9b5e2b6064d802c5b9dc0ce75d1f35ed1efe78f3456e",
+    "build.log": "c7e276a44631743e84ab4ffbe5bf9db1f2e397f196ebaf624034ea007992bf90",
+    "install.log": "6091cf441027c63e1b8980b5bd473f8b0dc22f2fb0087401e08c484b95898369",
+    "mac.json": "41f221f04967ad3f501b03dfcee31bcfce6a00c2d912be1ed5c0f84d0a80d5ea",
+    "package.log": "86e1d69c5313cefaa8c35cefe6241a51665fbac962ddc01d66ae1d0b49d8f1d7",
+    "receipt.json": "a4c97acf2b6bde98e736396052bb8ceacd280c52168ee71a2cbcfe5562a3615c"
+  },
+  "jobs": [
+    {
+      "name": "Windows x64 MSIX (untrusted test identity)",
+      "result": "SKIPPED",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207269/job/161943079987"
+    },
+    {
+      "name": "processes",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207217/job/161943077694"
+    },
+    {
+      "name": "Python 3.12 contracts / ubuntu-24.04",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207231/job/161943077319"
+    },
+    {
+      "name": "transport",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207337/job/161943078129"
+    },
+    {
+      "name": "adapters",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207319/job/161943077414"
+    },
+    {
+      "name": "components",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207197/job/161943077853"
+    },
+    {
+      "name": "Python 3.12 contracts / windows-2025",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207231/job/161943077931"
+    },
+    {
+      "name": "Python 3.12 contracts / macos-15",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207231/job/161943077672"
+    },
+    {
+      "name": "ubuntu-24.04 / x64 (unsigned internal build)",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207269/job/161943078224"
+    },
+    {
+      "name": "windows-2025 / x64 (unsigned internal build)",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207269/job/161943078336"
+    },
+    {
+      "name": "macos-15-intel / x64 (unsigned internal build)",
+      "result": "SUCCESS",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207269/job/161943078330"
+    },
+    {
+      "name": "macos-26 / arm64 (unsigned internal build)",
+      "result": "CANCELLED",
+      "url": "https://github.com/StateKnot/Harniqo/actions/runs/52358207269/job/161943077717"
+    }
+  ],
+  "checks": [
+    "PR #10 的源提交与临时合并提交 Git 树相同。核对本机 arm64、托管 Intel Mac、Ubuntu 和 Windows Server 构建的桌面输入摘要，四者一致。",
+    "本机 arm64 在隔离的临时目录安装并启动。检查 ASAR 摘要、依赖清单、沙箱与渲染，确认主进程、预加载和渲染器产物包含 candidateCosts。原有 63 项工作台回归与新增执行的其他 171 项桌面回归均通过。回执已保留，临时安装副本已移除。",
+    "Intel Mac 15.8.3 托管作业 234 项通过，工程包安装和启动通过。Windows Server 2025 x64 作业 232 项通过、2 项跳过，归档启动通过。",
+    "Ubuntu 24.04 x64 桌面作业 234 项通过。测试签名包安装、HTTP 和 HTTPS 自有身份登录、外部 OIDC 登录后任务集复用、回执丢失后重开、限流后查询两次、最低版本拒绝及卸载通过。只有控制面受理，无模型执行。",
+    "托管适配器作业的 PostgreSQL 和桌面业务进程复现候选费用记录。180 个计划项中只有一个受理，无模型调用。三个候选结算金额均为未知，与本机受控记录一致。"
+  ],
+  "limits": [
+    "10 项作业成功，1 项跳过，1 项取消。macOS 26 arm64 托管作业在 18:43:16 UTC 因未获分配运行器而取消，执行 0 步。本机结论单独记录。Windows 手动 MSIX 作业未执行。",
+    "工程包安装与受控对账分开验证。没有在用户日常安装版或指定服务器中执行新增费用入口。未验收 Windows 11、正式发行签名和 M6-08 的真实模型基线。"
+  ]
+}
