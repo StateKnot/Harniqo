@@ -9,6 +9,16 @@ import type { SelectedFile } from '../shared/interface';
 export const maxFiles = 16;
 export const maxFileBytes = 64 * 1024 * 1024;
 export const maxTotalBytes = 256 * 1024 * 1024;
+
+// Electron rejects a caller-supplied Content-Length before sending the PUT.
+// Its network stack sets the byte count. Node fetch still needs the explicit header.
+export function electronUploadInit(init?: RequestInit): RequestInit | undefined {
+  if (init?.method !== 'PUT' || !(init.body instanceof ReadableStream)) return init;
+  const headers = new Headers(init.headers);
+  headers.delete('content-length');
+  return { ...init, headers };
+}
+
 export class FileInputError extends Error {}
 export class DuplicateFileName extends FileInputError {
   constructor(readonly duplicateName: string) { super('duplicate_file_name'); }

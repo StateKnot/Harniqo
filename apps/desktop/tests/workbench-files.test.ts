@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { suggestedDownload } from '../src/main/files';
+import { electronUploadInit, suggestedDownload } from '../src/main/files';
 import { DesktopWorkbench } from '../src/main/workbench';
 const org = '00000000-0000-4000-8000-000000000001';
 const project = '00000000-0000-4000-8000-000000000002';
@@ -22,6 +22,26 @@ const artifactId = '00000000-0000-4000-8000-000000000010';
 const origin = 'https://platform.example.invalid';
 const base = `/v1/organizations/${org}/projects/${project}`;
 const key = 'test-command-key-0001';
+
+test('Electron owns upload framing and preserves the frozen stream, authorization and cancellation', async () => {
+  for (const size of [0, 12]) {
+    const init = { method: 'PUT', signal: new AbortController().signal, duplex: 'half',
+      headers: { 'Content-Length': String(size), 'content-type': 'application/octet-stream', authorization: 'Bearer fixture' },
+      body: new Blob([new Uint8Array(size)]).stream() };
+    const upload = electronUploadInit(init)!;
+    const headers = new Headers(upload.headers);
+    assert.equal(headers.has('content-length'), false);
+    assert.equal(init.headers['Content-Length'], String(size));
+    assert.equal(headers.get('authorization'), 'Bearer fixture');
+    assert.equal(headers.get('content-type'), 'application/octet-stream');
+    assert.equal(upload.signal, init.signal);
+    assert.equal(upload.body, init.body);
+    assert.equal((await new Response(upload.body).arrayBuffer()).byteLength, size);
+  }
+  const download = { headers: { range: 'bytes=17-' } };
+  assert.equal(electronUploadInit(download), download);
+});
+
 const build = { sourceCommit: 'a'.repeat(40), appVersion: '0.1.0' };
 const bytes = 'frozen fixture input';
 const digest = createHash('sha256').update(bytes).digest('hex');

@@ -25,7 +25,7 @@ import { credentialBinding, CredentialStore, DesktopLogin } from './login-sessio
 import { signIn } from './oidc';
 import type { LoginMetadata } from './oidc';
 import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
-import { suggestedDownload } from './files';
+import { electronUploadInit, suggestedDownload } from './files';
 import { createPreviewer } from './preview';
 import { inspectNativeWindow, bindSmokeSession } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
@@ -295,7 +295,8 @@ async function configureAssets(): Promise<void> {
       }
       if (!signedIn) return { error: 'login_failed' };
       const apiSession = session.fromPartition('harniqo-workbench-' + credentialBinding(verified.origin,apiOrigin,metadata), { cache: false });
-      const transportApi: typeof fetch = (url, init) => apiSession.fetch(url instanceof URL ? url.href : url, init);
+      const transportApi: typeof fetch = (url, init) =>
+        apiSession.fetch(url instanceof URL ? url.href : url, electronUploadInit(init));
       const fetchApi = smoke ? bindSmokeSession(apiSession, transportApi) : transportApi;
       let available = Notification.isSupported();
       let notice: Notification | undefined;
