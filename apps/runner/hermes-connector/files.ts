@@ -173,6 +173,17 @@ export class ConnectorFiles {
     await atomicJson(join(this.workspaceDirectory, 'harniqo-active-attempt.json'), { attemptId: a.attemptId }, 0o444);
     return { sealed: true as const };
   }
+  async modelRejected(a: AssignmentIdentity): Promise<boolean> {
+    if (this.#workspaceTools) return false;
+    try {
+      const workspace = await directory(this.workspaceDirectory);
+      const marker = await jsonFile(join(workspace, 'harniqo-model-rejection.json')) as { attemptId?: unknown };
+      return marker?.attemptId === a.attemptId && (await this.#receipt(a)).sealed;
+    } catch {
+      // An unavailable diagnostic must never suppress the original failure.
+      return false;
+    }
+  }
   async context(a: AssignmentIdentity): Promise<string> {
     const receipt = await this.#receipt(a);
     if (!receipt.sealed || receipt.reclamation) throw denied();

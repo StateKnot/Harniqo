@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import uuid
 
 WORKSPACE = Path("/data/workspace")
 FILENAME = "qualification-transport.jsonl"
@@ -136,8 +137,34 @@ def valid_model_response(data, content_type, expected):
         return False
 
 
+def mark_failed_attempt():
+    # The gateway can redact the SDK exception. Keep only the active
+    # deployment attempt ID. Never record prompts or error text.
+    try:
+        fd = os.open(WORKSPACE / 'harniqo-active-attempt.json',
+                     os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return  # Standalone qualification without a Workbench assignment.
+    with os.fdopen(fd, 'rb') as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_mode & 0o222 or info.st_size > 256):
+            raise ValueError('invalid_model_attempt')
+        attempt = _parse(source.read(257))['attemptId']
+    if not isinstance(attempt, str) or str(uuid.UUID(attempt)) != attempt:
+        raise ValueError('invalid_model_attempt')
+    temp = WORKSPACE / ('harniqo-model-rejection-' + uuid.uuid4().hex + '.tmp')
+    with temp.open('x', encoding='utf-8') as output:
+        os.fchmod(output.fileno(), 0o600)
+        json.dump({'attemptId': attempt}, output)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temp, WORKSPACE / 'harniqo-model-rejection.json')
+
+
 def _mismatch(request):
     import httpx
+    mark_failed_attempt()
     return httpx.Response(422, request=request, json={
         'error': {'message': 'harniqo_model_mismatch', 'type': 'model_mismatch'}})
 

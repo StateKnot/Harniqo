@@ -170,6 +170,20 @@ class AuditFileTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "log_size"):
             self.audit.append_record({"fixture": True})
 
+    def test_marker_only_retains_the_current_sealed_attempt(self):
+        target = self.directory / 'harniqo-model-rejection.json'
+        active = self.directory / 'harniqo-active-attempt.json'
+        self.audit.mark_failed_attempt()
+        self.assertFalse(target.exists())
+        value = {'attemptId': '12345678-1234-1234-1234-123456789abc'}
+        active.write_text(json.dumps(value))
+        with self.assertRaises(ValueError):
+            self.audit.mark_failed_attempt()
+        active.chmod(0o444)
+        self.audit.mark_failed_attempt()
+        self.assertEqual(json.loads(target.read_text()), value)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
     def test_model_guard_checks_every_stream_event_and_terminal(self):
         row = b'data: {"model":"approved","choices":[]}\r\n\r\n'
         done = b'data: [DONE]\n\n'

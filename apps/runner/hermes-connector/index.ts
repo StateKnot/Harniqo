@@ -167,6 +167,9 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
       const {nativeRunId,nativeSessionId,tokens}=run;
       return {nativeRunId,nativeSessionId,status:'failed',...(tokens && {tokens})};
     }
+    if (run.status === 'failed' && !run.diagnostic && await files?.modelRejected(assignment)) {
+      return { ...run, diagnostic: 'model_mismatch' };
+    }
     if (outputLimit === undefined || run.status !== 'completed') return run;
     if (Buffer.byteLength(run.output) + (files ? await files.outputSize(assignment) : 0) <= outputLimit) return run;
     const { output: _overLimit, ...identity } = run;

@@ -89,3 +89,16 @@ test('changed unpublished output and symbolic directories prevent deletion of al
     assert.equal(await f.files.reclaim(f.identity, f.proof, signal), true);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+test('the model refusal marker only classifies its own sealed Hermes attempt',async()=>{
+  const f=await fixture();
+  try {
+    const path=join(f.workspace,'harniqo-model-rejection.json');
+    assert.equal(await f.files.modelRejected(f.identity),false);
+    await writeFile(path,JSON.stringify({attemptId:randomUUID()}));
+    assert.equal(await f.files.modelRejected(f.identity),false);
+    await writeFile(path,JSON.stringify({attemptId:f.identity.attemptId}));
+    assert.equal(await f.files.modelRejected(f.identity),true);
+    assert.equal(await new ConnectorFiles(f.workspace,f.state,'openclaw').modelRejected(f.identity),false);
+  } finally {await rm(f.root,{recursive:true,force:true});}
+});
