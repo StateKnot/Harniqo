@@ -1,0 +1,158 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-06",
+  "related_tasks": [
+    "M7-04",
+    "M7-07",
+    "M2-04",
+    "M2-05"
+  ],
+  "cases": [
+    "AC-01",
+    "AC-06",
+    "AC-29"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "35a6c976dca4dcee71054bbcdc900bdafe8ef34f",
+  "before": "ec1197399c577a9db7038b8cea4735e9f3dd825d",
+  "site": {
+    "source_record": "0135fb01415636492b8fb2e304dfe063cdf20ac5",
+    "source_note": "The deployment record and workbench service path point to the earlier archive. The parent Git checkout is not a running process build identity.",
+    "discovery_directory_revision": "b76598af4b989d44b4c437fc1a59eeda3371ab44",
+    "native_hermes_running": false,
+    "execution_ready_bindings": 0,
+    "enabled_targets": 1,
+    "active_worker_connections_at_preflight": 2,
+    "applied": 6,
+    "pending": 132,
+    "target_fingerprint": "eceb6523b62bd91d817c00f3bf69d163a0a20f5a40652364438d218662182cd8",
+    "upgraded": false,
+    "final_live_counts": {
+      "applied": 6,
+      "runs": 3,
+      "events": 20,
+      "ready_execution_bindings": 0
+    }
+  },
+  "rehearsal": {
+    "database": "PostgreSQL 17, disposable tmpfs on designated Ubuntu host, private loopback only. Live pg_dump piped to isolated pg_restore, separate role credentials, original seed.",
+    "schema_steps": [
+      6,
+      138,
+      138
+    ],
+    "runs": 3,
+    "events": 20,
+    "original_identity_history_and_content_preserved": true,
+    "candidate_control_pool_ready": true,
+    "history_target_visible": true,
+    "submit_enabled": false,
+    "old_snapshots_with_output": 0,
+    "successful_replies_from_deltas": 2,
+    "contracts": [
+      "RunHistoryPage",
+      "RunSnapshot",
+      "EventPage",
+      "RunUsagePage"
+    ]
+  },
+  "legacy": {
+    "no_expiry_policy": {
+      "pruned_events": 0,
+      "skipped": 3,
+      "projection_matches_after_backfill": 3
+    },
+    "temporary_copy_trace_days": 30,
+    "original_preview_events": 0,
+    "original_apply_events": 20,
+    "integration_test_before": {
+      "expected": 8,
+      "actual": 0
+    },
+    "fixed_preview_events": 20,
+    "preview_persisted_output": false,
+    "fixed_apply_events": 20,
+    "repeat_events": 0,
+    "expired_cursors": 3,
+    "valid_watermarks": 3,
+    "exact_output_prompt_identity_state_and_final_sequence": 3
+  },
+  "private_sha256": {
+    "red": "5f8d0b1cea9b29277a7c9304387e34ace7fc17fb623fac1aa2685d68de87e084",
+    "green": "86bbfcbf162fbf5756629a6dd41bf73df77fd2f4a8aa6ee1ce36260175ce31d0",
+    "before_no_policy": "edcfc2adea03a8ae2feb34e90daac836283857cf68a20f981e75235486ebc240",
+    "before_with_policy": "2a558722f943fcb08091fb92fe2bb1f1076ce554ee9c2c077890224ecf242e2b",
+    "fixed": "e1e0c2abbc66ab34fe41e54ffd4f7da5aa691091eda6f38a65dbe7580a502c25"
+  },
+  "desktop": {
+    "environment": "Temporary macOS arm64 0.1.0 ad hoc installation, actual packaged renderer, dedicated Chrome test profile and assigned test identity. Persistent LAN discovery and identity, isolated project and workbench via loopback SSH. Ubuntu amd64, independent PostgreSQL, mTLS, worker, dedicated Hermes. No edit to permanent site.",
+    "client_source": "a52a071384bbd82e217b0ce002fd4005fa25d194",
+    "installed_asar_sha256": "98f422f6d75cc30a08a9f50a20d54f1ec333edbc752641b5308bc8c8aed384a2",
+    "hermes_image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "first_attempt": {
+      "upstream_limit": 1,
+      "submitted_runs": 1,
+      "client_exited_at": "accepted",
+      "upstream_http": [
+        200
+      ],
+      "tool": "harniqo_list_inputs",
+      "tool_outcome": "succeeded",
+      "problem": "The one-request test relay left no response for the next model turn. The container exited at the execution deadline. No natural terminal result or release was confirmed by the platform. No transition to success was fabricated.",
+      "observed_state": "reconciling",
+      "reason": "native_result_unconfirmed",
+      "attempt_count": 1,
+      "events": 7,
+      "writer_running_before_teardown": false,
+      "closed_as_success": false
+    },
+    "retry": {
+      "new_isolated_project": true,
+      "upstream_limit": 4,
+      "prompt": "Single synthetic random-code check. The upstream was gated on the exit of the installed application and the end of its workbench tunnel.",
+      "submitted_runs": 1,
+      "client_exited_at": "accepted",
+      "service_timeline_seconds_from_tunnel_stop_marker": {
+        "marker": 0,
+        "client_exit_signal_after_tunnel_process_ended": 4,
+        "first_gateway_dispatch": 12,
+        "http_200_recorded": 22,
+        "terminal_observed_before_api_restart": 25,
+        "api_ready_again": 27
+      },
+      "model_calls": 1,
+      "tools": 0,
+      "reported_model": "qwen3.8-flash-group",
+      "state": "succeeded",
+      "attempts": 1,
+      "usage_rows_with_reported_model": 1,
+      "events": 10,
+      "terminal_attempt_released": true,
+      "same_run_id_across_client_and_restart": true,
+      "state_and_last_sequence_unchanged_across_api_restart": true,
+      "authenticated_again": true,
+      "latest_restored_automatically": true,
+      "exact_reply_visible": true,
+      "positive_total_and_label_visible": true,
+      "resubmitted_runs": 0
+    },
+    "test_containers_and_tunnels_released": true,
+    "temporary_install_removed": true,
+    "private_sha256": {
+      "install": "a9b5385dd284ef784ebf76ebf8442fbdd99f48a97607237b9d0a44418499a7cb",
+      "first_exit": "dd8d21215056839b461c1918840eeff95bf8eeae17908a4dc6d34a3cb904ff66",
+      "first_database": "dfc29a332eddee7649fb692fbf3e93c3d61d01a8a77551b7b00db2d8097a3eba",
+      "exit": "6d259701ee9995d1973f6969451c00738daccd5e2072c24247e00c025df14c4b",
+      "reopen": "810cca3991e2a3505ed803d399ee78445886e0ce2cd1ca43ef21234b2abaf3c7",
+      "database": "3e8f374b04535addf26032ee023cd01faf016ac927c939bfcbf454d610256fd5",
+      "gateway_status_and_label": "90bd3f62bff14a02e96395a36ff1db2fa2b0775be39df43202fe481fdb466c1c"
+    }
+  },
+  "limits": [
+    "The offline client case and the copy-only replay expiry case are separate. The latter used real PostgreSQL and the candidate workbench store, not an installed client with production user data.",
+    "The API restarted after completion. The test does not establish worker crash recovery, pending approval restoration, high-volume memory bounds, Windows or Linux installation results.",
+    "No real site cutover, coordinated rollback point or production approval. The old execution target is still offline. Gateway identity is a route label only. The first deadline case remains unresolved under M2-05."
+  ]
+}
