@@ -1,0 +1,76 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M5-01",
+    "M5-02",
+    "M5-03",
+    "M5-04",
+    "M5-05",
+    "M5-06"
+  ],
+  "case": "AC-17",
+  "phase": "consolidated acceptance, partial",
+  "source": "23021d6de05d3df0a6cffc2747898f1d25d90efd",
+  "scope": "macOS arm64 独立安装副本。指定服务器的 HTTP 发现、专用 OIDC 联调账号、仅本机转发的 HTTPS 隔离工作台、PostgreSQL、原生 Hermes / OpenCode / OpenClaw 容器。预览目录及受控流式模型，未向真实模型计费。",
+  "fixes": [
+    "复现终态总数从 70 变为 69 时仍可导出。修正刷新与导出校验。总数未知时可晚到，观察到总数后不能变更或消失。",
+    "881e35d8 首次实装三条执行均成功，脚本随后在选择处失败，数据库选择、预设及导出均为 0。长等待跨越了桌面用户操作时间窗。23021d6d 按动作拆分验收调用，预加载权限检查不变。独立新项目复验。"
+  ],
+  "verification": [
+    "Node 24.22.1，首版类型检查及工作台、验收脚本 74 项回归通过。脚本拆分后重做类型检查、两项定向回归、打包、安装和完整用户操作。",
+    "显式指定三个部署。通过客户端创建无附件配置对比，核对预览、并发 3、三个候选身份。完成后逐一比对回复标记和指令匹配提示，核对 OpenCode 总数。选择一次 OpenCode，项目预设 v1 指向 OpenCode，基于 v1 发布 v2 指向 OpenClaw。",
+    "通过 macOS 原生保存面板导出首次对比，在同一界面按原快照创建重跑。两轮计划完全相同，原计划存储摘要未变。重跑有独立对比 ID、原对比 ID 与快照摘要。两次均逐项核对不同轮次和候选的回复。",
+    "本地报告按 PostgreSQL JSONB 文本形式重算摘要，与服务端登记值相符。核对三个运行 ID、终态、回复摘要、选择、总数、输入与快照摘要。未包含本次提示标记。"
+  ],
+  "observed": {
+    "comparisons": 2,
+    "concurrent_acceptance_span_ms": [
+      62,
+      61
+    ],
+    "all_accepted_before_first_finished": [
+      true,
+      true
+    ],
+    "distinct_runs": 6,
+    "distinct_sessions": 6,
+    "distinct_workspaces": 6,
+    "released_native_attempts": 6,
+    "successful_runs": 6,
+    "model_requests_per_harness": 2,
+    "review_choices": 1,
+    "preset_versions": 2,
+    "registered_exports": 1,
+    "first_export_tokens": {
+      "hermes": {
+        "total": 127,
+        "input": 120,
+        "output": 7
+      },
+      "opencode": {
+        "total": 127,
+        "input": null,
+        "output": null
+      },
+      "openclaw": {
+        "total": 127,
+        "input": null,
+        "output": null
+      }
+    }
+  },
+  "sha256": {
+    "installation_receipt": "1b205ee66161193a66268c988a84024a41cbf006962e5ed0c6030b0c531f1916",
+    "asar": "fe4248f4ba2e118e37bfce8b5372b46020c657b978f73b941c69d106d1cb4e2b",
+    "initial_failure": "a4b26bd13e0da7eada4bd05ea6ebd5c157093e7790206947b382bd221ce989b6",
+    "installed_flow": "3e31c9bd2f68bc7399cec86930e04d667fab7827ec13d4a22a1bf53013c14b4c",
+    "export_file": "66a0bbdaec9d6434073f1719efe3102cc39db4b88104ff56ab3193a517d26e94",
+    "registered_report": "450c3015b404ae82c20c4a5e17bc123ff81896881f1de9b950a57ae1507b3d8e",
+    "snapshot": "23a05f3796fd6ebf729e64f7a3d14913570ff422d18c9748123c3d31a4fbba46"
+  },
+  "limits": [
+    "预设由首次对比发布，未从既有预设创建首次对比。失败与取消另见 m504-native-comparison-faults-2026-12-28.json。",
+    "未覆盖三种正式准入组合、真实模型的三类任务与费用、Windows 和 Linux 安装版。M5-01～05 保持 IMPLEMENTED，M5-06 保持 IN_PROGRESS。",
+    "隔离资源及临时安装副本已清理。未更改常驻服务或用户安装。"
+  ]
+}
