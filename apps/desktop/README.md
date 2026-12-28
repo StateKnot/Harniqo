@@ -498,6 +498,8 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 
 在「计划明细」里选「运行成功但缺少评分」，或在「查看实验报告」的「筛选试验」里选「缺少评分」。这些试验保留在计划总数内，不计入有效评分。已排队等待出分、评分执行异常和有评分但未通过的试验分开统计。按试验序号打开明细核对首次尝试和重试费用，实验结束或取消后可「导出对账报告」逐项复核。
 
+新评分到达后，选择「刷新实验报告」更新快照。报告保留候选、筛选和搜索条件。已展开的试验仍符合条件时，报告会跟随它所在的页并重新读取运行及费用。如果出分后试验离开了「等待评分」等筛选范围，选择「定位试验」可按序号直接查看最新明细。网络暂时不可用时，页面会标出上次成功读取的报告，请在恢复连接后刷新再对账。
+
 ## Distribution materials
 
 The build emits `dist/sbom.cdx.json` and `dist/NOTICE.txt`. The packager includes them in app.asar and beside it in `Contents/Resources` on macOS or `resources` on Windows and Linux. The packaged build also retains `THIRD-PARTY-LICENSES.txt` for existing consumers. Native Electron and Chromium notices ship alongside the application on Windows and Linux and with the `Electron-` prefix in macOS Resources.

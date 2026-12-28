@@ -3575,6 +3575,8 @@ async function configureDatasets() {
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false;
   let reportRequests=0;
+  let reportError:'business_unavailable'|'history_not_found'|undefined;
+  let awaitingGrade=false;
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
   const lateJudge=crypto.randomUUID();
@@ -3681,6 +3683,7 @@ async function configureDatasets() {
             (action.ordinal===1 && action.runId===report.progress.items[0]!.run_id))};
       }
       if(action.action==='report') {
+        if(reportError) return {ok:false,error:reportError};
         if(++reportRequests===1) {
           await new Promise<void>(resolve=>{interruptReport=resolve;});
           throw Error('report offline');
@@ -3691,6 +3694,16 @@ async function configureDatasets() {
         report.summary.conflicts=reportRequests===2?0:1;
         report.progress.items[0]!.review_count=2;
         report.summary.reviewed=1;
+        if(awaitingGrade) {
+          const first=report.progress.items[0]!;
+          first.verification={id:first.verification!.id,state:'pending'};
+          first.judge={id:lateJudge,state:'pending'};
+          first.review_count=0;
+          Object.assign(report.items[0]!,{final:'grading',delivery:'not_passed',archived:false});
+          Object.assign(report.summary,{reviewed:0,conflicts:0});
+          for(const group of [report.summary,report.summary.candidates[0]!])
+            Object.assign(group.final,{valid:0,passed:0,delivered:0});
+        }
         if(withRepetitions) {
           // #1 passed only on retry. The same task failed on #2 and was cancelled on #3.
           Object.assign(report.progress.items[1]!,{state:'succeeded',run_id:crypto.randomUUID(),attempt_id:crypto.randomUUID(),
@@ -4201,6 +4214,10 @@ async function configureDatasets() {
   if(!inView.isConnected || inView.value!=='1' || Number(reportRequests)!==2) throw Error('replaced report under reader');
   click('刷新实验报告');
   await until('refreshed report includes judge result',()=>textIncludes('评分冲突 · 1 项') && !textIncludes(updateHint));
+  if(root.querySelector<HTMLSelectElement>('.experiment-report select')?.value!=='1'||enabled('查看试验 4'))
+    throw Error('refresh lost selected candidate after late grade');
+  click('清除报告筛选');
+  await until('all candidates after refresh',()=>enabled('查看试验 4'));
   click('对比历史实验');
   await until('historical results exclude injected faults',()=>textIncludes(earlier.draft.experiment_id)&&!textIncludes(fault));
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();
@@ -4308,6 +4325,13 @@ async function configureDatasets() {
   await until('last report page',()=>nextPage.disabled && textIncludes('第 3 页'));
   if(!document.activeElement?.matches('table[aria-label="报告试验明细"] tbody button')) throw Error('report end lost keyboard focus');
   if(!root.querySelector('.experiment-report .actions span[role="status"]')?.textContent?.includes('第 3 页')) throw Error('report page not announced');
+  reportError='business_unavailable';
+  click('刷新实验报告');
+  await until('interrupted refresh keeps last page',()=>textIncludes('仍显示上次成功读取的报告')&&enabled('查看试验 180'));
+  reportError=undefined;
+  click('刷新实验报告');
+  await until('successful retry keeps page and filter',()=>!textIncludes('仍显示上次成功读取的报告')&&
+    textIncludes('共 60 项 · 第 3 页')&&enabled('查看试验 180')&&!enabled('查看试验 1'));
   const locate=(value:string)=>{
     const box=root.querySelector<HTMLInputElement>('.experiment-report input[type="search"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(box,value);
@@ -4322,10 +4346,16 @@ async function configureDatasets() {
   await until('clear returns to filter',()=>document.activeElement===resultFilter);
   locate(' '+experiment.manifest.candidates[0]!.session_id.toUpperCase()+' ');
   await until('find by retry Attempt',()=>enabled('查看试验 1')&&!enabled('查看试验 2'));
+  click('查看试验 1');
+  await until('run and bill before refresh',()=>textIncludes('报告样本回复')&&!!root.querySelector('.report-detail table'));
+  staleBill=true;
   withRepetitions=true;
   click('刷新实验报告');
   const mixedButton=()=>root.querySelector<HTMLButtonElement>('button[aria-label="全部 · 最终 · 查看分歧组"]');
   await until('mixed only on final',()=>!!mixedButton()&&!root.querySelector('button[aria-label="全部 · 首次 · 查看分歧组"]'));
+  await until('reload selected attempt without stale charges',()=>!enabled('查看试验 2')&&
+    textIncludes('报告样本回复')&&textIncludes('已隐藏费用明细')&&!root.querySelector('.report-detail table'));
+  staleBill=false;
   mixedButton()!.click();
   await until('show all repetitions including cancellation but not another candidate',()=>textIncludes('最终结果有分歧的任务与候选共 1 组')
     && enabled('查看试验 1')&&enabled('查看试验 2')&&enabled('查看试验 3')&&!enabled('查看试验 4')&&textIncludes('1 / 180'));
@@ -4349,6 +4379,26 @@ async function configureDatasets() {
   click('收起实验报告');
   await until('collapse returns to report button',()=>document.activeElement===opener);
   withRepetitions=false;
+  awaitingGrade=true;
+  click('查看实验报告');
+  await until('reopen without old search',()=>enabled('查看试验 1')&&enabled('查看试验 2'));
+  const grading=root.querySelectorAll<HTMLSelectElement>('.experiment-report select')[1]!;
+  grading.value='grading';grading.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('pending grading only',()=>enabled('查看试验 1')&&!enabled('查看试验 2'));
+  click('查看试验 1');
+  await until('awaiting first score',()=>textIncludes('主评分 · 等待评分'));
+  awaitingGrade=false;
+  click('刷新实验报告');
+  await until('scored trial leaves filter',()=>textIncludes('试验 1 已不符合当前筛选')&&
+    !root.querySelector('.report-detail')&&grading.value==='grading');
+  click('定位试验 1');
+  await until('follow scored trial',()=>textIncludes('主评分 · 通过')&&textIncludes('报告样本回复')&&
+    !enabled('查看试验 2')&&!textIncludes('已不符合当前筛选')&&document.activeElement===reportButton('收起试验 1'));
+  reportError='history_not_found';
+  click('刷新实验报告');
+  await until('removed report cannot remain visible',()=>textIncludes('报告已清理或当前账号无权查看')&&
+    !root.querySelector('.experiment-report table')&&!textIncludes('导出对账报告'));
+  reportError=undefined;
   click('预检固定版本重跑');
   await until('rerun refuses drift',()=>textIncludes('候选、配置或环境已变化')&&
     !!Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='确认保存重跑实验')?.disabled);

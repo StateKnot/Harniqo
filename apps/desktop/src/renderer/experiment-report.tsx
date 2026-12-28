@@ -169,12 +169,12 @@ function mixedGroups(rows:ReportTrial[],field:'first'|'final') {
   return new Set(rows.filter(r=>r[field]==='task_failed'&&passed.has(groupKey(r))).map(groupKey));
 }
 
-function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
+function Results({report,opts,version}:{report:ExperimentReport;opts:Props;version:number}) {
   const {items,summary:s}=report;
   const {plan}=opts;
   const [candidate,choose]=useState(0);
   const [filter,select]=useState('all');
-  const [offset,page]=useState(0);
+  const [requested,page]=useState(0);
   const [expanded,expand]=useState(0);
   const [query,search]=useState('');
   const filters=useRef<HTMLSelectElement>(null);
@@ -203,6 +203,12 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
       t.verification?.id,t.judge?.id].some(id=>id?.toLowerCase()===key);
   }):matching;
   const candidateName=(i:number)=>plan.candidates[i-1]?.pin?.name??'候选 '+i;
+  // New scores may move the selected Trial to another page or out of the filter.
+  const position=expanded ? visible.findIndex(r=>r.ordinal===expanded) : -1;
+  const outside=expanded && position<0 ? items[expanded-1] : undefined;
+  const lastPage=Math.max(0,Math.floor((visible.length-1)/20)*20);
+  const offset=position>=0?Math.floor(position/20)*20:Math.min(requested,lastPage);
+  useLayoutEffect(()=>{if(requested!==offset) page(offset);},[requested,offset]);
   const move=(n:number)=>{page(n);expand(0);};
   // Native pagination buttons lose focus when disabled at either boundary.
   // Filtering also changes the offset and must leave the active input alone.
@@ -215,7 +221,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
   useLayoutEffect(()=>{
     if(focusResult.current) firstTrial.current?.focus();
     focusResult.current=false;
-  },[offset]);
+  },[offset,filter,query]);
   const showMixed=(index:number,field:'mixedFirst'|'mixedFinal')=>{
     choose(index);select(field);search('');move(0);
     filters.current?.focus();
@@ -236,8 +242,8 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     <p>首次按第一次执行统计，最终按最后一次获准执行的主评分统计。重试不增加分母，附加评审和人审不覆盖主评分。通过后仍需核验回复及任务要求的文件。</p>
     <p>重复波动按同一任务和候选分组，列出结果有分歧的组数与至少两次有效评分的组数。小样本仅供参考。</p>
     <p>审批或回答 {s.assisted} 项 · 抽样人审 {s.reviewed} 项 · 主评分与附加评审冲突 {s.conflicts} 项 · 通过但未确认交付 {s.final.passed-s.final.delivered} 项</p>
-    <ExportFile report={report} opts={opts}/>
-    <HistoricalComparison {...opts} manifest={plan} report={report}/>
+    <ExportFile key={'export-'+version} report={report} opts={opts}/>
+    <HistoricalComparison key={'history-'+version} {...opts} manifest={plan} report={report}/>
     <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
     <div className="actions">
       <label>报告候选<select value={candidate} onChange={e=>{choose(Number(e.target.value));move(0);}}>
@@ -271,7 +277,12 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
     </div>
     {mixed&&<p role="status">{filter==='mixedFirst'?'首次':'最终'}结果有分歧的任务与候选共 {mixed.size} 组。组内同时有通过和未通过的有效主评分。未获有效评分的重复试验一并列出，仅供追溯。</p>}
     {filter==='judgeError'&&<p role="status">附加模型评审异常单独列出，主评分保持原判定。</p>}
-    {key&&!visible.length&&<p role="status">当前筛选范围内未找到匹配的试验，请检查序号或完整 ID。</p>}
+    {outside?<p role="status">试验 {outside.ordinal} 已不符合当前筛选，最新结果为「{labels[outside.final]}」。
+      <button type="button" onClick={()=>{
+        focusResult.current=true;
+        choose(0);select('all');search(String(outside.ordinal));page(0);
+      }}>定位试验 {outside.ordinal}</button>
+    </p>:key&&!visible.length&&<p role="status">当前筛选范围内未找到匹配的试验，请检查序号或完整 ID。</p>}
     {excluded&&<p role="status">
       {excluded==='first'?'首次':'最终'}评分统计中，{visible.length} 项未计入有效评分成功率，仍计入全部计划交付率和评分覆盖率的分母。
       {Object.entries(labels).flatMap(([key,name])=>{
@@ -298,7 +309,7 @@ function Results({report,opts}:{report:ExperimentReport;opts:Props}) {
               (samples.get(r.ordinal)!.started_seq?' · 启动事件 #'+samples.get(r.ordinal)!.started_seq:
                 report.progress.items[r.ordinal-1]!.run_id?' · 已受理，缺少启动事件':' · 未受理就已取消')}
             {samples.get(r.ordinal)!.reconciliation_seq&&' · 核对事件 #'+samples.get(r.ordinal)!.reconciliation_seq}</div>}</td><td>{delivery[r.delivery]}</td></tr>
-      {expanded===r.ordinal&&<tr><td colSpan={5}><Detail row={r} report={report} opts={opts}/></td></tr>}
+      {expanded===r.ordinal&&<tr><td colSpan={5}><Detail key={version} row={r} report={report} opts={opts}/></td></tr>}
     </tbody>)}</table>
   </>;
 }
@@ -320,7 +331,8 @@ function hasNewGrade(snapshot:Progress,live:Progress) {
 }
 
 export function ReportPanel(opts:Props & {progress:Progress|undefined}) {
-  const [report,setReport]=useState<ExperimentReport>();
+  const [snapshot,setSnapshot]=useState<{report:ExperimentReport;version:number}>();
+  const report=snapshot?.report;
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const {plan,projectId,errorMessage,denied}=opts;
@@ -329,26 +341,29 @@ export function ReportPanel(opts:Props & {progress:Progress|undefined}) {
   if(removed) return <p role="status">实验报告已清理。执行记录与费用仍可查看。</p>;
   async function load() {
     if(busy) return;
-    setBusy(true);setError('');setReport(undefined);
+    setBusy(true);setError('');
     try {
       const result=await window.harniqo.experiment({action:'report',id:plan.draft.experiment_id,projectId});
       if(!result.ok) {
+        if(result.error!=='business_unavailable') setSnapshot(undefined);
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
         setError(result.error==='history_not_found'?'报告已清理或当前账号无权查看。含费用的报告仅限有项目读取权限的实验作者查看。':errorMessage(result.error));
-      } else if('report' in result) setReport(result.report);
-      else throw Error();
+      } else if('report' in result) {
+        // Refresh detail reads and receipts even if both snapshots have the same timestamp.
+        setSnapshot(previous=>({report:result.report,version:(previous?.version??0)+1}));
+      } else throw Error();
     } catch {setError('报告读取失败，请重试。');}
     finally {setBusy(false);}
   }
   return <section className="experiment-usage experiment-report">
     <div className="actions">
       <button type="button" ref={opener} aria-disabled={busy} onClick={()=>void load()}>{report?'刷新实验报告':'查看实验报告'}</button>
-      {report&&<button type="button" onClick={()=>{setReport(undefined);opener.current?.focus();}}>收起实验报告</button>}
+      {report&&<button type="button" disabled={busy} onClick={()=>{setSnapshot(undefined);setError('');opener.current?.focus();}}>收起实验报告</button>}
     </div>
     {busy&&<p role="status">正在核对评分与交付文件…</p>}
-    {error&&<p role="alert">{error}</p>}
+    {error&&<p role="alert">{error}{report&&' 仍显示上次成功读取的报告。'}</p>}
     {report&&opts.progress&&hasNewGrade(report.progress,opts.progress)&&
       <p role="status">已有新评分，当前报告仍显示原快照。点击「刷新实验报告」查看最新结果。</p>}
-    {report&&<Results opts={opts} report={report}/>}
+    {snapshot&&<div inert={busy}><Results opts={opts} {...snapshot}/></div>}
   </section>;
 }
