@@ -14,6 +14,8 @@ import { DesktopWorkbench } from '../../desktop/.test-build/src/main/workbench.j
 import { createWorkbenchAccess } from './index.ts';
 
 const external = process.env.HARNIQO_TEST_EXTERNAL_SESSION === '1';
+const receiptApp = process.env.HARNIQO_TEST_RECEIPT_APP;
+const observed = {posts:0, lookups:0};
 const site = process.env.HARNIQO_TEST_SITE;
 const issuer = 'https://127.0.0.1:10055/realms/' + (external ? 'company' : 'harniqo');
 const clientId = external ? 'company-native' : 'harniqo-desktop';
@@ -81,6 +83,10 @@ async function serve(metadata) {
   const tls = { key: await readFile(process.env.HARNIQO_TEST_KEY_FILE), cert: await readFile(process.env.HARNIQO_TEST_CERT) };
   http = createControlPlane(metadata, null);
   https = createControlPlane(metadata, tls, api);
+  if (receiptApp) {
+    const { disconnectReceipt } = await import('./qualify-receipt.mjs');
+    disconnectReceipt(https, observed);
+  }
   await http.listen({ host: '127.0.0.1', port: 10056 });
   await https.listen({ host: '127.0.0.1', port: 10057 });
   for (const url of ['http://127.0.0.1:10056', origin]) {
@@ -120,7 +126,7 @@ function interruptSubscription() {
 }
 
 let step = 'isolated schema';
-try {
+async function qualify() {
   assert.ok(database.password && process.env.HARNIQO_TEST_SHORT_SESSION === '1');
   const metadata = JSON.parse(await readFile(process.env.HARNIQO_TEST_DISCOVERY_FILE, 'utf8'));
   assert.equal(metadata.issuer, issuer);
@@ -146,6 +152,11 @@ try {
     await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'
       WHERE runtime_instance_id=$1`, [seed.profile.runtimeInstanceId]);
     if (files) await admin.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1', [sessionId]);
+    if (receiptApp) {
+      step = 'installed receipt recovery';
+      const { qualifyReceipt } = await import('./qualify-receipt.mjs');
+      return qualifyReceipt(admin, seed.profile, observed, browser, receiptApp);
+    }
   } else {
     await admin.query('CREATE ROLE harniqo_control NOLOGIN NOSUPERUSER NOBYPASSRLS');
     for (const file of ['../workbench-store/001-first-run.sql', './002-external-identities.sql']) {
@@ -310,9 +321,13 @@ try {
   await delay(Math.max(0, initial.expiresAt + 5500 - Date.now()));
   await assert.rejects(authenticate(bearer(initial)), { code: 'UNAUTHENTICATED' });
   console.log('PASS expired access rejected after verifier clock tolerance');
+}
+
+try {
+  await qualify();
 } catch (error) {
   // No provider payloads, tokens, subject identifiers or database URLs in evidence.
-  const line = error.stack?.match(/qualify-(?:session|download)[.]mjs:\d+/)?.[0];
+  const line = error.stack?.match(/qualify-(?:session|download|receipt)[.]mjs:\d+/)?.[0];
   console.error('FAIL ' + step + ' at line ' + (line ?? 'unknown'));
   process.exitCode = 1;
 } finally {

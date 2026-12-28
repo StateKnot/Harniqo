@@ -1,0 +1,69 @@
+// AC-04. Disposable external site, one deployment, no worker or model.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export function disconnectReceipt(server, observed) {
+  server.addHook('onSend',async (request,reply,payload)=>{
+    if (request.method==='POST' && request.url.endsWith('/runs')) {
+      observed.posts++;
+      if (observed.posts===1 && reply.statusCode===202) {
+        observed.key=request.headers['idempotency-key'];
+        observed.run=JSON.parse(String(payload)).run_id;
+        reply.hijack();
+        reply.raw.destroy();
+      }
+    } else if (request.url.endsWith('/run-submissions:lookup')) {
+      observed.lookups++;
+      observed.matched=reply.statusCode===200 && request.headers['idempotency-key']===observed.key
+        && JSON.parse(String(payload)).run_id===observed.run;
+    }
+    return payload;
+  });
+}
+
+export async function qualifyReceipt(admin,profile,observed,browser,app) {
+  const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  const dir=await realpath(await mkdtemp(join(process.env.HARNIQO_TEST_SITE,'desktop-')));
+  // The child only needs the disposable browser fixture. Never forward the
+  // database password, site administration path or unrelated smoke options.
+  const allowed=['PATH','HOME','TMPDIR','LANG','NODE_EXTRA_CA_CERTS','HARNIQO_TEST_ISSUER',
+    'HARNIQO_TEST_USERNAME','HARNIQO_TEST_PASSWORD_FILE','HARNIQO_TEST_CERT','HARNIQO_TEST_CHROME'];
+  const env=Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  for(const phase of ['submit','recover']) {
+    const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:38000,killSignal:'SIGKILL',env:{
+      ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
+      HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
+      HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
+      HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',HARNIQO_SMOKE_RECEIPT_DRILL:phase,
+      HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:profile.deploymentId,
+    }});
+    let output='';
+    child.stdout.setEncoding('utf8').on('data',chunk=>{output=(output+chunk).slice(-65536);});
+    const [code]=await once(child,'close');
+    const records=output.split(/\r?\n/).filter(line=>line.startsWith('HARNIQO_SMOKE_RESULT='));
+    assert.equal(records.length,1);
+    const result=JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));
+    if(code!==0 && /^[A-Z_]+$/.test(result.error)) console.error('FAIL',phase,result.error);
+    assert.equal(code,0);
+    assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
+      runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,workbench:{
+        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:phase==='submit'?1:0,
+        observed:phase==='submit'?'unconfirmed':observed.run,
+      }}});
+    assert.ok(observed.key && observed.run);
+    assert.equal(observed.posts,1);
+    assert.equal(observed.lookups,phase==='submit'?0:1);
+    if(phase==='recover') assert.equal(observed.matched,true);
+    const {rows:[counts]}=await admin.query(`SELECT
+      (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
+      (SELECT count(*) FROM harniqo.runs)::int AS runs,
+      (SELECT count(*) FROM harniqo.run_events)::int AS events,
+      (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
+      (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`);
+    assert.deepEqual(counts,{commands:1,runs:1,events:1,jobs:1,holds:1});
+    console.log(JSON.stringify({phase,revision,posts:observed.posts,lookups:observed.lookups,...counts}));
+  }
+}

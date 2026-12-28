@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comparisonDrill, inputDrill, nativeDrill, openHistory, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { comparisonDrill, inputDrill, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
+
+test('receipt recovery is exclusive to the isolated site and cannot carry a custom command',()=>{
+  const env={HARNIQO_SMOKE_RECEIPT_DRILL:'submit',NODE_EXTRA_CA_CERTS:'fixture.pem',
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID(),HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
+    HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
+    HARNIQO_SMOKE_LOGIN_ISSUER:'https://127.0.0.1:10055/realms/company'};
+  assert.equal(receiptDrill({}),undefined);
+  for(const phase of ['submit','recover']) assert.equal(receiptDrill({...env,HARNIQO_SMOKE_RECEIPT_DRILL:phase}),phase);
+  for(const change of [{HARNIQO_SMOKE_HARNESS_PROMPT:'other'},{HARNIQO_SMOKE_STOP_DRILL:'opencode-12345678'},
+    {HARNIQO_SMOKE_RECEIPT_DRILL:'retry'},{NODE_EXTRA_CA_CERTS:''},{HARNIQO_SMOKE_API_ORIGIN:'https://example.invalid'}])
+    assert.throws(()=>receiptDrill({...env,...change}),/HARNESS_SMOKE_CONFIGURATION_INVALID/);
+});
 
 test('history waits for the single deployment to finish switching and still fails on a read error', async () => {
   const deployment = randomUUID();

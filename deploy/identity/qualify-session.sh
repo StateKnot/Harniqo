@@ -4,11 +4,16 @@ umask 077
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 apps/desktop/node_modules/.bin/tsc -p apps/desktop/tsconfig.test.json
 export HARNIQO_TEST_EXTERNAL_FILES=0
+unset HARNIQO_TEST_RECEIPT_APP
 case "$*" in
   '') export HARNIQO_TEST_EXTERNAL_SESSION=0 ;;
   --external) export HARNIQO_TEST_EXTERNAL_SESSION=1 ;;
   --external-files) export HARNIQO_TEST_EXTERNAL_SESSION=1 HARNIQO_TEST_EXTERNAL_FILES=1 ;;
-  *) echo 'Usage: qualify-session.sh [--external|--external-files]' >&2; exit 2 ;;
+  --installed-receipt\ /*)
+    [[ $# == 2 && -x "$2" && -f "$2" ]] || exit 2
+    export HARNIQO_TEST_EXTERNAL_SESSION=1 HARNIQO_TEST_RECEIPT_APP="$2"
+    ;;
+  *) echo 'Usage: qualify-session.sh [--external|--external-files|--installed-receipt /absolute/executable]' >&2; exit 2 ;;
 esac
 image=postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652
 work="$(mktemp -d)"

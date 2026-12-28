@@ -105,7 +105,30 @@ export class SmokeSubmissions {
 const submissions = new SmokeSubmissions(process.env['HARNIQO_SMOKE'] === '1' ? inputDrill(process.env) : undefined);
 export function bindSmokeSession(active: Session, transport: typeof fetch) {
   smokeSession = active;
+  // The isolated receipt site uses the same temporary CA as the browser login.
+  // Only this loopback drill uses Node's verified TLS transport for the API.
+  if (receiptDrill(process.env)) return submissions.observe((url, init) => {
+    const origin = new URL(url instanceof Request ? url.url : String(url)).origin;
+    if (origin !== 'https://127.0.0.1:10057') throw new SmokeFailure('RECEIPT_ORIGIN_MISMATCH');
+    return fetch(url, {...init, redirect:'error'});
+  });
   return submissions.observe(transport);
+}
+
+export function receiptDrill(env: NodeJS.ProcessEnv) {
+  const phase = env.HARNIQO_SMOKE_RECEIPT_DRILL;
+  if (phase === undefined) return;
+  if (!['submit','recover'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
+    env.HARNIQO_SMOKE_LOGIN_ORIGIN !== 'http://127.0.0.1:10056' ||
+    env.HARNIQO_SMOKE_API_ORIGIN !== 'https://127.0.0.1:10057' ||
+    env.HARNIQO_SMOKE_LOGIN_ISSUER !== 'https://127.0.0.1:10055/realms/company' ||
+    env.HARNIQO_SMOKE_LOGIN_CLIENT_ID !== 'company-native' ||
+    !uuid.test(env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID ?? '') ||
+    Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
+      (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_RECEIPT_DRILL' ||
+       k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
+       k==='HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  return phase;
 }
 
 // Dedicated qualification site only. Do not mix these synthetic turns with
@@ -218,7 +241,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const httpOrigin = process.env['HARNIQO_SMOKE_HTTP_DISCOVERY_ORIGIN'];
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
-  const harnessRequested = process.env.HARNIQO_SMOKE_COMPARISON_DRILL !== undefined
+  const harnessRequested = receiptDrill(process.env) !== undefined || process.env.HARNIQO_SMOKE_COMPARISON_DRILL !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
@@ -381,6 +404,7 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
+  const receipt = receiptDrill(process.env);
   const fixture = inputDrill(process.env);
   const comparison = comparisonDrill(process.env);
   const drill = nativeDrill(process.env);
@@ -405,7 +429,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   if (switches !== undefined && (!deploymentId || !prompt || exitAfterAccept || expectDenied || restoredId !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
-  if (!comparison && prompt === undefined && restoredId === undefined && !expectDenied) {
+  if (!receipt && !comparison && prompt === undefined && restoredId === undefined && !expectDenied) {
     if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined
       || exitAfterAccept || olderId !== undefined || olderExpected !== undefined || exerciseReconnect) {
       throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -457,6 +481,43 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const selected = deploymentId ?? (catalog.deployments.length === 1 ? catalog.deployments[0] : undefined);
   if (!selected || !catalog.deployments.includes(selected) || !catalog.formPresent) {
     throw new SmokeFailure('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
+  }
+  if (receipt) {
+    if (catalog.deployments.length !== 1) throw new SmokeFailure('RECEIPT_CATALOG_MISMATCH');
+    await openHistory(window, selected);
+    if (receipt==='submit') submissions.allowTurn();
+    const observed=await window.webContents.executeJavaScript(`(async () => {
+      const submit=${receipt==='submit'};
+      const pending=()=>document.querySelector('section[aria-label="核对上次提交"]');
+      const text=document.querySelector('#harness-input');
+      if (submit) {
+        if (pending() || !text || text.disabled || text.value || document.querySelector('[data-history-run-id]')) return;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'AC-04 receipt');
+        text.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      const deadline=performance.now()+9000;
+      let acted=false;
+      while (performance.now()<deadline) {
+        if (document.querySelector('#harness-deployment')?.value!==${JSON.stringify(selected)}) return;
+        if (!acted) {
+          const button=submit ? document.querySelector('#harness-submit:enabled') : pending()?.querySelector('button:enabled');
+          if (button && (submit || button.textContent==='查询上次提交')) {
+            acted=true;
+            button.click();
+          }
+        } else if (submit) {
+          if (document.querySelector('.workbench-notice .probe-error')?.textContent.includes('尚未确认服务器是否受理'))
+            return 'unconfirmed';
+        } else if (!pending()) {
+          const run=document.querySelector('[data-run-state="accepted"]');
+          if (run?.querySelector('.workbench-turn p')?.textContent==='AC-04 receipt') return run.dataset.runId;
+        }
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+    })()`,true);
+    if (receipt==='submit' ? observed!=='unconfirmed' : !uuid.test(observed))
+      throw new SmokeFailure('RECEIPT_VIEW_MISMATCH');
+    return {deploymentId:selected,receipt,observed,submittedRuns:submissions.count()};
   }
   if (comparison) {
     if (catalog.deployments.length !== 3 || !Object.values(comparison.targets).every(id => catalog.deployments!.includes(id))) {
