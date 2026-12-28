@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-04",
+    "M3-02",
+    "M7-04"
+  ],
+  "cases": [
+    "AC-08",
+    "AC-09",
+    "AC-10",
+    "AC-15",
+    "AC-16",
+    "AC-29"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "phase": "consolidated_acceptance",
+  "source": "1908723d53b8ff972ceac9e6c58de1a5ebb52b99",
+  "environment": "Designated Ubuntu host. Two independent Octop full-service 1.0.3b1 deployments, temporary project, API and worker, mTLS connectors, separate native accounts and threads, PostgreSQL and file storage. Real native containers with a deterministic HTTPS streaming provider. No real model or billing claim. Operated through the API, not an installed client.",
+  "image_digest": "sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7",
+  "cases_observed": [
+    {
+      "case": "cancel_generation",
+      "trigger": "The fixture flushed the first chunk and continued emitting text. The client waited 1.5 s after observing the marker. No proof of desktop token rendering.",
+      "stop_receipt": {
+        "state": "stopping",
+        "stop_confirmed": false
+      },
+      "terminal": "cancelled",
+      "events": 7,
+      "seconds": 13.99,
+      "authorized_native_attempts_released": 1,
+      "stream_closed_before_end": true,
+      "host_running": false,
+      "host_pid": 0
+    },
+    {
+      "case": "restart_pending",
+      "trigger": "Matched pending parameters against the attempt, filename, media type, byte count and content digest. Stopped the dedicated service, verified exit and restarted the same container with a different PID.",
+      "after_restart": "reconciling",
+      "recovery": "uncertain",
+      "visible_pending": 0,
+      "after_observation": "Still reconciling after 15 checks. Explicit stop requested, confirmation initially false.",
+      "terminal": "cancelled",
+      "events": 8,
+      "seconds": 35.57,
+      "authorized_native_attempts_released": 1,
+      "approval": "superseded",
+      "old_denial_after_cancellation_http": 410,
+      "resume_calls": 0,
+      "host_running": false,
+      "host_pid": 0
+    },
+    {
+      "case": "same_session_followups",
+      "seconds": [
+        9.72,
+        9.78
+      ],
+      "events": [
+        4,
+        4
+      ],
+      "result": "Both failed before model dispatch with recovery category continuation. One Attempt row per Run. No automatically migrated or fabricated context."
+    }
+  ],
+  "totals": {
+    "runs": 4,
+    "attempts": 4,
+    "last_seq_matches_count_each": true,
+    "provider_markers": [
+      "chunk",
+      "closed",
+      "write"
+    ],
+    "published_artifacts": 0,
+    "remaining_output_files": 0
+  },
+  "desktop": {
+    "source": "d0bef35d3e57523fbaa2c90210bc218116f9175e",
+    "environment": "macOS arm64, Node 24.22.1, hidden Electron window with controlled desktop interface.",
+    "before": "Reproduced the shortcut back to the original composer on a refused continuation.",
+    "after": "Explicit handoff opens the existing branch selector. Opening twice does not close it, select inputs, create a branch or submit. Verified same-project filtering, capability checks, explicit selection and manual dispatch to the target. No change to service-side permissions.",
+    "checks": [
+      "TypeScript main, renderer and test checks passed",
+      "27 run-follow tests passed",
+      "Electron configuration-editor regression passed"
+    ]
+  },
+  "catalog": {
+    "source": "d0bef35d3e57523fbaa2c90210bc218116f9175e",
+    "live": "A read-only runtime matrix request returned P0001. Schema plan confirmed incompatible fingerprints. No live upgrade, registration, permissions or traffic changes.",
+    "copy": "Isolated PostgreSQL restore of the existing site. Applied migration 138 with the preceding pending steps and repeated the bootstrap. The original Run identity, session, state, prompt and event hashes matched after each pass.",
+    "migrations": [
+      6,
+      139,
+      139
+    ],
+    "runs": 3,
+    "events": 20,
+    "targets": {
+      "hermes": 1
+    },
+    "active_releases": 0,
+    "ready_bindings": 0,
+    "qualified": [],
+    "minimum_distinct_met": false
+  },
+  "limitations": [
+    "First setup attempt failed before the native launch due to test path composition. Fixed in the private launcher.",
+    "No proof of unattended recovery after a lost approval, underlying provider cancellation, billing, separate SDK or delegated execution. Octop remains a preview.",
+    "Handoff after refusal still needs installed-client and real cross-Harness confirmation.",
+    "M5-06 needs independent native model and configuration evidence for three admitted releases. Prior AgentOS replies showed the routing group only. No formal comparison was run here."
+  ],
+  "navigation": {
+    "source": "d0bef35d3e57523fbaa2c90210bc218116f9175e",
+    "scope": "Fresh disposable Octop project. The optional /v1/workbench/team?section=projects lookup returned FORBIDDEN before explicit team initialization and the expected project afterwards. The deployment directory returned one deployment in both cases. No Runs started. No changes to the persistent team.",
+    "http": [
+      403,
+      200
+    ],
+    "prior_log_limit": "The historical API error log did not contain routes. This reproduces one explanation, not conclusive attribution of past errors."
+  },
+  "private_sha256": {
+    "lifecycle": "c01e036d3b63eff0f148d39d2a49e53296a744a353bc9339417ea2e009384ea3",
+    "api_driver": "0e8a016d433a387fb62f684d68bbb71c6d9acf4f144f05c3ce3eb494b0925b00",
+    "observations": "567eb6905eb7ad684fdc7301cd5afa84858fb156bb6d4142b835addeeb9b0567",
+    "provider_markers": "3ec2f40db171644290e4a86795adb0fb3c2d821edcb648a2cbebb131bcbea89d",
+    "database": "d2d3e2148e124b371e0ebcb5927b2c9e0d08df4561a6d76377c998ee308bb5f9",
+    "provider": "ca8a780b3697a28b69655d3535d86097cac45848c3fb7e0907094e04e1d7298b",
+    "electron_before": "f7484f855d363c77818c46e3b976dc072bd46883997a99575684f4ddeaec99ad",
+    "electron_after": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "desktop_checks": "bf3fc68d9bb1202beabb98aa4d2b6c54db9d156aec4db6ca0f2db16230cc464f",
+    "schema_plan": "12f84d4810f968744c85c9b6cdc2fe42f60b0550507a8023c4734017b66be736",
+    "clone_log": "12a3db333512e57e552bedde6e0c747a5028996c8c2e70b9766d8615823d6425",
+    "clone_matrix": "c242d25f4d5e99544e7dc801c3217bb2688c738f0424ca6484578c5cac4e190a",
+    "navigation_before": "03b9901544999358ced0bac5d840bf348ce902a39eec79f7af3cb74b856e885a",
+    "navigation_after": "87d1afceed9751104396fe84d39fc693a812f536a0fc306e8e697896bff1d796",
+    "navigation_lifecycle": "2909310104f62b861650bd8897cea9ebab2a903f6d170484312b0cc0ce5c22c0"
+  }
+}
