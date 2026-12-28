@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-28",
+  "phase": "consolidated_acceptance",
+  "task": "M2-07",
+  "related_tasks": [
+    "M2-05",
+    "M3-03",
+    "M3-05"
+  ],
+  "cases": [
+    "AC-05",
+    "AC-08",
+    "AC-10",
+    "AC-11"
+  ],
+  "source": "88b910f414ba772657051d0ff6e6ee1aa0c11523",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "installed_file_round_trip": "passed",
+  "environment": {
+    "desktop": "macOS 26.6.2 arm64, ad hoc user installation, Electron 45.2.1, isolated profile with renderer accessibility enabled",
+    "installed_asar_sha256": "97a5c34f30895e506fd1dbb441e0213f5890bbf1bee65d3e39ba965bb044cdf1",
+    "server_source": "2143babbd3298a5b386e199a5419b296f12fcc85",
+    "server": "Designated Linux host, isolated HTTPS workbench, fresh PostgreSQL, SeaweedFS, worker and dedicated native Hermes container. No changes to the live workbench.",
+    "identity": "LAN HTTP discovery, manually confirmed issuer, client and HTTPS API. Real Keycloak browser authorization with PKCE using the repository browser driver and dedicated acceptance account. System TLS verification enabled. No saved login.",
+    "model": "AgentOS instance gateway, qwen3.8-flash-group. Internal upstream selection unverified."
+  },
+  "failures_and_recovery": [
+    {
+      "client": "2143babbd3298a5b386e199a5419b296f12fcc85",
+      "observation": "Native picker showed 12 bytes. Upload stopped before command submission. Database showed one prepared upload and zero runs.",
+      "reproduction": "Electron session.fetch to loopback rejected an explicit Content-Length on the stream PUT with net::ERR_INVALID_ARGUMENT. Omitting the header sent 12 bytes with Content-Length 12 and no transfer encoding. The empty body sent Content-Length 0. Both received 204.",
+      "fix": "Omit caller-supplied length only for Electron stream PUTs. Keep the Node path, frozen stream, request authorization, cancellation and server integrity checks.",
+      "checks": "Main and test TypeScript builds and 28 file tests passed."
+    },
+    {
+      "client": "88b910f414ba772657051d0ff6e6ee1aa0c11523",
+      "observation": "Upload ready, one run submitted. AgentOS restarted after the test relay opened its connection. The pipe broke before a gateway response. The desktop showed reconciliation.",
+      "recovery": "Cancelled from the desktop. Verified cancelled in PostgreSQL and exited in Docker before disposal. Opened the gateway pipe on the first model request in a fresh test environment."
+    },
+    {
+      "observation": "A browser login attempt did not complete during the switch between test workbenches.",
+      "recovery": "Returned to the login screen and completed a fresh browser authorization. Cause of the delay unconfirmed."
+    }
+  ],
+  "assertions": {
+    "native_picker": "input.txt",
+    "instruction": "Read the uploaded file, write the identical content to result.txt through the approval tool and reply with the original string. The random marker was not included in the prompt.",
+    "input_bytes": 12,
+    "sha256": "c09ddd78316dc19dd6e3f25006088cbefc85221bf6d7ceac40f3137aef6fe433",
+    "target": "Hermes file check",
+    "gateway_responses": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "approval": "Matched the single unexpired pending request against SHA-256 of the attempt ID, filename, media type, byte count and hash tuple. Used the one-time allow button. Verified allowed and received.",
+    "reply_matches_input": true,
+    "artifact": "result.txt",
+    "ui_confirmed_save": true,
+    "native_save_dialog": true,
+    "local_cmp_identical": true,
+    "both_sha256_match": true,
+    "ui_run_attempt_match_database": true,
+    "attributed_successful_runs": 1,
+    "logout_revocation_confirmed": true
+  },
+  "cleanup": "Removed temporary LAN rules, test containers, network, volume, installation, packaging bundle and local test profiles. Preserved private receipts and test files. Live API, worker and discovery remained active.",
+  "remaining": [
+    "Persistent site upgrade with independent restore point and persistent LAN reachability",
+    "Managed VM isolation and stop receipts, gateway authorization and revocation",
+    "Other desktop platforms, signed distribution, and remaining file boundary cases"
+  ]
+}
