@@ -2819,6 +2819,7 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let missingModel=true;
   const reads:string[]=[];
   const commands:string[]=[],startKeys:string[]=[];
   let interruptRead=false,changedSnapshot=false,invalidSummary=true;
@@ -2965,6 +2966,8 @@ async function configureComparison() {
         if(!context && i && missing) return {ok:false,error:'history_not_found'};
         if(!context && i && offline) return {ok:false,error:'interrupted'};
         const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
+        if(!context && i) detail.served_model='gateway-group';
+        if(!context && !i && missingModel) detail.served_model=null;
         if(i) detail.attempt_id=detail.artifacts[0]!.attempt_id=failedAttempt;
         if(action.before===3) {
           if(i && missingPage) return {ok:false,error:'history_not_found'};
@@ -3278,6 +3281,14 @@ async function configureComparison() {
   await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')
     && textIncludes('model_unavailable')&&textIncludes('与对比快照不一致')&&textIncludes('report.txt')
     && textIncludes('read_file') && textIncludes('12 ms') && textIncludes('指令和附件一致'));
+  const resultFor=(answer:string)=>Array.from(root.querySelectorAll('.comparison-grid article'))
+    .find(node=>node.textContent?.includes(answer))?.textContent??'';
+  const first=resultFor('answer from A'), second=resultFor('partial result');
+  if(!first.includes('计划模型 model-a') || !first.includes('上报模型 未上报') ||
+      first.includes('上报模型与计划不一致') || !second.includes('计划模型 model-b') ||
+      !second.includes('上报模型 gateway-group') || !second.includes('上报模型与计划不一致') ||
+      textIncludes('（实测）') || !textIncludes('模型组名')) throw Error('unverified comparison model attribution');
+  missingModel=false;
   history(false);
   await until('project unavailable',()=>!textIncludes('answer from A'));
   interruptRead=true;
@@ -3288,6 +3299,9 @@ async function configureComparison() {
   window.dispatchEvent(new Event('online'));
   await until('restore both results after project reconnect',()=>textIncludes('partial result')&&textIncludes('answer from A')
     && !!root.querySelector('details.comparison[open]'));
+  const restored=resultFor('answer from A');
+  if(!restored.includes('上报模型 model-a') || restored.includes('上报模型与计划不一致') ||
+      restored.includes('（实测）')) throw Error('restored comparison model attribution');
   if(reads.slice(1).join()!==Array(3).fill('/'+id).join() || commands.join()!=='start,start,cancel') throw Error('history comparison replay');
   await until('analysis measurements',()=>textIncludes('估算 0.00123 CNY') && textIncludes('已对账 0.5 CNY') &&
     textIncludes('2.345 秒') && textIncludes('审批决定 2') && textIncludes('输入 100 · 输出 未知'));

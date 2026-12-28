@@ -130,8 +130,9 @@ export function CandidateResult({saved,item,deploymentId,expanded,expand,message
     {issue && <p role="alert">{issue} {detail && '结果可能已过期。'}<button type="button" onClick={()=>setRetry(v=>v+1)}>重试读取</button></p>}
     {!detail && !issue && <p role="status">正在读取运行…</p>}
     {detail && journal && <>
-      <p>模型 <bdi>{detail.served_model??candidate.model}</bdi> {detail.served_model?'（实测）':'（计划）'}</p>
-      {detail.served_model && detail.served_model!==candidate.model && <p role="alert">实际模型与计划不同。</p>}
+      <p>计划模型 <bdi>{candidate.model}</bdi><br/>
+        上报模型 <bdi>{detail.served_model??'未上报或记录冲突'}</bdi></p>
+      {detail.served_model && detail.served_model!==candidate.model && <p role="alert">上报模型与计划不一致，请核对网关路由。</p>}
       {detail.input_matches ? <p>指令和附件一致 · {detail.input_sha256.slice(0,12)}</p>
         : <p role="alert">指令或附件与对比快照不一致，请勿按相同输入比较。</p>}
       {detail.state==='failed' && <p role="alert">运行失败 · {detail.error??'未记录错误码'}</p>}

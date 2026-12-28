@@ -570,10 +570,10 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
         )) END AS environment,
         CASE WHEN u.usage_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
           'usage_id', u.usage_id, 'attempt_id', u.attempt_id, 'source_id', u.native_run_id,
-          'category', 'model', 'precision', u.precision, 'source', u.source, 'model', u.served_model,
+          'category', 'model', 'precision', u.precision, 'source', u.source, 'model', u.reported_model,
           'tokens', CASE WHEN u.precision = 'actual' THEN jsonb_build_object(
             'input', u.input_tokens, 'output', u.output_tokens, 'total', u.total_tokens) END,
-          'cost', CASE WHEN p.model = u.served_model AND p.input_per_million IS NOT NULL
+          'cost', CASE WHEN p.model = u.served_model AND p.model = u.reported_model AND p.input_per_million IS NOT NULL
               AND u.input_tokens IS NOT NULL AND u.output_tokens IS NOT NULL
               AND (u.total_tokens IS NULL OR u.total_tokens = u.input_tokens + u.output_tokens)
             THEN jsonb_build_object('precision','estimated','source','operator_rate_card',
@@ -590,7 +590,8 @@ export async function readRunUsage(db: Db, scope: ProjectPrincipal, runId: strin
       LEFT JOIN harniqo.run_rate_snapshots p ON p.run_id = r.id
       LEFT JOIN harniqo.run_model_budgets b ON b.run_id = r.id
       LEFT JOIN LATERAL (
-        SELECT a.* FROM harniqo.attempt_model_usage a
+        SELECT a.*, harniqo.reported_attempt_model(a.organization_id,a.project_id,a.principal_id,
+          a.run_id,a.attempt_id) AS reported_model FROM harniqo.attempt_model_usage a
         WHERE (a.organization_id, a.project_id, a.principal_id, a.run_id, a.attempt_id) =
               (e.organization_id, e.project_id, e.principal_id, e.run_id, e.attempt_id)
         ORDER BY (a.precision = 'actual') DESC LIMIT 1

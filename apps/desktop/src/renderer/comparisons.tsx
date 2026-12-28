@@ -368,6 +368,7 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
     {progress && progress.items.length>0 && !expanded &&
       <ComparisonOverview saved={saved} items={progress.items} measurements={measurements}
         names={stateNames} updates={updates} jump={i=>grid.current?.querySelectorAll<HTMLElement>(':scope > article')[i]?.focus()}/>}
+    {progress?.items.some(item=>item.run_id) && <p>网关可能只返回模型组名。确认实际执行模型时，请核对供应商的调用记录。</p>}
     {progress && progress.items.length>0 && <div ref={grid} className="comparison-grid">
       {progress.items.map((item,i)=><article key={item.root_id} tabIndex={-1} hidden={!!expanded && expanded!==item.root_id}
         className={expanded===item.root_id?'comparison-expanded':''}>

@@ -39,7 +39,7 @@ function Observation({ record, trial }: { record: HarnessUsageRecord; trial: Tri
   return <li>
     <dl className="run-usage-fields">
       {trial && <div><dt>执行尝试</dt><dd>{trial.retry ? '重试' : '首次'}</dd></div>}
-      <div><dt>{trial ? '上报模型' : '模型'}</dt><dd><bdi>{record.model ?? '未上报'}</bdi>
+      <div><dt>上报模型</dt><dd><bdi>{record.model ?? '未上报或记录冲突'}</bdi>
         {trial?.model && record.model && trial.model !== record.model && <p role="alert">上报模型与计划不一致。</p>}
       </dd></div>
       <div><dt>用量来源</dt><dd>{sourceNames[measurement.source]}</dd></div>

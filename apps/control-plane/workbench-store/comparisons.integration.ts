@@ -334,10 +334,51 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal(unpriced.environment_ms,4000);
     assert.equal(unpriced.model_cost.precision,'unknown');
     assert.deepEqual(unpriced.environment_cost,{precision:'unknown'});
+    const reportedUsage=async()=>{
+      const response=await http('/v1/organizations/'+organizationId+'/projects/'+project+'/runs/'+next.run_id+'/usage',bearer);
+      assert.equal(response.status,200);
+      const {records}=await response.json() as {records:{attempt_id:string;model?:string;tokens?:unknown}[]};
+      assert.equal(records.length,1);
+      assert.equal(records[0]!.attempt_id,attempt);
+      return records[0]!;
+    };
+    // A provider can report the model without token counters. Later counters
+    // cannot erase that observation or silently resolve conflicting names.
+    assert.equal((await detail(bearer)).served_model,null);
+    await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
+      attempt_id,native_run_id,precision,source,served_model)
+      SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
+        'unknown','unavailable','model-b' FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+    assert.equal((await detail(bearer)).served_model,'model-b','model without token counts');
+    const provisional=await reportedUsage();
+    assert.equal(provisional.model,'model-b');
+    assert.equal(provisional.tokens,undefined);
+    const unmetered=(await analysis()).metrics[1]!;
+    assert.equal(unmetered.input_tokens,null);
+    assert.equal(unmetered.output_tokens,null);
+    assert.equal(unmetered.model_cost.precision,'unknown');
     await db.query(`INSERT INTO harniqo.attempt_model_usage(usage_id,organization_id,project_id,principal_id,run_id,
       attempt_id,native_run_id,precision,source,served_model,input_tokens,output_tokens,total_tokens)
       SELECT gen_random_uuid(),organization_id,project_id,principal_id,run_id,attempt_id,native_run_id,
         'actual','opencode_message_usage','model-b',100,25,125 FROM harniqo.hermes_attempts WHERE attempt_id=$1`,[attempt]);
+    assert.equal((await detail(bearer)).served_model,'model-b');
+    await db.query(`UPDATE harniqo.attempt_model_usage SET served_model='different'
+      WHERE attempt_id=$1 AND precision='unknown'`,[attempt]);
+    // Pre-bound deployments have no managed rate card. Exercise the exact production pricing
+    // function with a typed price and the recorded allocation and usage, without publishing one.
+    const price=async(model:string)=>(await db.query(`SELECT trim_scale(x.model)::text AS model,
+      trim_scale(x.environment)::text AS environment FROM harniqo.attempt_model_usage u
+      JOIN harniqo.attempt_environment_usage e USING(attempt_id)
+      CROSS JOIN LATERAL harniqo.comparison_estimates(jsonb_populate_record(NULL::harniqo.run_rate_snapshots,
+        jsonb_build_object('model',$2::text,'input_per_million',1.25,'output_per_million',2,'environment_per_second',0.02)),
+        u,e.duration_ms) x WHERE u.attempt_id=$1 AND u.precision='actual'`,[attempt,model])).rows[0];
+    assert.equal((await detail(bearer)).served_model,null,'contradictory model receipts');
+    assert.deepEqual(await price('model-b'),{model:null,environment:'0.08'});
+    assert.equal((await reportedUsage()).model,undefined);
+    await db.query(`UPDATE harniqo.attempt_model_usage SET served_model=NULL
+      WHERE attempt_id=$1 AND precision='unknown'`,[attempt]);
+    assert.equal((await detail(bearer)).served_model,'model-b');
+    assert.equal((await reportedUsage()).model,'model-b');
     const observed=(await analysis()).metrics[1]!;
     assert.equal(observed.input_tokens,100);
     assert.equal(observed.output_tokens,25);
@@ -414,6 +455,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
       assert.equal((await http(presets,bearer,{...selectedPin,root_id:source.target.sid},selectedKey)).status,409);
       assert.doesNotMatch(JSON.stringify(chosenPreset),/partial reply|report.txt|retain the partial artifact/);
       const shared=await detail(other);
+      assert.equal(shared.served_model,'model-b');
       assert.equal(shared.is_owner,false);
       assert.equal(shared.output_text,'partial reply');
       assert.equal(shared.artifacts[0]?.filename,'report.txt');
@@ -617,14 +659,6 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal((await wait(1)).issue,'BUDGET_EXCEEDED');
     assert.ok((await status()).items.every(i=>!i.run_id));
     assert.equal((await http(reviews,other)).status,403);
-    // Pre-bound deployments have no managed rate card. Exercise the exact production pricing
-    // function with a typed price and the recorded allocation and usage, without publishing one.
-    const price=async(model:string)=>(await db.query(`SELECT trim_scale(x.model)::text AS model,
-      trim_scale(x.environment)::text AS environment FROM harniqo.attempt_model_usage u
-      JOIN harniqo.attempt_environment_usage e USING(attempt_id)
-      CROSS JOIN LATERAL harniqo.comparison_estimates(jsonb_populate_record(NULL::harniqo.run_rate_snapshots,
-        jsonb_build_object('model',$2::text,'input_per_million',1.25,'output_per_million',2,'environment_per_second',0.02)),
-        u,e.duration_ms) x WHERE u.attempt_id=$1`,[attempt,model])).rows[0];
     assert.deepEqual(await price('model-b'),{model:'0.000175',environment:'0.08'});
     assert.deepEqual(await price('different'),{model:null,environment:'0.08'});
     // Delayed charges belong to the original candidates even after cancellation or failure.
