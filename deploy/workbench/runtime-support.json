@@ -10,7 +10,7 @@
     "test": "packages/adapters/hermes/adapter.test.ts",
     "guide": "docs/operations/m407-installed-switch-2026-12-28.json",
     "limitations": "支持当前工具策略配置。续聊要求原始指令和已确认回答可核对。网关报告模型组，组内实际服务模型待核实。工作区 VM 与工具权限单独验收。",
-    "adapter_sha256": "863f1d418668ba5e31c59d40d3e511980a9e60f7b5c583b11cd96bad23f6341a",
+    "adapter_sha256": "9616ab18b8ed45de2d0d0a6a697cc7148552fd015b56135af0d5ac76d919d01a",
     "adapter_version": "0.1.0"
   },
   {

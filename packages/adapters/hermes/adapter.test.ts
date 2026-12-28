@@ -317,3 +317,11 @@ test('closes cancelled subscriptions and refuses redirects, depleted run streams
   await assert.rejects(collect(adapter.followEvents(nativeRunId, null, controller.signal)), { code: 'aborted' });
   assert.equal(requests.length, 4);
 });
+
+test('report a Hermes model guard refusal without forwarding the provider error body',async()=>{
+  const refusal={run_id:nativeRunId,session_id:nativeSessionId,status:'failed',error:'422 harniqo_model_mismatch private-test-detail'};
+  const {adapter}=harness({status:200,data:refusal},{status:200,data:{...refusal,error:'422 other'}});
+  assert.deepEqual(await adapter.inspect(nativeRunId,nativeSessionId),
+    {nativeRunId,nativeSessionId,status:'failed',diagnostic:'model_mismatch'});
+  assert.deepEqual(await adapter.inspect(nativeRunId,nativeSessionId),{nativeRunId,nativeSessionId,status:'failed'});
+});

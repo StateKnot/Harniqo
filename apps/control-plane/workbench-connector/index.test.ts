@@ -325,3 +325,16 @@ test('guest native log validator matches canonical draft 2020-12 records and str
     }
   }
 });
+
+test('preserve only guarded model failures for Hermes and OpenClaw session bindings',()=>{
+  for (const prefix of ['harniqo_','agent:main:harniqo-']) {
+    const nativeSessionId=prefix+randomUUID();
+    const assignment={...identity,nativeSessionId};
+    const parse=(diagnostic:string,status='failed')=>parseConnectorResponse(
+      {assignment,operation:'inspect',payload:{nativeRunId}},
+      {version:1,assignment,result:{nativeRunId,nativeSessionId,status,diagnostic}});
+    assert.equal(parse('model_mismatch').status,'failed');
+    assert.throws(()=>parse('model_mismatch','cancelled'));
+    assert.throws(()=>parse('file_boundary'));
+  }
+});

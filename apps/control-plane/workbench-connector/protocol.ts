@@ -135,8 +135,13 @@ function nativeRun(value: unknown, assignment: AssignmentIdentity): HermesRun | 
   if (!run || !exactKeys(run, ['nativeRunId', 'nativeSessionId', 'status'], ['output', 'model', 'tokens', 'approval', 'question','diagnostic'])
     || typeof run.nativeRunId !== 'string' || !runId.test(run.nativeRunId)
     || run.nativeSessionId !== assignment.nativeSessionId || !statuses.includes(String(run.status))) return;
-  if (Object.hasOwn(run,'diagnostic') && (run.status!=='failed' || !isNativeDiagnostic(run.diagnostic)
-    || (!/^ses_[A-Za-z0-9]{26}$/u.test(assignment.nativeSessionId) && !octopSession.test(assignment.nativeSessionId)))) return;
+  if (Object.hasOwn(run,'diagnostic')) {
+    if (run.status!=='failed' || !isNativeDiagnostic(run.diagnostic)) return;
+    const session=assignment.nativeSessionId;
+    const guarded=run.diagnostic==='model_mismatch' && ['harniqo_','agent:main:harniqo-'].some(
+      prefix=>session.startsWith(prefix) && uuid.test(session.slice(prefix.length)));
+    if (!guarded && !/^ses_[A-Za-z0-9]{26}$/u.test(session) && !octopSession.test(session)) return;
+  }
   if (run.model !== undefined && (typeof run.model !== 'string' || !modelId.test(run.model) || run.model.includes('://'))) return;
   if (Object.hasOwn(run, 'question') && (run.status !== 'running' || !validQuestion(run.question))) return;
   if (Object.hasOwn(run, 'approval') && (run.status !== 'waiting_for_approval'

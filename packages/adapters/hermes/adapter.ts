@@ -347,6 +347,9 @@ export class HermesAdapter {
     if (body.run_id !== nativeRunId || body.session_id !== nativeSessionId) {
       throw new HermesAdapterError('identity_mismatch', 200);
     }
+    if (body.status === 'failed' && typeof body.error === 'string' && body.error.includes('harniqo_model_mismatch')) {
+      return { nativeRunId, nativeSessionId, status: 'failed', diagnostic: 'model_mismatch' };
+    }
     const usage = admissionUsage(body);
     const retainedModel = servedModelId(object(body.runtime)?.model);
     const model = retainedModel && usage.model && retainedModel !== usage.model ? undefined : retainedModel ?? usage.model;
