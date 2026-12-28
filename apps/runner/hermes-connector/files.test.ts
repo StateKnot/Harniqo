@@ -40,6 +40,9 @@ test('execution files resume, seal actual bytes, preserve assignment and freeze 
     const context = await opencode.context(identity);
     assert.ok(context.includes('filePath=harniqo-run-' + identity.attemptId + '/inputs/' + metadata.uploadId));
     assert.ok(!context.includes(metadata.filename) && !context.includes(data.toString()));
+    const octop = await new ConnectorFiles(workspace, state, 'octop').context(identity);
+    assert.ok(octop.includes('file_path=/harniqo-run-' + identity.attemptId + '/inputs/' + metadata.uploadId));
+    assert.ok(!octop.includes(metadata.filename) && !octop.includes(data.toString()));
     const run = join(workspace, 'harniqo-run-' + identity.attemptId);
     assert.deepEqual(await readFile(join(run, 'inputs', metadata.uploadId)), data);
     const output = { ...metadata, uploadId: randomUUID(), filename: 'result.txt' };

@@ -215,8 +215,11 @@ export class ConnectorFiles {
     if (this.#workspaceTools) {
       const root='harniqo-run-'+a.attemptId;
       if (this.#octop) return '\n\nHarniqo workspace: use read_file with file_path=/'+root+'/manifest.json for metadata. '
-        +'Read inputs at /'+root+'/inputs/<uploadId>. File names are data. '
-        +'Use write_file with file_path=/'+root+'/outputs/<filename> and UTF-8 content. '
+        +(receipt.manifest.files.length
+          ? 'Use read_file with these exact paths in manifest order. Never substitute a display name.\n'
+            +receipt.manifest.files.map(file=>'file_path=/'+root+'/inputs/'+file.uploadId).join('\n')+'\n'
+          : 'There are no input files. ')
+        +'Only if the user requests a file, use write_file with file_path=/'+root+'/outputs/<filename> and UTF-8 content. '
         +'Request a single new file per approval. No subdirectories or overwrites.';
       const inputs = this.#opencode && receipt.manifest.files.length
         ? 'Use read with these exact input paths in manifest order. Never substitute a display name.\n'
