@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-28",
+  "task": "M0-05",
+  "related_tasks": [
+    "M0-07",
+    "M1-07",
+    "M2-02",
+    "M2-07",
+    "M7-04"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "d01fd78ce3b4e28b6fc5e27ba67a44cc64364f32",
+  "qualification_and_desktop_source": "df07c8a7b5459213994558e2ea618fee909f88e4",
+  "environment": "Designated Ubuntu amd64 host, qemu:///system, Node 24.22.1, Docker engine payload 29.9.0. Separate checkout. Existing site remained online.",
+  "build": {
+    "image_id": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "archive_sha256": "7fed9a9acefee172bd185c3c78a4df6590591a594876ce572d19d325178b1c97",
+    "adapter_sha256": "189e49a908aee0c7724097cf162dd0aa085549078318002c9a55a8c4b773e1cf",
+    "base_sha256": "d104c3669f413ec30f728c4719314b0bd3456c2aa5272d28ebfbc46832c5ab75",
+    "manifest_sha256": "277624019fd6ae5b2c5f4ac5fd883b5cac86f56c2277ce5665d6b51fe46de5b9",
+    "bytes": 17179869184,
+    "mode": "0400",
+    "previous_inventory_preserved": 18,
+    "new_inventory_count": 19,
+    "receipt_sha256": "db1c033294d4011c9a23204042c40bfe76b56aad8c14dd8faf75c004595d210c",
+    "note": "libvirt reported the transient builder absent on shutdown. The independent sealed disk receipt and both copies verified."
+  },
+  "pair": {
+    "command": "python3 -IB scripts/qualification/workspace_pair.py --images-root \"$IMAGES\" --receipt \"$PRIVATE_BUILD_RECEIPT\"",
+    "provider": "scripted",
+    "passed": true,
+    "requests": 2,
+    "steps": 1,
+    "deniedDiscovery": 10,
+    "modelReported": false,
+    "foreignDenied": true,
+    "foreignInputDenied": true,
+    "changed_fields_tested_individually": [
+      "organizationId",
+      "projectId",
+      "principalId",
+      "workspaceId"
+    ],
+    "conflictingReplayDenied": true,
+    "resumedAt": 17,
+    "toolRead": true,
+    "replyMatched": true,
+    "receiptRecovered": true,
+    "status": "completed",
+    "writerExited": true,
+    "released_domains": 2,
+    "domain_inventory_unchanged": true,
+    "service_pids_and_states_unchanged": true,
+    "log_sha256": "23cac9ff4207368ddb60a48364b82ea31f8f12b8469665d7ae859669046a7ff4",
+    "base_tests_passed": 13
+  },
+  "lan": {
+    "first": "Mac TCP timeouts on all three listeners. Local discovery returned HTTP 200. Existing firewall rules allowed LAN traffic but reply routes selected the tunnel.",
+    "scope": "Temporary return routing to the test Mac only, no firewall edits. No durable connectivity claim.",
+    "http_discovery": 200,
+    "https_unauthenticated_api": 401,
+    "https_oidc_discovery": 200,
+    "tls_verified": true
+  },
+  "desktop": {
+    "arch": "arm64",
+    "osVersion": "26.6.2",
+    "osBuild": "25G83",
+    "sourceInputHash": "0dea6ed1fd51cfad7c5022756b3a4e2e5f3c64216ce9990a35fcab7debb62aef",
+    "signingMode": "ad-hoc-local",
+    "installedAsarSha256": "a364228117518cece732d4d639e0fd9d0a1962653093099c757d69ea1d66ee46",
+    "developerIdSigned": false,
+    "notarized": false,
+    "receipt_sha256": "d0521932b71a726114f07084f083687d2f1d734e2aced05b34809d6e38db7da8",
+    "probe": {
+      "userActionRequired": true,
+      "httpDiscovered": true
+    },
+    "temporary_bundles_removed": true
+  },
+  "migration": {
+    "database": "PostgreSQL 17.10",
+    "method": "Read-only logical dump piped into a disposable local tmpfs database. Used independent role passwords, original seed and the candidate bootstrap twice. No production migration or service cutover.",
+    "source_applied": 6,
+    "pending": 130,
+    "applied_after": 136,
+    "applied_after_repeat": 136,
+    "target": "095aa2acea9b93a2a76c7c85396e9cb3f2564c4cfaf4c5d1f7597be33199e947",
+    "history_comparison": "Run ID, session ID, state, prompt and event ID, Run ID, sequence, platform and source matched before, after and after repeat.",
+    "runs": 3,
+    "events": 20,
+    "live_fingerprint_unchanged": true,
+    "temporary_database_removed": true,
+    "log_sha256": "2fe3d0062055cbb70bda2fd4ba16f333ba3afb7b2297e3d32fa9075e102a2fea"
+  },
+  "remaining": [
+    "Two VMs were a controller and a workspace, not two tenant workloads. File ownership rejections do not establish physical cross-tenant isolation, quota enforcement, signed host stop, reassignment or production egress.",
+    "No live model or installed file submission. The existing site still runs its original release without the new file API. The macOS internal install verified HTTP discovery only.",
+    "A migration rehearsal is not a coordinated recovery point, rollback or production upgrade."
+  ]
+}
