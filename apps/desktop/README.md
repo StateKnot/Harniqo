@@ -163,6 +163,11 @@ Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
   enabled UI button. Keep the terminal transcript private. Check the ordered
   approval audit, actor and delivery independently. Expect zero artifacts
   on denial and one matching artifact on approval, even if both chats succeed.
+- `revoke-<suffix>` uses the same file request. Arrange for the isolated
+  fixture to revoke the test member's approval permission between the click
+  and authorization. Confirm only a denial attempt. Require the access
+  denial notice and removal of the stale controls. Check HTTP 403, no
+  decision delivery and zero files independently on the fixture.
 - `cancel-<suffix>` requires a delayed first reply and an immediate reply to
   `APPROVAL-hermes-again-<suffix>`. Prefix replies with `done-` as above.
   The probe clicks Stop during execution, checks the cancellation notice

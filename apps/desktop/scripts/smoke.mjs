@@ -49,7 +49,7 @@ try {
   const environment = { ...process.env, HARNIQO_SMOKE: '1', HARNIQO_SMOKE_PROFILE: profile, HARNIQO_SMOKE_EXPECT_PACKAGED: packaged ? '1' : '0' };
   // Avoid inherited Electron/Node debugging or run-as-Node modes changing what the smoke actually exercises.
   for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_INSPECT_RESUME_ON_START', 'ELECTRON_ENABLE_LOGGING']) delete environment[key];
-  const decision = /^(allow|deny)-[0-9a-f]{8}$/.test(environment.HARNIQO_SMOKE_HERMES_DRILL ?? '');
+  const decision = /^(allow|deny|revoke)-[0-9a-f]{8}$/.test(environment.HARNIQO_SMOKE_HERMES_DRILL ?? '');
   if (decision && !process.stdin.isTTY) throw new Error('HARNESS_DRILL_TERMINAL_REQUIRED');
   const child = spawn(executable, packaged ? [] : [directory], { cwd: directory, env: environment,
     stdio: [decision ? 'inherit' : 'ignore', 'pipe', 'ignore'], windowsHide: false });

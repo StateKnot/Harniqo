@@ -25,7 +25,7 @@ test('Hermes drill is opt-in, constrained to synthetic prompts and a named deplo
     hermesDrill({...env, HARNIQO_SMOKE_HERMES_DRILL: action + '-ae123456', ...other});
   assert.equal(hermesDrill(env), undefined);
   assert.equal(drill('cancel')?.followup, 'APPROVAL-hermes-again-ae123456');
-  for (const action of ['deny','allow']) {
+  for (const action of ['deny','allow','revoke']) {
     assert.equal(drill(action)?.followup, undefined);
     assert.equal(drill(action)?.expected, 'done-APPROVAL-hermes-' + action + '-ae123456');
   }

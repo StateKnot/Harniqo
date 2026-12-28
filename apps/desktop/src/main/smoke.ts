@@ -54,7 +54,7 @@ export function hermesDrill(env: NodeJS.ProcessEnv) {
   const tag = env['HARNIQO_SMOKE_HERMES_DRILL'];
   if (tag === undefined) return;
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
-  const match = /^(cancel|deny|allow)-([a-f0-9]{8})$/u.exec(tag);
+  const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -491,9 +491,12 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       }
       if (decision && input && reply && result.status === 'pending') {
         const pending = await readPendingApproval(window, result.runId, input);
-        await observeDecision(window, pending, drill.action === 'allow');
+        const choice = drill.action === 'allow' ? 'allow' : 'deny';
+        const revoked = drill.action === 'revoke';
+        await observeDecision(window, pending, choice, revoked);
         const completed = await readHistoryRun(window, result.runId, reply, false);
-        return { deploymentId: selected, pending, decision: drill.action, completed, submittedRuns: submissions.count() };
+        return { deploymentId: selected, pending, completed, submittedRuns: submissions.count(),
+          ...(revoked ? { attemptedDecision: choice, accessDenied: true, staleActionsRemoved: true } : { decision: choice }) };
       }
       if (drill && (cancelFirst || decision)) throw dialogueError(result);
       if (exitAfterAccept && result.status === 'accepted_in_flight') {
@@ -592,9 +595,10 @@ async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: s
 
 // Only a fresh operator confirmation for this synthetic request can click a
 // decision. No environment variable or preset answer constitutes consent.
-async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnType<typeof readPendingApproval>>, allow: boolean) {
+async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnType<typeof readPendingApproval>>,
+  choice: 'allow' | 'deny', revoked: boolean) {
   if (!process.stdin.isTTY) throw new SmokeFailure('HARNESS_DRILL_TERMINAL_REQUIRED');
-  const choice = allow ? 'allow' : 'deny';
+  const allow = choice === 'allow';
   const challenge = choice + ' ' + pending.runId + ' ' + pending.attemptId;
   const terminal = createInterface({input:process.stdin, terminal:false});
   try {
@@ -618,6 +622,14 @@ async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnTyp
     const end = Math.min(Date.now() + 60000, ${pending.deadline} + 10000);
     while (Date.now() < end) {
       const card = document.querySelector(selector);
+      if (${revoked}) {
+        const inbox = document.querySelector('.tool-approvals');
+        const notice = inbox?.querySelector('[role="status"]');
+        if (!card && notice?.checkVisibility() && notice.textContent.includes('当前账号无权审批')
+          && !inbox.querySelector('article button:enabled')) return true;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        continue;
+      }
       const status = card?.querySelector('strong')?.textContent;
       if (card && Number(card.dataset.deadline) === ${pending.deadline} && !card.querySelector('button:enabled')
         && status === ${JSON.stringify((allow ? '允许一次' : '已拒绝') + ' · 执行端已接收决定')}) return true;
@@ -625,7 +637,7 @@ async function observeDecision(window: BrowserWindow, pending: Awaited<ReturnTyp
     }
     return false;
   })()`, true);
-  if (!seen) throw new SmokeFailure('HARNESS_APPROVAL_DECISION_NOT_RECEIVED');
+  if (!seen) throw new SmokeFailure(revoked ? 'HARNESS_APPROVAL_REVOCATION_NOT_OBSERVED' : 'HARNESS_APPROVAL_DECISION_NOT_RECEIVED');
 }
 
 async function interruptApprovalRead(window: BrowserWindow, runId: string): Promise<void> {
