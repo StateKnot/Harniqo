@@ -74,6 +74,7 @@ const errors: Record<string, string> = {
   cursor_expired: '此历史位置已失效。请回到最新记录。',
   history_not_found: '此记录已不可用。请刷新历史。',
   upload_quota_exceeded: '上传空间或待处理文件数已达上限。可返回编辑移除附件，或等额度恢复后继续上传。',
+  organization_rate_limited: '组织请求过于频繁，请稍后重试。',
   quota_exceeded: '当前会话已有任务，或项目、组织的并发额度已用完。指令已保留。',
   budget_exceeded: '项目或组织的运行预算不足。指令已保留。',
   stop_revision_changed: '运行状态已变化，正在刷新。读取最新状态后可重新请求取消。',
@@ -729,7 +730,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         setExecution({ status: 'idle' });
         refreshHistory();
       } else if (result.error === 'business_unavailable' || result.error === 'invalid_workbench_response'
-        || result.error === 'upload_quota_exceeded' || (confirming && result.error === 'sign_in_required')) {
+        || result.error === 'upload_quota_exceeded' || (confirming && result.error === 'sign_in_required')
+        || (result.error === 'organization_rate_limited' && (confirming || command.handles.length > 0))) {
         const status = command.handles.length ? await window.harniqo.readHarnessUpload(command.key).catch(() => null) : null;
         if (status?.ok && status.progress.canEdit) {
           setExecution({ status: 'interrupted', command, error: result.error, progress: status.progress });
@@ -999,7 +1001,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       {execution.status === 'interrupted' && <div className="workbench-notice">
         <p role="alert">附件处理已中断，指令尚未下发。{errorMessage(execution.error)}</p>
         <p>已校验 {execution.progress.verified}/{execution.progress.total} 个附件。
-          {execution.progress.stage === 'snapshot' ? '待确认输入快照。' : <>待处理 <bdi>{files[execution.progress.verified]?.name}</bdi>。</>}
+          {execution.progress.stage === 'snapshot' ? '无需重新上传。' : <>待处理 <bdi>{files[execution.progress.verified]?.name}</bdi>。</>}
           继续将使用选取时的文件内容。</p>
         <button type="button" disabled={fileBusy} onClick={() => void send(execution.command, true)}>继续上传并下发</button>
         <button type="button" disabled={fileBusy} onClick={() => void editInterrupted(execution.command)}>返回编辑</button>

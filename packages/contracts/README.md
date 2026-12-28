@@ -1,5 +1,7 @@
 # Harniqo contracts
 
+组织请求限流在工作台受理请求前返回 HTTP 429、`QUOTA_EXCEEDED` 和可选响应头 `X-Harniqo-Limit-Scope: organization-requests`。客户端同时匹配三者时提示稍后重试，缺少该头时保留原有上传或运行额度提示。限流只说明本次请求未受理。查询回执受限时仍须保留原指令、附件和幂等键，不能据此判定之前的下发失败或自动重发。
+
 `ConfigurationOption.memory_policy` 可取 `disabled`、`workspace`，指定时须同时提供 `tool_policy`。包含记忆策略的组合使用 v4 摘要。启用时须有匹配的 `workspace_memory` 能力证据，且 `SessionCapabilities.required_capabilities` 包含该能力。未声明策略的旧组合不会获得工作区笔记工具。配置和能力查询不返回笔记正文。
 
 M4-05 的 `ConfigurationOption.skills` 是有序的项目内技能引用列表，每项仅包含 `name`、`version`、`sha256`。同名技能只能选择一个版本。指定技能时必须同时指定 `tool_policy`。版本和顺序进入 v3 配置摘要，旧组合维持原有摘要。技能正文由准备服务领取，不经工作台配置 API 分发。

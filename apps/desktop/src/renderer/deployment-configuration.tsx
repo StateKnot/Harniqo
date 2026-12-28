@@ -13,6 +13,7 @@ const messages: Record<string, string> = {
   deployment_draining: '尚有活动任务或未释放的执行。请在排空后继续。',
   model_check_required: '发布前请重新测试已保存草稿的模型连接。',
   quota_exceeded: '项目每分钟最多测试 10 次，请稍后再试。',
+  organization_rate_limited: '组织请求过于频繁，请稍后重试。',
   capability_unsupported: '缺少可用的发行包或必需能力证据。请在运行时目录核对版本、镜像和运行方式，或联系管理员。',
   configuration_unavailable: '此部署未提供配置管理接口。',
   configuration_revision_changed: '配置已由其他操作更新。请核对当前版本后再操作。',

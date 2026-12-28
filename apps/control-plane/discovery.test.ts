@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import { createControlPlane } from './discovery.ts';
+import { WorkbenchAccessError } from './workbench-access/index.ts';
+import { WorkbenchProblem } from './workbench-routes.ts';
 
 const metadata = {
   issuer: 'https://identity.example.invalid/realms/harniqo',
@@ -120,21 +122,26 @@ test('sealed upgrade preview scopes workbench reads to one member and refuses co
   const server=createControlPlane(metadata,tls,{
     canaryMember:organizationId+'/'+principalId,platform,db:{} as never,
     reserveAndEnqueue:async()=>{throw Error('must not enqueue');},
-    authenticate:async token=>({organizationId:token==='other-org'?randomUUID():organizationId,
-      principalId:token==='other-user'?randomUUID():principalId}),
+    authenticate:async token=>{
+      if (token==='limited') throw new WorkbenchAccessError('QUOTA_EXCEEDED');
+      if (token==='busy') throw new WorkbenchProblem('QUOTA_EXCEEDED');
+      return {organizationId:token==='other-org'?randomUUID():organizationId,
+        principalId:token==='other-user'?randomUUID():principalId};
+    },
   });
   t.after(()=>server.close());
   const url='/v1/handshakes';
   const payload={component:'desktop',software_version:'0.1.0',supported_contract_versions:['0.1.0'],build_id:'upgrade-probe'};
   await server.listen({host:'127.0.0.1',port:10097});
   const call=(path:string,authorization:string,method='POST')=>new Promise<{
-    status:number|undefined; marker:unknown; data:unknown;
+    status:number|undefined; marker:unknown; limit:unknown; data:unknown;
   }>((resolve,reject)=>{
     const req=request({host:'127.0.0.1',servername:'localhost',port:10097,path,method,ca:tls.cert,
       headers:{authorization,'content-type':'application/json'}},res=>{
       let text='';
       res.setEncoding('utf8').on('data',chunk=>{text+=chunk;}).on('end',()=>{
-        resolve({status:res.statusCode,marker:res.headers['x-harniqo-canary'],data:JSON.parse(text)});
+        resolve({status:res.statusCode,marker:res.headers['x-harniqo-canary'],
+          limit:res.headers['x-harniqo-limit-scope'],data:JSON.parse(text)});
       });
     });
     req.on('error',reject).end(method==='POST'?JSON.stringify(payload):undefined);
@@ -142,6 +149,14 @@ test('sealed upgrade preview scopes workbench reads to one member and refuses co
   for(const authorization of ['other-org','other-user']) {
     assert.equal((await call(url,authorization)).status,403);
   }
+  await t.test('only organization request admission marks a quota response as rate limited',async()=>{
+    for (const token of ['limited','busy']) {
+      const response=await call(url,token);
+      assert.equal(response.status,429);
+      assert.partialDeepStrictEqual(response.data,{code:'QUOTA_EXCEEDED'});
+      assert.equal(response.limit,token==='limited'?'organization-requests':undefined);
+    }
+  });
   const handshake=await call(url,'member');
   assert.equal(handshake.status,200);
   assert.equal(handshake.marker,'restricted');

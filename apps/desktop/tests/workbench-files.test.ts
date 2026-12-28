@@ -51,11 +51,15 @@ const target = { id: deployment, name: 'Hermes', harness: 'hermes', organization
   input_snapshot_id: revision, budget_policy_id: revision, can_submit: true, can_upload: true };
 const handshake = { platform_id: org, platform_epoch: revision, ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] };
 
+const limited = () => Response.json({code:'QUOTA_EXCEEDED'}, {
+  status:429, headers:{'x-harniqo-limit-scope':'organization-requests'},
+});
+
 for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
   test(`file submit preserves the exact input and idempotency when ${lostStage} acknowledgement is lost`, async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-workbench-test-'));
     const source = path.join(directory, 'input.txt');
-    let failed = false, accepted = false, submissions = 0, snapshots = 0;
+    let failed = false, accepted = false, submissions = 0, snapshots = 0, lookups = 0;
     const keys = new Map<string, string>();
     const transport: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
@@ -104,6 +108,8 @@ for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
       }
       if (url.pathname.endsWith('/run-submissions:lookup')) {
         assert.ok(accepted);
+        checkKey('submit');
+        if (++lookups===1 && lostStage==='submit') return limited();
         return Response.json({ run_id: runId, initial_state: 'accepted' });
       }
       assert.fail(`unexpected path: ${url.pathname}`);
@@ -121,16 +127,22 @@ for (const lostStage of ['prepare', 'put', 'complete', 'snapshot', 'submit']) {
       assert.deepEqual(await workspace.readUpload(key), { ok: true, progress: {
         stage, total: 1, verified: ['snapshot','submit'].includes(lostStage) ? 1 : 0, canEdit: lostStage !== 'submit',
       } });
-      if (accepted) assert.deepEqual(await workspace.editUpload(key), { ok: false, error: 'file_selection_busy' });
+      if (accepted) {
+        assert.deepEqual(await workspace.start(deployment, 'read input', key, handles),
+          {ok:false,error:'organization_rate_limited'});
+        assert.deepEqual(await workspace.editUpload(key), { ok: false, error: 'file_selection_busy' });
+      }
       assert.deepEqual(await workspace.start(deployment, 'different text', key, handles), { ok: false, error: 'idempotency_conflict' });
       assert.deepEqual(await workspace.removeFile(handles[0]), { ok: false, error: 'file_selection_busy' });
       assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), {
         ok: true, run: { id: runId, deploymentId: deployment, state: 'accepted' },
       });
+      assert.equal(lookups, lostStage === 'submit' ? 2 : 0);
       assert.deepEqual(await workspace.start(deployment, 'read input', key, handles), {
         ok: true, run: { id: runId, deploymentId: deployment, state: 'accepted' },
       }, 'a lost renderer acknowledgement can still recover after frozen files are cleaned');
       assert.equal(submissions, 1);
+      assert.equal(lookups, lostStage === 'submit' ? 3 : 1);
       assert.equal(snapshots, lostStage === 'snapshot' ? 2 : 1);
       assert.deepEqual(await workspace.clearFiles(), { ok: true, files: [] });
     } finally { workspace.close(); await rm(directory, { recursive: true, force: true }); }
@@ -417,13 +429,13 @@ for (const stage of ['prepare', 'transfer']) {
   });
 }
 
-test('upload quota pauses the same draft without repeating verified files or sending a Run', async () => {
+test('upload quota and request limits preserve verified inputs through a rejected Run submission', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'harniqo-upload-quota-'));
   const first = path.join(directory,'first.txt'), second = path.join(directory,'second.txt');
   const secondId = '00000000-0000-4000-8000-000000000010';
   const stored = [{...metadata,filename:'first.txt'}, {...metadata,filename:'second.txt',file_object_id:secondId}];
   const prepared: string[] = [], transfers: string[] = [];
-  let retryKey: string | null = null, starts = 0;
+  let retryKey: string | null = null, starts = 0, snapshots = 0;
   const workspace = new DesktopWorkbench(origin,'fixture',Date.now()+60_000,async (input,init) => {
     const route = new URL(String(input)).pathname;
     if (route === '/v1/handshakes') return Response.json(handshake);
@@ -440,6 +452,7 @@ test('upload quota pauses the same draft without repeating verified files or sen
           return Response.json({code:'QUOTA_EXCEEDED'}, {status:429});
         }
         assert.equal(requestKey,retryKey);
+        if (prepared.length===3) return limited();
       }
       return Response.json({upload_id:id,upload_path:'/v1/transfer/uploads/'+id+'/content',
         expires_at:new Date(Date.now()+60_000).toISOString(),maximum_size_bytes:64*1024*1024},{status:201});
@@ -455,11 +468,12 @@ test('upload quota pauses the same draft without repeating verified files or sen
     }
     if (route === base+'/input-snapshots') {
       assert.deepEqual(JSON.parse(String(init?.body)).upload_ids,[uploadId,secondId]);
+      snapshots++;
       return Response.json({id:snapshotId,files:stored},{status:201});
     }
     assert.equal(route,base+'/sessions/'+session+'/runs');
     assert.partialDeepStrictEqual(JSON.parse(String(init?.body)),{prompt:'分析两个附件',input_snapshot_id:snapshotId});
-    starts++;
+    if (++starts===1) return limited();
     return Response.json({run_id:runId,initial_state:'accepted'},{status:202});
   },build);
   try {
@@ -472,10 +486,17 @@ test('upload quota pauses the same draft without repeating verified files or sen
     assert.equal(starts,0);
     assert.deepEqual(await workspace.readUpload(key),{ok:true,progress:{stage:'prepare',total:2,verified:1,canEdit:true}});
     await writeFile(second,'changed on disk');
-    assert.ok((await send()).ok);
-    assert.deepEqual(prepared,['first.txt','second.txt','second.txt']);
-    assert.deepEqual(transfers,[uploadId,secondId]);
+    assert.deepEqual(await send(),{ok:false,error:'organization_rate_limited'});
+    assert.deepEqual(await workspace.readUpload(key),{ok:true,progress:{stage:'prepare',total:2,verified:1,canEdit:true}});
+    assert.equal(starts,0);
+    assert.deepEqual(await send(),{ok:false,error:'organization_rate_limited'});
+    assert.deepEqual(await workspace.readUpload(key),{ok:true,progress:{stage:'snapshot',total:2,verified:2,canEdit:true}});
     assert.equal(starts,1);
+    assert.ok((await send()).ok);
+    assert.deepEqual(prepared,['first.txt','second.txt','second.txt','second.txt']);
+    assert.deepEqual(transfers,[uploadId,secondId]);
+    assert.equal(snapshots,1);
+    assert.equal(starts,2);
   } finally { workspace.close(); await rm(directory,{recursive:true,force:true}); }
 });
 

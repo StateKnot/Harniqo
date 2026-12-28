@@ -677,7 +677,8 @@ async function interruptedUpload() {
       if (expected!==sessionId) throw Error('session not bound');
       if (id!==deploymentId || text!=='分析附件' || handles?.[0]!==handle) throw Error('draft changed');
       keys.push(key);
-      return {ok:false,error:keys.length===1 ? 'upload_quota_exceeded' : 'business_unavailable'};
+      return {ok:false,error:keys.length===1 ? 'upload_quota_exceeded' :
+        keys.length===2 ? 'organization_rate_limited' : 'business_unavailable'};
     },
     readHarnessUpload:async key=>{
       if (key!==keys.at(-1)) throw Error('wrong upload');
@@ -802,7 +803,9 @@ async function interruptedUpload() {
   click('返回编辑');
   await until('edit keeps draft and attachment',()=>enabled('下发指令') && input.value==='分析附件' && textIncludes('sample.txt'));
   click('下发指令');
-  await until('upload can resume',()=>enabled('继续上传并下发'));
+  await until('request limit preserves the upload and distinguishes it from storage',()=>
+    enabled('继续上传并下发') && textIncludes('组织请求过于频繁') && !textIncludes('上传空间或待处理文件数已达上限')
+      && input.value==='分析附件' && textIncludes('sample.txt'));
   click('继续上传并下发');
   await until('uncertain submission is locked',()=>enabled('按原编号重试下发') && enabled('仅查询回执') && !enabled('返回编辑') && input.disabled);
   if (keys.length!==3 || keys[0]===keys[1] || keys[1]!==keys[2]) throw Error('incorrect submission key reuse');

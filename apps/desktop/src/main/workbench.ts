@@ -1230,6 +1230,10 @@ export class DesktopWorkbench {
         this.negotiatedUntil = 0;
         throw new WorkbenchError('version_incompatible');
       }
+      if (response.status === 429 && problem.code === 'QUOTA_EXCEEDED'
+        && response.headers.get('x-harniqo-limit-scope') === 'organization-requests') {
+        throw new WorkbenchError('organization_rate_limited');
+      }
       if (problem.code === 'QUOTA_EXCEEDED') throw new WorkbenchError(
         (path.endsWith('/uploads') || path.includes('/uploads/')) ? 'upload_quota_exceeded' : 'quota_exceeded');
       if (problem.code === 'BUDGET_EXCEEDED') throw new WorkbenchError('budget_exceeded');
@@ -3924,6 +3928,16 @@ export class DesktopWorkbench {
         this.rememberRun(id, target, target.deployment_revision_id, key);
         return { run };
       } catch (error) {
+        if (error instanceof WorkbenchError && error.message === 'organization_rate_limited') {
+          // Admission rejected this request before dispatch. A limited lookup
+          // says nothing about an earlier POST whose response was lost.
+          if (!retry) {
+            if (submission.attempted) cursor?.release(key);
+            submission.attempted = false;
+            if (!submission.uploads.length) this.submissions.delete(key);
+          }
+          throw error;
+        }
         if (error instanceof WorkbenchError && [
           'handoff_changed', 'idempotency_conflict', 'access_denied', 'deployment_changed', 'invalid_workbench_input',
           'budget_exceeded', 'quota_exceeded', 'deployment_draining', 'platform_draining', 'capability_unsupported', 'upload_expired', 'upload_integrity_failed',

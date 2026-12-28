@@ -1,5 +1,6 @@
 import { retentionSettings,taskDisposition } from './workbench-store/retention.ts';
 import { changeTeam, readTeam, readAudit } from './workbench-access/team.ts';
+import { WorkbenchAccessError } from './workbench-access/index.ts';
 import { usageLimits } from './workbench-usage/limits.ts';
 import { createExperiment,listExperiments,readExperiment,previewExperiment } from './workbench-store/experiments.ts';
 import {startDispatch,workerAvailable,type Site} from './workbench-worker/dispatch.ts';
@@ -388,6 +389,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
   server.setErrorHandler((error, request, reply) => {
     if (reply.raw.headersSent) { reply.raw.destroy(); return reply; }
     const code = problemCode(error);
+    if (code === 'QUOTA_EXCEEDED' && error instanceof WorkbenchAccessError) {
+      reply.header('x-harniqo-limit-scope', 'organization-requests');
+    }
     requestFailure(write, request.id, problems[code][0], code);
     reply.header('x-request-id', request.id);
     return sendProblem(reply, code);
