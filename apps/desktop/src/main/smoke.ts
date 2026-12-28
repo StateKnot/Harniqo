@@ -366,7 +366,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
     }
     return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: submissions.count(),
-      ...(exerciseReconnect ? { reconnected: true } : {}) };
+      ...(exerciseReconnect ? { reconnected: true, snapshotRequestInterrupted: true } : {}),
+      ...(process.env['HARNIQO_SMOKE_HARNESS_RESTORE_USAGE_MODEL'] !== undefined && { restoredUsageMatched: true }) };
   }
   if (olderId !== undefined || olderExpected !== undefined || exerciseReconnect || (exitAfterAccept && (expected !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -473,8 +474,20 @@ async function openHistory(window: BrowserWindow, deploymentId: string): Promise
 async function interruptHistoryRead(window: BrowserWindow, runId: string): Promise<void> {
   const api = smokeSession;
   if (!api) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
-  api.enableNetworkEmulation({ offline: true });
+  // Session network emulation alone may leave main-process fetches connected.
+  // Interrupt only the selected snapshot, and require a Chromium request error.
+  const snapshot = (url: string, method: string) => {
+    const request = new URL(url);
+    return method === 'GET' && request.pathname.endsWith('/runs/' + runId)
+      && request.searchParams.get('include_output') === 'true';
+  };
+  let interrupted = false;
   try {
+    api.webRequest.onErrorOccurred(details => {
+      if (snapshot(details.url, details.method)) interrupted = true;
+    });
+    api.webRequest.onBeforeRequest((details, done) => done({cancel: snapshot(details.url, details.method)}));
+    api.enableNetworkEmulation({ offline: true });
     // Keep the actual API partition offline until the detail UI reports a failed read.
     // The renderer and identity partition remain reachable.
     const observed = await window.webContents.executeJavaScript(`(async () => {
@@ -483,13 +496,15 @@ async function interruptHistoryRead(window: BrowserWindow, runId: string): Promi
       row.click();
       const deadline = performance.now() + 12000;
       while (performance.now() < deadline) {
-        if (document.querySelector('[data-run-read-state="reconnecting"]')) return true;
+        if (document.querySelector('[data-run-id="${runId}"][data-run-read-state="reconnecting"]')) return true;
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       return false;
     })()`, true);
-    if (!observed) throw new SmokeFailure('HARNESS_HISTORY_OFFLINE_STATE_NOT_OBSERVED');
+    if (!observed || !interrupted) throw new SmokeFailure('HARNESS_HISTORY_OFFLINE_STATE_NOT_OBSERVED');
   } finally {
+    api.webRequest.onBeforeRequest(null);
+    api.webRequest.onErrorOccurred(null);
     api.disableNetworkEmulation();
   }
 }
@@ -515,5 +530,30 @@ async function readHistoryRun(window: BrowserWindow, runId: string, expected: st
     return { status: 'timeout', runState };
   })()`, true) as DialogueResult;
   if (result.status !== 'succeeded' || !result.replyMatched) throw dialogueError({ ...result, runId });
+  const label = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_USAGE_MODEL'];
+  if (label !== undefined) await checkRestoredUsage(window, runId, label);
   return { runId, state: 'succeeded', replyMatched: true };
+}
+
+async function checkRestoredUsage(window: BrowserWindow, runId: string, label: string) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(label)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  const matched = await window.webContents.executeJavaScript(`(async () => {
+    const usage = document.querySelector('[data-run-id="${runId}"] details.run-usage');
+    if (!usage) return false;
+    if (!usage.open) usage.querySelector('summary').click();
+    const deadline = performance.now() + 12000;
+    while (usage.isConnected && performance.now() < deadline) {
+      const rows = [...usage.querySelectorAll('.run-usage-records > li > dl')];
+      for (const row of rows) {
+        const field = name => [...row.querySelectorAll('dt')].find(dt => dt.textContent === name)?.nextElementSibling;
+        const reported = field('上报模型');
+        if (!reported) continue;
+        return reported.querySelector('bdi')?.textContent === ${JSON.stringify(label)}
+          && /^[1-9][0-9,]*$/.test(field('总 tokens')?.textContent ?? '');
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  })()`, true);
+  if (!matched) throw new SmokeFailure('HARNESS_RESTORED_USAGE_MISMATCH');
 }
