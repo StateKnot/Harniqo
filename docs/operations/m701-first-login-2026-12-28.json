@@ -1,0 +1,59 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M7-01",
+    "M1-03",
+    "M6-01"
+  ],
+  "cases": [
+    "AC-23",
+    "AC-26"
+  ],
+  "phase": "集中验收 · 私有站点首登与初始项目",
+  "parent_status": "IMPLEMENTED",
+  "source": "4ac487c50de3a3a569d12af05d95baa9fad1140b",
+  "before": "48dfb80fc3b2517d2dda7f502733983c199e5527",
+  "environment": {
+    "host": "macOS arm64，Node 24.22.1，Python 3.12.16，Docker Desktop 29.6.2，Compose 5.3.1，linux/amd64 转译，临时回环端口，隔离 Chrome 用户目录。",
+    "release_reference": "m701-offline-control-2026-12-28.json",
+    "image_source_manifest_sha256": "8c6c18a013f5f9440dc023b64de0826898a9204233e862b772035750ddd780f1",
+    "components": "使用同一清单固定的 Keycloak 26.8.2、Nginx、PostgreSQL 和 SeaweedFS 镜像，禁拉取。分别用源码中的 prepare、settings、Compose、bootstrap 和控制面进程。两次初装使用独立卷和全新的合成账号。站点目录 0700，Mac 上仅将两个临时身份挂载文件设置为 0444 供容器读取。",
+    "client": "使用 tsc 编译的桌面 main 进程 signIn 和 DesktopWorkbench，浏览器实际提交表单。浏览器使用本次站点证书公钥固定，控制面和应用仅信任专用临时 CA 及系统信任链。未安装桌面发行包。"
+  },
+  "failure": "原配置仅标记 temporary，数据库未登记初始用户的 UPDATE_PASSWORD。首登补全个人资料后直接到达桌面回调，未出现密码更改，验收断言失败。新增安装回归也在旧实现失败。",
+  "fix": "站点初始化时显式要求 UPDATE_PASSWORD。已导入的账号不会因重启自动更新，升级处理见 deploy/private/README.md。未改动已部署账号。",
+  "observations": [
+    "独立与外部模式等 16 项安装与交付材料测试通过。新站点完成身份发现、JWKS 检查、对象桶读写探针、空库迁移、初始成员与部署管理权限配置。",
+    "HTTP 和 HTTPS 均取得相同 issuer 与 client ID。未认证的工作台请求返回 401。首登在浏览器设置个人密码并补全资料，授权码与 PKCE 登录后 issuer、subject 和种子一致。",
+    "在新浏览器配置中用新密码登录，选择唯一获授权项目，核对部署管理权限、空部署列表、任务集发布权限。通过工作台预检、发布和回读 4 项办公任务和 1 项代码任务。",
+    "停止并移除五个容器，保留三份数据卷。用相同站点材料重建 Compose 服务，未重新初始化或授权。通过重新启动的控制面、新浏览器会话、新密码完成登录。重新核对项目权限、预检 existing_id、版本 id、任务数及摘要。重建后的回读流程禁止新发布。",
+    "独立 SQL 核对回读前后仅两份 v1、一个具备读取提交和部署管理权限的成员、零实验、零 Run。两次登录摘要及 SQL 结果分别一致。",
+    "两套测试站点的临时容器、网络、命名卷和包含合成凭据的站点目录已回收。"
+  ],
+  "harness_notes": "首次运行验收脚本漏设 HTTP 协议，另遇冷启动浏览器调试响应超时，首登后误传 null 游标和误判新发布版本为已有版本。调整私有验收脚本后继续原站点，未改变生产超时、客户端分页语义或授权。",
+  "limits": [
+    "未在原生 Ubuntu 24.04 x86_64 上从修复后的整包运行 systemd 或执行全量断网验证。此处复用旧包的镜像清单，站点生成和应用取自修复源码。",
+    "未配置 OpenBao、Runner 和模型，未运行真实对话、实验或 SaaS 流程。未对既有站点、真实账号或已安装客户端作更改。"
+  ],
+  "dataset_v1_sha256": {
+    "documents": "3eb345ad566f8203a402756d14453b805db2887a9d6d3ca488b479619380fb59",
+    "code": "0faed84d28010df700d5d7483558da60b27a2ef4e9b0a8c71013a638df0fd02c"
+  },
+  "private_logs_sha256": {
+    "before-red.log": "9225e474d7ca15ff63e243f7a4bad794a0bf9850e82494ebc5b2d6c0ad99d3cd",
+    "before-browser-3.log": "9bb651ddb31454a6ace88373dd761b82570b0b2d7c533f71193c376767c5dec3",
+    "green.log": "ab8574d5efa3462385381e0dc24b123155a9cc866348b8cf5b3c7fe24775fbd8",
+    "start.log": "67a2b593517085ecde6acaacadb7a3fec55b116380c8d21cf51ea0611fc68bf3",
+    "bootstrap.log": "da47581975de6b93eba0877eec744d756bd0dd0916174d55b0aa6bfe8b73e884",
+    "storage.log": "84cb7f2bcabd1b165acfa56bb0b1b6b71dbfefd19d5a3398533bcdba59b3f662",
+    "browser-5.log": "0cc256c3731a84781ce5a2845a5e494848cd8b2e795d2c5aea1f2a09ea7cd08d",
+    "browser-6.log": "d494877cada8253a56083c331c8f6e77c24d6ebfcf6119ba9e5757719354174c",
+    "browser-7.log": "25840c25e2557dbcad3bc51c9c00c077e4ce9e0a0a906bfe7d562b743ba04dea",
+    "stop.log": "dba3dedd570aceeed8bdff2f6d0972345b2f533dbd0552292a7a730fea904764",
+    "storage-restart.log": "de208ba8d960bc7ebc2f404b1337cdb97b381c585c8b7c3c120c642dfc5a32ec",
+    "restart.log": "3387b6184cd4447c5eabb67e51f37e8361ddf1f8f0f80c2afeeb9b56d7b2d1c7",
+    "browser-8.log": "25840c25e2557dbcad3bc51c9c00c077e4ce9e0a0a906bfe7d562b743ba04dea",
+    "before-read.log": "07543f481780298df447b313bfd418139b936da3182eed9b39747466647504c1",
+    "check-db.log": "07543f481780298df447b313bfd418139b936da3182eed9b39747466647504c1"
+  }
+}
