@@ -1,0 +1,83 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-05",
+  "related": [
+    "M2-05",
+    "M4-05"
+  ],
+  "phase": "集中验收 · 正在执行时撤销项目模型凭据",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "11fc82812a192dc6c2d62e642168b50b460fecdf",
+  "source": "dbabae7f1e81c731b9c9ae302a9927b2a4e5dcca",
+  "results": {
+    "model": [
+      {
+        "scope": "M2-05 model cancellation",
+        "closedMs": 993,
+        "providerRequests": 1,
+        "postStopModel": 403,
+        "postStopStep": 403,
+        "confirmedResponses": 0
+      },
+      {
+        "scope": "M1-05 model withdrawal",
+        "closedMs": 1000,
+        "providerRequests": 1,
+        "postWithdrawalModel": 403,
+        "postWithdrawalStep": 403,
+        "confirmedResponses": 0
+      },
+      {
+        "scope": "M1-05 model resubmission",
+        "newRuns": 0,
+        "submission": 409
+      }
+    ],
+    "mcp": [
+      {
+        "scope": "M2-05 model cancellation",
+        "closedMs": 995,
+        "providerRequests": 1,
+        "postStopModel": 403,
+        "postStopStep": 403,
+        "confirmedResponses": 0
+      },
+      {
+        "scope": "M4-05 MCP withdrawal",
+        "newRuns": 0,
+        "readOnlyConsent": 409,
+        "consent": 409,
+        "submission": 422,
+        "oldGrantRestored": false
+      }
+    ]
+  },
+  "private_log_sha256": {
+    "first.log": "7ca4913636aaa06ee1f57196e63fd87fff74d1a8069d32fbdc30e7434002b2bc",
+    "split.log": "af4746499b68c0d82ebd18264017d7ce50e1efd7bd8b70300ef93c44faeb82ba",
+    "model.log": "019df82539f2088ba6612731d0dbee4214c7e2acc3b5cfadf4bffed178c74215",
+    "modelFinal.log": "3905bdddddef67ec22be8f9cc894920fb940fe8a39c137000119c12c3106df04",
+    "mcp.log": "d90b258f1cae9c421de7179d5028a0b94bc71482b54c0f5e9a4458c12f3559f2",
+    "verify.py": "31ba19703ab077d4f9579b06f23ab2efda2d2852c97aa60b99669c9dc3d528de",
+    "isolated.py": "2881f8c6cd4a8853374186c637a2cd13f7c24b907ae47a9c63c3ce75c38bb564"
+  },
+  "environment": {
+    "host": "macOS arm64, Node 24.22.1, Harbor 0.30.0",
+    "postgres": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+    "method": "两次均用全新 PostgreSQL 集群，运行 workbench-routes.integration.ts 并开启桌面进程恢复测试。模型撤权模式设置 HARNIQO_TEST_MODEL_WITHDRAWAL=1，另一套运行默认 MCP 撤权分支。详见 apps/control-plane/README.md。"
+  },
+  "checks": [
+    "模型撤权前已验证成员 MCP 授权有效。使用数据库实际任务、执行分配、网关及工作台 HTTPS 接口。收到首段 SSE 后管理员撤权，确认两个方向关闭，未收到完整响应。",
+    "旧任务后续模型请求和工具步骤被拒，模拟上游只收到首个请求。未完整响应的请求保留用量预留，确认数为零。模拟停止回执完成后核对用量不变，沿用失效配置的提交返回 CONFIGURATION_UNAVAILABLE，未新增运行。",
+    "独立数据库保留模型配置，撤销 MCP 后提交返回 CAPABILITY_UNSUPPORTED，未新增运行。两个流程均核对成员令牌撤销与回收。"
+  ],
+  "fixture_corrections": [
+    "首次同时撤销两项时失效配置先返回 409，无法证明 MCP 专属 422。前移到任务仍在执行期间也返回 409。改用独立数据库并在任务终态后断言。",
+    "拆分后的模型用例首次遗漏独立的成员授权清理。补在模型拒绝新任务的断言后，保留既有令牌回收断言。"
+  ],
+  "limits": [
+    "关闭时间为单次样本，含工作台请求耗时。HTTPS 模型和访客流量为本机测试输入，VM 回执由夹具生成。未使用真实模型或物理 KVM，未验证供应商账单。",
+    "本次运行使用编译后的桌面进程，未验安装版凭据管理界面。OpenBao 取用另有独立验收。完整日志和导出仍待检查。"
+  ]
+}
