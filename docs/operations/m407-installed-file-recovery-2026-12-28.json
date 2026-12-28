@@ -1,0 +1,133 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-07",
+    "M2-06",
+    "M4-02",
+    "M4-03",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-11",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "93740e33cd59dca75fb86c3dec9af240b3b350ca",
+  "environment": {
+    "desktop": "macOS 26.6.2 arm64. Temporary ad hoc installed bundle. Separate private profile per launch. Production renderer and native file sheet.",
+    "installed_asar_sha256": "ee146c052c6415206083fc5122edc918997b8be9b21bc9163256c4acb84766c8",
+    "server": "Designated Ubuntu amd64 server. Temporary HTTPS API via loopback forwarding. PostgreSQL 17, object storage, worker, native Docker deployments and mTLS connectors. Preview catalog. No permanent service upgrade.",
+    "login": "LAN HTTP discovery, issuer and client confirmation, HTTPS API, dedicated OIDC acceptance account and browser driver. Each successful receipt records browser sign-in and local sign-out.",
+    "model": "AgentOS authorized virtual route. Six successful gateway responses for the two desktop submissions. All response labels qwen3.8-flash-group. Underlying selection unverified. Buffered test relay."
+  },
+  "input": {
+    "source": "examples/evaluation/comparison/tasks.json#file",
+    "file": "examples/evaluation/comparison/orders.txt",
+    "size_bytes": 89,
+    "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "expected": "East=55,West=60",
+    "expected_sha256": "cbb721a48b9b48b2d65c1132d1f10b70434d714b82e0d09640ab4c83e7124c71"
+  },
+  "preflight": {
+    "control": "Desktop main and test TypeScript builds and 6 smoke submission tests passed. The probe rejects mismatched input metadata before forwarding upload preparation. It hashes the actual text preview on submission and restore.",
+    "failures": [
+      "A temporary directory string contained a trailing newline. Stopped before starting the app and corrected the launcher.",
+      "Two timed-out native picker attempts. No file prepared or Run submitted. The file sheet appeared under the owner accessibility tree. Used the system Go to Folder dialog for the public file path and confirmed the selected file and Add button on the owner window."
+    ]
+  },
+  "desktop_runs": [
+    {
+      "harness": "opencode",
+      "version": "1.19.5",
+      "seconds": 20.24,
+      "events": 12,
+      "native_result_unconfirmed": 0,
+      "send_receipt_sha256": "901fe79f799765a37fb2f6676be06cc2eb97a516b51465143b01397da0c844b9",
+      "restore_receipt_sha256": "1c57b7181ed29f74cf67d1db648aa1e3c2d4b34fbedbfaf05d2ae0440f2d4a30"
+    },
+    {
+      "harness": "openclaw",
+      "version": "2026.10.8",
+      "seconds": 28.43,
+      "events": 13,
+      "native_result_unconfirmed": 1,
+      "send_receipt_sha256": "e9da94740f7a8833da7bb2c0c3c0f85f2b3c29f02689a9fcb3f1e39f4fed6871",
+      "restore_receipt_sha256": "796874e791d12555a9498a6a098eef6a852ccd6f8d57773a193c8a263f76847f"
+    }
+  ],
+  "observed_per_deployment": {
+    "uploads": 1,
+    "submitted_runs": 1,
+    "restored_submissions": 0,
+    "automatic_latest_same_run": true,
+    "same_preview_hash_on_both_launches": true,
+    "tools": [
+      "read",
+      "read"
+    ],
+    "all_order_rows_in_tool_results": true,
+    "order_rows_in_user_message": false,
+    "successful_tool_completions": 2,
+    "exact_reply": true,
+    "authorized_attempts": 1,
+    "native_attempts_released": 1,
+    "approvals": 0,
+    "published_artifacts": 0,
+    "native_event_state": "closed",
+    "terminal_state": "succeeded"
+  },
+  "cross_check": {
+    "distinct_runs": 2,
+    "distinct_sessions": 2,
+    "uploads": 2,
+    "matched_receipt_database_bindings_sha256": "9c9a342ebdd1dfb081b326c899de6f1b7f196b35569a1c7f35319806523c8eb1",
+    "private_database_sha256": "04f8632cf847db8fa5527a01dc77413de0d04ba1ae4d7eca1a906a5f4f44c166",
+    "private_events_sha256": "8599bea347561416b751fb53d8e771de211d0230a206dc82de650370881ac5b1",
+    "private_tools_sha256": "b3e43e305a23517f263c1d89f2fc2fdd019e2a6a09d200e4dbc3bd1448a42e56",
+    "private_gateway_sha256": "c9f61e5675886df3951cacede6ece1e90cf8b796def6bda969354499493cce5d"
+  },
+  "openclaw_followup": {
+    "prior_evidence": "m407-agentos-file-input-2026-12-28.json",
+    "finding": "The earlier model requested harniqo_write_output without a published artifact or approval row. The original arguments were not retained. No single cause established. The old connector asked the agent to publish text files without limiting that instruction to requested outputs.",
+    "source": "3c4832baeaabbf0fa3cb8ce4518b09be9e6f411e",
+    "change": "OpenClaw receives conditional output guidance for both output profiles. Grant checks unchanged. Guidance alone cannot enforce permissions.",
+    "checks": "Both profile assertions failed before the change. All 9 connector and entrypoint checks passed afterwards, including required approval, changed arguments and single use. Typecheck passed.",
+    "new_run": "Separate workbench API run with the same public task and the modified connector. The installed results above precede this change.",
+    "reply_only_instruction_confirmed": true,
+    "gateway_responses": 3,
+    "tools": [
+      "read",
+      "read"
+    ],
+    "all_order_rows_observed": true,
+    "approvals": 0,
+    "published_artifacts": 0,
+    "attempts": 1,
+    "history_verified": true,
+    "exact_reply": true,
+    "seconds": 28.42,
+    "events": 13,
+    "states": [
+      "accepted",
+      "provisioning",
+      "running",
+      "reconciling",
+      "succeeded"
+    ],
+    "private_sha256": {
+      "run_log": "b828a2c763f124e73bd714ac61f39b5712ba4de792576c52d143ec493533137b",
+      "tool_checks": "c9bdb2bd5d44174b564e2b92e64cec907cd9d26e0d4f2a12be0a6e5f9532ff82",
+      "database": "e743e030d0b121bcba67e3cf7fc8892753391c59b84b28e7b39db2129759985a"
+    }
+  },
+  "remaining": [
+    "The cause of the original extra call remains unknown. Both later OpenClaw runs briefly reconciled before returning the expected answer. No guarantee against future model tool requests.",
+    "No external runtime, Windows, Linux desktop, signed release or permanent environment update. This case covers text input preview, not the full file permission or recovery suite.",
+    "No formal three-candidate comparison. Independent review of model, configuration and three stable releases remains required."
+  ],
+  "cleanup": "Disposable sites released five test containers each. Forwarding closed. Temporary installation removed after receipt and process checks. Private receipts retained."
+}
