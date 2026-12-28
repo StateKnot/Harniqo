@@ -130,16 +130,44 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
     });
   }
 
-  // A failed/in-flight capability probe cannot turn a file Attempt into a
-  // text-only Attempt and silently skip publication when its Run is recovered.
-  let capabilities: { files: boolean; events: boolean } | undefined = { files: false, events: false };
+  async function probe(signal: AbortSignal) {
+    const result = connectorObject(await exchange(undefined, signal));
+    const binding = connectorObject(result?.binding);
+    if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
+      || !Object.keys(result).every(key => ['version', 'binding', 'ready', 'components', 'configurationSha256', 'acceptsInputs', 'fileProtocolVersion', 'eventProtocolVersion'].includes(key))
+      || (result.configurationSha256 !== undefined && (!result.ready || typeof result.configurationSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(result.configurationSha256)))
+      || (result.eventProtocolVersion !== undefined && result.eventProtocolVersion !== HERMES_EVENT_PROTOCOL_VERSION)
+      || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean')
+      || (result.acceptsInputs === true ? result.fileProtocolVersion !== HERMES_FILE_PROTOCOL_VERSION
+        : result.fileProtocolVersion !== undefined) || !binding) {
+      throw new HermesConnectorError('invalid_response');
+    }
+    const identity = parseAssignmentIdentity({
+      ...binding, inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004', runId: '00000000-0000-4000-8000-000000000001',
+      commandId: '00000000-0000-4000-8000-000000000002', attemptId: '00000000-0000-4000-8000-000000000003',
+      leaseGeneration: 1, nativeSessionId: 'status',
+    });
+    if (Object.keys(binding).length !== Object.keys(identity).length - (binding.inputSnapshotId ? 5 : 6)) throw new HermesConnectorError('invalid_response');
+    const acceptsInputs = result.acceptsInputs === true;
+    const supportsNativeEvents = result.eventProtocolVersion === HERMES_EVENT_PROTOCOL_VERSION;
+    return { binding, ready: result.ready, acceptsInputs, ...(result.components !== undefined ? { components: result.components } : {}), ...(typeof result.configurationSha256 === 'string' ? { configurationSha256: result.configurationSha256 } : {}), ...(supportsNativeEvents ? { supportsNativeEvents: true as const } : {}) };
+  }
+
+  // A heartbeat may overlap an active writer. Wait for the latest negotiation
+  // instead of invalidating its approval or falling back to a text-only Run.
+  type Capabilities = { files: boolean; events: boolean };
+  let capabilities: Promise<Capabilities | undefined> = Promise.resolve({ files: false, events: false });
   const openExecution: OpenAuthorizedExecution = async (untrustedIdentity, signal) => {
     const assignment = Object.freeze(parseAssignmentIdentity(untrustedIdentity));
     const invoke = async <O extends ConnectorOperation>(operation: O, payload: unknown, operationSignal: AbortSignal) => {
       const parsed = parseConnectorRequest({ version: 1, assignment, operation, payload });
       return parseConnectorResponse<O>({ ...parsed, operation }, await exchange(parsed, operationSignal),options.harness);
     };
-    const supported = capabilities;
+    let negotiation, supported;
+    do {
+      negotiation = capabilities;
+      supported = await negotiation;
+    } while (negotiation !== capabilities && !signal.aborted);
     if (supported === undefined) throw new HermesConnectorError('unavailable');
     if (!(await invoke('open', {}, signal)).allowed) return null;
     return {
@@ -178,29 +206,10 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
         operation: 'lookup_start', payload: { requestSha256 } });
       return parseConnectorResponse({ ...message, operation: 'lookup_start' }, await exchange(message, signal),options.harness);
     },
-    async ready(signal: AbortSignal) {
-      capabilities = undefined;
-      const result = connectorObject(await exchange(undefined, signal));
-      const binding = connectorObject(result?.binding);
-      if (!result || result.version !== 1 || typeof result.ready !== 'boolean'
-        || !Object.keys(result).every(key => ['version', 'binding', 'ready', 'components', 'configurationSha256', 'acceptsInputs', 'fileProtocolVersion', 'eventProtocolVersion'].includes(key))
-        || (result.configurationSha256 !== undefined && (!result.ready || typeof result.configurationSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(result.configurationSha256)))
-        || (result.eventProtocolVersion !== undefined && result.eventProtocolVersion !== HERMES_EVENT_PROTOCOL_VERSION)
-        || (result.acceptsInputs !== undefined && typeof result.acceptsInputs !== 'boolean')
-        || (result.acceptsInputs === true ? result.fileProtocolVersion !== HERMES_FILE_PROTOCOL_VERSION
-          : result.fileProtocolVersion !== undefined) || !binding) {
-        throw new HermesConnectorError('invalid_response');
-      }
-      const identity = parseAssignmentIdentity({
-        ...binding, inputSnapshotId: binding.inputSnapshotId ?? '00000000-0000-4000-8000-000000000004', runId: '00000000-0000-4000-8000-000000000001',
-        commandId: '00000000-0000-4000-8000-000000000002', attemptId: '00000000-0000-4000-8000-000000000003',
-        leaseGeneration: 1, nativeSessionId: 'status',
-      });
-      if (Object.keys(binding).length !== Object.keys(identity).length - (binding.inputSnapshotId ? 5 : 6)) throw new HermesConnectorError('invalid_response');
-      const acceptsInputs = result.acceptsInputs === true;
-      const supportsNativeEvents = result.eventProtocolVersion === HERMES_EVENT_PROTOCOL_VERSION;
-      capabilities = { files: acceptsInputs, events: supportsNativeEvents };
-      return { binding, ready: result.ready, acceptsInputs, ...(result.components !== undefined ? { components: result.components } : {}), ...(typeof result.configurationSha256 === 'string' ? { configurationSha256: result.configurationSha256 } : {}), ...(supportsNativeEvents ? { supportsNativeEvents: true as const } : {}) };
+    ready(signal: AbortSignal) {
+      const status = probe(signal);
+      capabilities = status.then(info => ({ files: info.acceptsInputs, events: !!info.supportsNativeEvents }), () => undefined);
+      return status;
     },
   });
 }

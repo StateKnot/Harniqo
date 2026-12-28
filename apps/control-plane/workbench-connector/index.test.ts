@@ -213,8 +213,10 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
   capability = { configurationSha256:'malformed' };
   await assert.rejects(connector.ready(controller.signal), {code:'invalid_response'});
   capability = { acceptsInputs: true, fileProtocolVersion: 2 };
-  assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: true });
-  assert.ok((await connector(identity, controller.signal))?.files?.acknowledgeArtifacts);
+  // A running Attempt can be polled while the background heartbeat is still negotiating.
+  const [status, active] = await Promise.all([connector.ready(controller.signal), connector(identity, controller.signal)]);
+  assert.deepEqual(status, { binding, ready: true, acceptsInputs: true });
+  assert.ok(active?.files?.acknowledgeArtifacts);
   for (const fileSupport of [false, true]) {
     capability = { eventProtocolVersion: 3, acceptsInputs: fileSupport, ...(fileSupport ? { fileProtocolVersion: 2 } : {}) };
     assert.deepEqual(await connector.ready(controller.signal), { binding, ready: true, acceptsInputs: fileSupport, supportsNativeEvents: true });
@@ -224,7 +226,10 @@ test('mTLS readiness requires publication ACK protocol before accepting file exe
   }
   for (const unsupported of [{ acceptsInputs: true }, { acceptsInputs: true, fileProtocolVersion: 1 }, { eventProtocolVersion: 1 }]) {
     capability = unsupported;
-    await assert.rejects(connector.ready(controller.signal), { code: 'invalid_response' });
+    await Promise.all([
+      assert.rejects(connector.ready(controller.signal), { code: 'invalid_response' }),
+      assert.rejects(connector(identity, controller.signal), { code: 'unavailable' }),
+    ]);
     await assert.rejects(connector(identity, controller.signal), { code: 'unavailable' },
       'an unverified file capability must not finalize a Run as text-only');
   }
