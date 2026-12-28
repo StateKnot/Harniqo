@@ -1,4 +1,4 @@
-import { useEffect,useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import type { DatasetDetail,DatasetPage,DatasetPreview,DatasetSample,DatasetVersion,
   EvaluationProject,EvaluationProjects } from '@harniqo/client/runtime';
 import { ExperimentEditor, ExperimentHistory } from './experiments';
@@ -49,27 +49,42 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
   const projectId=project.project_id;
   const [page,setPage]=useState<DatasetPage>();
   const [detail,setDetail]=useState<DatasetDetail>();
+  const versionPanel=useRef<HTMLElement>(null);
+  useEffect(()=>{if(detail) versionPanel.current?.focus();},[detail]);
   const [preview,setPreview]=useState<DatasetPreview>();
   const [json,setJson]=useState('');
   const [busy,setBusy]=useState(false);
   const [issue,setIssue]=useState('');
+  const [fileIssue,setFileIssue]=useState('');
   const [notice,setNotice]=useState('');
   const [approved,setApproved]=useState(false);
   function edit(text:string) {
-    setJson(text);setPreview(undefined);setDetail(undefined);setIssue('');setApproved(false);setNotice('');
+    setJson(text);setPreview(undefined);setDetail(undefined);setIssue('');setFileIssue('');setApproved(false);setNotice('');
   }
   async function loadFile(file:File) {
-    edit('');setBusy(true);
+    setBusy(true);setApproved(false);setPreview(undefined);setFileIssue('');setIssue('');setNotice('');
     try {
-      if(file.size>1048576) {setIssue('请选择 1 MiB 以内的任务集 JSON。');return;}
-      edit(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
-    } catch {setIssue('无法读取文件，请选择 UTF-8 编码的 JSON 文件。');}
+      if(file.size>1048576) {setFileIssue('请选择 1 MiB 以内的任务集 JSON。');return;}
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(!text.trim()) {setFileIssue('文件为空。');return;}
+      const data:unknown=JSON.parse(text);
+      if(!data||typeof data!=='object'||!('tasks' in data)||!Array.isArray(data.tasks)||!data.tasks.length) {
+        setFileIssue('请选择包含非空 tasks 列表的任务集。');return;
+      }
+      edit(text);
+    } catch(error) {
+      setFileIssue(error instanceof SyntaxError?'JSON 格式错误。':'无法读取文件，请选择 UTF-8 编码的 JSON 文件。');
+    }
     finally {setBusy(false);}
   }
   async function act(action:DatasetAction) {
     if(busy) return;
-    setBusy(true);setIssue('');setNotice('');
-    if(action.action==='preview'||action.action==='read') {setPreview(undefined);setDetail(undefined);setApproved(false);}
+    setBusy(true);setIssue('');setNotice('');setFileIssue('');
+    const reuse=action.action==='read' && preview?.existing_id===action.id ? preview : undefined;
+    if(action.action==='preview'||action.action==='read') {
+      if(!reuse) setPreview(undefined);
+      setDetail(undefined);setApproved(false);
+    }
     try {
       const result=await window.harniqo.dataset(action);
       if(!result.ok) {
@@ -80,7 +95,13 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
           setIssue('导入校验失败。请检查 JSON 格式、许可、唯一任务 ID、附件内容和哈希、评分规则及 1 MiB 大小上限。');
         } else setIssue(errorMessage(result.error));
       } else if('page' in result) setPage(result.page);
-      else if('detail' in result) setDetail(result.detail);
+      else if('detail' in result) {
+        const v=result.detail.version;
+        if(reuse && (v.id!==reuse.existing_id||v.sha256!==reuse.sha256||v.version!==reuse.version)) {
+          setPreview(undefined);setIssue('读取的版本与预览不一致，请重新校验。');return;
+        }
+        setPreview(undefined);setDetail(result.detail);
+      }
       else if('preview' in result) setPreview(result.preview);
       else if('published' in result) {
         const v=result.published;
@@ -96,7 +117,7 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
   useEffect(()=>{list(null);},[projectId]);
   return <>
     <p role="status">{busy?'正在读取或校验任务集…':notice}</p>
-    {issue && <p role="alert">{issue}</p>}
+    {issue && !preview && <p role="alert">{issue}</p>}
     <ExperimentHistory key={projectId} canSubmit={project.can_submit} projectId={projectId} errorMessage={errorMessage} denied={refresh}/>
     <button type="button" disabled={busy} onClick={()=>list(null)}>刷新版本列表</button>
     {page && <div className="comparison-history">
@@ -105,7 +126,7 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
         <bdi>{v.name}</bdi> · v{v.version} · {v.task_count} 项 · {v.confidential?'保密':'项目可见'}</button>)}
       {page.next_cursor && <button type="button" disabled={busy} onClick={()=>list(page.next_cursor)}>更早版本</button>}
     </div>}
-    {detail && <section><Version item={detail.version}/>
+    {detail && <section ref={versionPanel} tabIndex={-1} aria-label="已选任务集版本"><Version item={detail.version}/>
       {detail.tasks?<Samples key={detail.version.id} tasks={detail.tasks}/>:<p>该版本保密，仅维护者可查看样本。</p>}
     </section>}
     {detail && project.can_submit && <ExperimentEditor key={detail.version.id} projectId={projectId} version={detail.version}
@@ -126,12 +147,18 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
         e.currentTarget.value='';
         if(file) void loadFile(file);
       }}/></label>
+      {fileIssue && <p role="alert">{fileIssue}未导入新文件。{json&&'已保留原内容，请重新校验。'}</p>}
       <label>任务集 JSON<textarea value={json} rows={6} spellCheck={false} onChange={e=>edit(e.currentTarget.value)}/></label>
       <p>校验会将完整内容发送到所选项目。保密任务请将 confidential 设为 true。</p>
       <button type="button" disabled={!json.trim()} onClick={()=>void act({action:'preview',projectId,json})}>校验并预览</button>
       {preview && <section>
         <Version item={preview}/><Samples key={preview.sha256} tasks={preview.tasks}/>
-        {preview.existing_id?<p>内容与版本 v{preview.version} 相同，无需重复发布。版本 ID · {preview.existing_id}</p>:<>
+        {issue && <p role="alert">{issue}</p>}
+        {preview.existing_id?<>
+          <p>内容与版本 v{preview.version} 相同，无需重复发布。版本 ID · {preview.existing_id}</p>
+          <button type="button" onClick={()=>void act({action:'read',projectId,id:preview.existing_id!})}>
+            打开已发布版本 v{preview.version}</button>
+        </>:<>
           <label><input type="checkbox" checked={approved} onChange={e=>setApproved(e.currentTarget.checked)}/>
             我已确认本项目有权使用这些任务、输入与评分材料，并核对了保密设置</label>
           <button type="button" disabled={!approved} onClick={()=>void act({action:'publish',projectId,digest:preview.sha256})}>

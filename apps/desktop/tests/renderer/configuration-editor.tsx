@@ -3626,6 +3626,8 @@ async function configureDatasets() {
     task_count:20,sha256:digest};
   const published={...v,id:runtimeId,created_at:'2026-12-21T00:00:00.000Z',author_id:member};
   let exists=false;
+  let readCount=0;
+  let imported:import('@harniqo/client/runtime').DatasetSample[]=[];
   let retries=0;
   const roots=[sessionId,crypto.randomUUID(),crypto.randomUUID()];
   const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
@@ -3918,12 +3920,19 @@ async function configureDatasets() {
         {...ident,project_id:other,can_publish:false,can_submit:false}],next_cursor:null}};
       if(action.action==='list') return {ok:true,page:{items:action.projectId===other?
         [{...published,name:'Protected',confidential:true,project_id:other}]:[],next_cursor:null}};
-      if(action.action==='read') return {ok:true,detail:{version:{...published,name:'Protected',confidential:true,project_id:other},tasks:null}};
+      if(action.action==='read') {
+        if(action.projectId===other) return {ok:true,detail:{version:{...published,name:'Protected',confidential:true,project_id:other},tasks:null}};
+        if(action.projectId!==projectId||action.id!==runtimeId||!exists) throw Error('wrong existing version');
+        if(++readCount===1) return {ok:false,error:'interrupted'};
+        if(readCount===2) return {ok:true,detail:{version:{...published,sha256:'a'.repeat(64)},tasks:imported}};
+        return {ok:true,detail:{version:published,tasks:imported}};
+      }
       if(action.action==='preview') {
         const data=JSON.parse(action.json) as import('@harniqo/client/runtime').DatasetImport;
         if(data.tasks.length!==20 || data.tasks.filter(t=>t.files.length).length!==5) throw Error('starter tasks');
         const tasks=data.tasks.map(({files,verifier,...t})=>({...t,files:files.map(({base64,...f})=>f),
           verifier:verifier.kind,input_sha256:digest,verifier_sha256:digest}));
+        imported=tasks;
         return {ok:true,preview:{...v,tasks,existing_id:exists?runtimeId:null}};
       }
       if(action.projectId!==projectId||action.digest!==digest) throw Error('wrong preview');
@@ -3959,6 +3968,29 @@ async function configureDatasets() {
   await until('dataset sample switch',()=>textIncludes('inventory.txt'));
   root.querySelector<HTMLInputElement>('.datasets input[type=checkbox]')!.click();
   await until('rights confirmed',()=>publish()?.disabled===false);
+  const fileInput=root.querySelector<HTMLInputElement>('.datasets input[type=file]')!;
+  const importFile=(data:BlobPart)=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([data],'dataset.json',{type:'application/json'}));
+    fileInput.files=transfer.files;
+    fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  const editor=root.querySelector<HTMLTextAreaElement>('.datasets textarea')!;
+  const draft=editor.value;
+  for(const [bytes,reason] of [[new Uint8Array(1048577),'1 MiB'],[new Uint8Array([255]),'UTF-8'],
+    ['  ','文件为空'],['{"broken":','格式错误'],['{"tasks":[]}','非空 tasks']] as const) {
+    importFile(bytes);
+    await until('invalid import preserves draft and cancels approval: '+reason,()=>
+      !!root.querySelector('.datasets [role=alert]')?.textContent?.includes(reason)
+      &&editor.value===draft&&!publish()&&enabled('校验并预览'));
+    if(retries!==0) throw Error('invalid upload published draft');
+  }
+  importFile(JSON.stringify(JSON.parse(draft)));
+  await until('valid import replaces draft',()=>editor.value!==draft&&editor.value.includes('Harniqo Starter 20'));
+  click('校验并预览');
+  await until('replacement needs fresh approval',()=>!!publish()?.disabled);
+  root.querySelector<HTMLInputElement>('.datasets input[type=checkbox]')!.click();
+  await until('replacement approved',()=>publish()?.disabled===false);
   click('发布任务集 v1');
   await until('lost publication receipt',()=>textIncludes('interrupted'));
   click('发布任务集 v1');
@@ -4646,6 +4678,18 @@ async function configureDatasets() {
   await until('existing starter loaded',()=>!!root.querySelector('textarea')?.value);
   click('校验并预览');
   await until('repeat import',()=>textIncludes('无需重复发布') && !publish());
+  click('打开已发布版本 v1');
+  await until('read can retry without losing preview',()=>textIncludes('interrupted')&&enabled('打开已发布版本 v1')&&!!editor.value);
+  click('打开已发布版本 v1');
+  await until('unrelated version cannot start experiment',()=>textIncludes('读取的版本与预览不一致')
+    &&!root.querySelector('.experiment-editor')&&!enabled('打开已发布版本 v1')&&!!editor.value);
+  click('校验并预览');
+  await until('verify again',()=>enabled('打开已发布版本 v1'));
+  click('打开已发布版本 v1');
+  await until('reuse exact version for new experiment',()=>!!root.querySelector('.experiment-editor')&&
+    textIncludes('orders.txt')&&!textIncludes('无需重复发布')&&readCount===3&&!!editor.value
+    &&document.activeElement?.getAttribute('aria-label')==='已选任务集版本');
+  if(retries!==2) throw Error('existing version was published again');
   openOriginal();
   await until('original before trial revocation',()=>textIncludes('已保存实验清单 · '+experiment.manifest.draft.experiment_id)
     && enabled('查看实验报告'));
