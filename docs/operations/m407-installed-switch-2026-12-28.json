@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "cases": [
+    "AC-09",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "75a2db09243b108ff3a827b4fd2df7596005fd8e",
+  "server_source": "8c78d82c8a53f22ce756efa085af472428e48529",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "desktop": "macOS arm64 0.1.0，用户目录 ad hoc 安装版。通过包内验收入口操作实际 React 表单、预加载和 Electron 网络会话。每组使用独立临时登录目录。",
+    "installed_asar_sha256": "6c7295f320e0ce5c378f6f8da473c35f0486bc3c8060a1f6bc1e54b85eae32e9",
+    "installation_receipt_sha256": "d0e43ce7e2349109ac214b860d42471042fec35ed5cb90c0097b42ada5ffbe74",
+    "server": "Ubuntu amd64，独立 PostgreSQL、对象存储、一个 Worker、三个 mTLS 连接器、原生专用容器。临时项目使用测试目录清单。常驻身份服务，浏览器测试账号，HTTP 发现和 HTTPS 业务经回环 SSH 隧道，保持 TLS 校验。",
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "entrypoint_sha256": "b72800a55e84500719a69c282e12d6ca9af658179884de0c9e6131721067d3d5",
+    "entrypoint_check": "镜像关闭网络后读取 /opt/harniqo/entrypoint.py，和同源码 deploy/qualification/hermes/entrypoint.py 内容一致。旧候选 75bb26db 只支持 base_url 和 model，使用当前 tool_policy 时退出码为 2，安装版等待 provisioning 超时。旧数据不计入本组合。",
+    "openclaw": "2026.10.8",
+    "openclaw_image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+    "opencode": "1.19.5",
+    "opencode_image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c"
+  },
+  "initial_failure": "旧安装版验收入口在历史加载后立即检查提交控件，返回 form_unavailable。服务器 0 条运行。现等待最多 10 秒并复核目标、文本和控件，不强制启用，不自动重发。",
+  "agentos": {
+    "served_group": "qwen3.8-flash-group",
+    "http_200": 6,
+    "runs": 6,
+    "attempts": 6,
+    "principal_count": 1,
+    "project_count": 1,
+    "workspace_count": 3,
+    "execution_target_count": 3,
+    "native_sessions": 3,
+    "steps": [
+      {
+        "order": [
+          "openclaw",
+          "opencode",
+          "hermes"
+        ],
+        "seconds": [
+          24.26,
+          8.81,
+          15.92
+        ],
+        "description": "同一次登录按顺序选择，分别发送不同的识别码。",
+        "desktop_sha256": "95f498d66fefbc0dc2663a5bbc045ce790b90a008784b4255307ac1cc8d673c9"
+      },
+      {
+        "order": [
+          "opencode",
+          "hermes"
+        ],
+        "seconds": [
+          12.03,
+          15.85
+        ],
+        "description": "在轮次之间停止 OpenClaw 连接器并核对就绪租约已撤销。其他两个目标分别答出原识别码。",
+        "desktop_sha256": "678aa81295b12def47a69cca91dbce8a7ca90f422b44581d6d97faca1b013be4"
+      },
+      {
+        "order": [
+          "openclaw"
+        ],
+        "seconds": [
+          22.21
+        ],
+        "description": "恢复连接器和就绪租约，原会话继续正确应答。",
+        "desktop_sha256": "7a6d1a5306a9ab9a2f2be76cf99a9c84886e4c7c265d4ad14efeecb0b82cfc69"
+      }
+    ],
+    "verified": "各组真实登录、本地退出、提交计数、界面回复逐条核对。每个运行对应一个原生执行，历史事件条数与末序号一致。三个 new，三个 native_resume，按目标分别保持同一 native_id。三次追问均未包含此前答案。秒数从受理到终态。",
+    "db_check_sha256": "aa460300a0e3d56163b4c880af08d9fd1afe3b4f1267b77253e0c29ab916ef71",
+    "gateway_statuses_sha256": "c9f61e5675886df3951cacede6ece1e90cf8b796def6bda969354499493cce5d"
+  },
+  "limitations": [
+    "未确认组内实际模型及供应商费用。临时中继缓冲上游响应，未据此确认实时流延迟。",
+    "局域网直连发现和身份端口超时，未升级常驻工作台。",
+    "测试清单不具备正式资格。正式多端矩阵、外部部署、可选能力、其他故障及 Octop 仍需独立验收。"
+  ]
+}

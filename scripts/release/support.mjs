@@ -26,12 +26,14 @@ function adapterHash(name) {
 }
 
 function checkPins() {
-  const hermes=json('docs/operations/m206-installed-hermes-2026-11-25.json').harness;
+  const hermes=json('docs/operations/m407-installed-switch-2026-12-28.json').environment;
+  assert.equal(hash(readFileSync(file('deploy/qualification/hermes/entrypoint.py'))),hermes.entrypoint_sha256,
+    'Hermes entrypoint changed; check the candidate image and refresh its evidence');
   const acp=json('deploy/qualification/octop/acp-patched512-profile.json');
   const dsh=json('deploy/qualification/dsh/qualification-results.json').runtime;
   assert.equal(acp.inner.base_image_id,openCodeImage);
   const expected={
-    hermes:[hermes.upstream_commit,hermes.image_id],
+    hermes:[hermes.hermes,hermes.image],
     opencode:[acp.inner.version,openCodeImage],
     openclaw:[gatewayVersion,openClawImages[0]],
     octop:[json('deploy/qualification/octop/service.wheel-provenance.json')[0].version,octopImage],
