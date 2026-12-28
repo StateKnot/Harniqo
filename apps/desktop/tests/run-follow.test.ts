@@ -578,6 +578,7 @@ test('restored history explains a refused continuation without displaying it as 
   const result=await client.follow(runId,reader);
   assert.ok(result.ok);
   assert.match(result.run.message!,/原生会话已不可用.*未执行.*分支/u);
+  assert.equal(result.run.failureHint,'continuation');
   assert.equal(result.run.reply,'');
   state='succeeded';
   assert.deepEqual(await client.read(runId),{ok:false,error:'invalid_workbench_response'});

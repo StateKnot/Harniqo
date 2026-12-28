@@ -310,6 +310,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const historical = useRunDetail(selectedIsTracked ? undefined : selection);
   const { detail, retry, retryRead } = selectedIsTracked ? active : historical;
   const run = detail?.run ?? (!detail?.issue || detail.issue === 'business_unavailable' ? selection?.submitted : undefined);
+  const openHandoff = useRef<() => void>(null);
+  const refused = run?.state === 'failed' && (run.failureHint === 'continuation' || run.recovery?.category === 'continuation');
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
   const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
@@ -948,7 +950,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             ? <p role="status">当前会话暂不可下发指令，仍可查看已获授权的历史记录。</p>
             : selection && <p>新指令发送到当前会话末尾。查看较早的运行不会回退上下文。</p>}
         </div>}
-        {root && deployment && <SessionBranches key={deployment.sessionId} root={root} targets={catalog.deployments} chosen={checks.chosen}
+        {root && deployment && <SessionBranches ref={openHandoff} key={deployment.sessionId} root={root} targets={catalog.deployments} chosen={checks.chosen}
           {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
           disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
         <form className="command-form" onSubmit={submit}>
@@ -1062,7 +1064,10 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
               <p>{run.reply}</p>
             </div>}
           </div>
-          {run && isTerminal(run.state) && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
+          {refused && root && !run.historyRemoved && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
+            <button type="button" className="continue-conversation" disabled={submitting || switching || fileBusy}
+              onClick={()=>openHandoff.current?.()}>选择交接目标</button>}
+          {run && !refused && isTerminal(run.state) && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
             !activeRun && deployment.canSubmit !== false &&
             <button type="button" className="continue-conversation" disabled={submitting || switching}
               onClick={()=>goTo('harness-input')}>

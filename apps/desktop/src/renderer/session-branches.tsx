@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { HARNESS_LABELS } from '../shared/interface';
 import { useTaskCapabilities } from './runtime-catalog';
 import type { RequiredCapability, BranchFile, BranchRef, BranchRequest, HarnessDeployment, SessionBranch } from '../shared/interface';
@@ -120,9 +120,16 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
   </div>;
 }
 
-export function SessionBranches(props: Props) {
+export function SessionBranches({ref,...props}: Props & {ref?: Ref<() => void>}) {
   const { root, branch, runId, disabled, dirty, select, message } = props;
   const [panel, setPanel] = useState<'list'|'create'>();
+  const createButton = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref,()=>()=>{
+    if (!runId || disabled) return;
+    setPanel('create');
+    createButton.current?.focus({preventScroll:true});
+    createButton.current?.scrollIntoView({block:'start'});
+  },[runId,disabled]);
   const [issue, setIssue] = useState<string>();
   const prep = branch?.preparation;
   return <section aria-label="会话分支" className="session-branches">
@@ -142,7 +149,7 @@ export function SessionBranches(props: Props) {
       {!branch.reservedFresh && <button type="button" disabled={disabled || dirty} onClick={async () => setIssue(await select(root.id))}>返回主会话</button>}
     </>}
     <button type="button" aria-expanded={panel === 'list'} onClick={() => setPanel(panel === 'list' ? undefined : 'list')}>会话分支</button>
-    {runId && <button type="button" aria-expanded={panel === 'create'} onClick={() => setPanel(panel === 'create' ? undefined : 'create')}>创建分支或切换 Harness</button>}
+    {runId && <button ref={createButton} type="button" aria-expanded={panel === 'create'} onClick={() => setPanel(panel === 'create' ? undefined : 'create')}>创建分支或切换 Harness</button>}
     {issue && <p role="alert">{message(issue)}</p>}
     {dirty && !branch && root.handoffMode === 'reserved'
       ? <p role="alert">此会话已预留。请先复制并清空原草稿，移除本地附件，再打开交接。</p>

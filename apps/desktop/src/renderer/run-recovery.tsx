@@ -3,7 +3,7 @@ import type { HarnessRun, RunRecovery } from '../shared/interface';
 
 const guidance: Record<NonNullable<RunRecovery['category']>,string> = {
   uncertain:'执行状态未确认。平台仍在核对执行端，期间请勿重复下发。取消也需等待停止回执。',
-  continuation:'原生会话无法续接。请保留历史，通过会话分支选择需带入的内容后另行下发。',
+  continuation:'原生会话无法续接。可在工作台选择可用的分支或其他 Harness，核对要带入的指令、摘要和文件后再下发。原会话状态不会自动迁移。',
   authorization:'执行前的项目授权已撤销，请联系项目管理员核对提交权限。',
   native_authorization:'原生服务拒绝了连接器的身份凭据。请由部署管理员核对账号、密码和访问权限。',
   model_mismatch:'原生会话或回复中的模型、提供方与部署配置不符，已拦截回复。请联系管理员核对会话和部署配置。',
@@ -146,7 +146,7 @@ export function RunRecoveryPanel({run,offline,message,accepted}:Props) {
           {info?.canRerun && run.revision && !offline && !error && !checking && (confirming ?
             <RerunConfirmation id={run.id} sending={sending} uncertain={!!uncertain} execute={()=>void execute()} back={()=>setPending(undefined)}/>
           : <button type="button" onClick={()=>setPending('confirm')}>再次执行</button>)}
-          {!uncertain && !info?.canRerun && !offline && !error && !checking && <p>此记录当前无法直接重跑。请核对最新会话、部署和提交权限，或创建分支。</p>}
+          {category!=='continuation' && !uncertain && !info?.canRerun && !offline && !error && !checking && <p>此记录当前无法直接重跑。请核对最新会话、部署和提交权限，或创建分支。</p>}
         </>}
     </>}
   </section>;

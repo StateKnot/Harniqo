@@ -4045,6 +4045,7 @@ export class DesktopWorkbench {
     if (snapshot.continuation_refusal !== undefined) {
       if (state !== 'failed' || raw.native_session != null) throw new WorkbenchError('invalid_workbench_response');
       run.message = refusalMessage(snapshot.continuation_refusal);
+      run.failureHint = 'continuation';
     }
     if (raw.workspace_id !== undefined || snapshot.execution !== undefined || raw.native_session != null) {
       run.identity = runIdentity(raw, snapshot.execution);
@@ -4407,6 +4408,7 @@ export class DesktopWorkbench {
       }
       if (state === 'failed' && (payload.reason === 'native_session_binding_changed' || payload.reason === 'native_session_unavailable')) {
         run.message = refusalMessage(payload.reason);
+        run.failureHint = 'continuation';
       }
       if (!location.snapshot || revision >= location.snapshot.revision) location.snapshot = { revision, state };
       if (['succeeded', 'failed', 'cancelled'].includes(state)) {

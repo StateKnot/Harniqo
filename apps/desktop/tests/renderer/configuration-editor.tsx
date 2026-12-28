@@ -388,7 +388,7 @@ async function run() {
   const sessionRefresh = await replaceSession(false) && await replaceSession(true);
   await switchAdmissionTarget();
   await resumeAcrossDeployments();
-  const branch = await branchSession() && await branchSession(true);
+  const branch = await branchSession() && await branchSession(true) && await branchSession(true,true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
   await reconnectInteractions();
@@ -1531,7 +1531,7 @@ async function inspectTimeline() {
   return true;
 }
 
-async function branchSession(reserve = false) {
+async function branchSession(reserve = false, refused = false) {
   const tree = createRoot(root);
   const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
   const current = { organizationId, id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
@@ -1559,8 +1559,10 @@ async function branchSession(reserve = false) {
     readSessionCapabilities:targetCapabilities,
     listHarnessDeployments:async()=>({ok:true,deployments:[current,destination,{...current,id:crypto.randomUUID(),projectId:crypto.randomUUID(),name:'Foreign'}]}),
     listHarnessRuns:async(_id,_cursor,session)=>({ok:true,nextCursor:null,runs:session===sessionId
-      ? [{id:source,sessionId,state:'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
-    followHarnessRun:async id=>({ok:true,run:{id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
+      ? [{id:source,sessionId,state:refused?'failed':'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
+    followHarnessRun:async id=>({ok:true,run:refused && id===source
+      ? {id,deploymentId,state:'failed',prompt:'原指令',recovery:{category:'continuation',canRerun:false}}
+      : {id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
     readBranchInputs:async()=>({ok:true,files:[{id:file,name:'仅带入此文件',sizeBytes:9},{id:crypto.randomUUID(),name:'不带入',sizeBytes:8}]}),
     createSessionBranch:async input=>{
       if (!!input.reserveFresh!==reserve || input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
@@ -1604,8 +1606,14 @@ async function branchSession(reserve = false) {
     requirement('强停止').click();
     await until('requested both',()=>requirement('工具审批').checked && requirement('强停止').checked);
   }
-  click('创建分支或切换 Harness');
+  if (refused) {
+    if (enabled('返回输入框') || enabled('继续对话') || enabled('再次执行')) throw Error('refused session offered reuse');
+    click('选择交接目标');
+    await until('refusal opens handoff',()=>!!root.querySelector('.branch-create'));
+    click('选择交接目标');
+  } else click('创建分支或切换 Harness');
   await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
+  if (sent.length || creations || root.querySelector('.branch-create input:checked')) throw Error('implicit handoff');
   if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
   if (reserve) {
     await until('managed source meets approval and strong stop',()=>enabled('创建并打开分支'));
