@@ -3954,7 +3954,11 @@ export class DesktopWorkbench {
   recoverSubmission(deploymentId: unknown, ticket: unknown, discard: unknown, confirm: () => Promise<boolean>, draftKey?: unknown):
     Promise<WorkspaceResult<SubmissionRecovery>> {
     return this.result(async (): Promise<SubmissionRecovery> => {
-      if (typeof deploymentId !== 'string' || typeof ticket !== 'string' || !uuid.test(ticket)
+      // A live, locked composer knows its command key before the directory
+      // has refreshed. It can query that command only, never dismiss it.
+      const live = ticket === null;
+      if (typeof deploymentId !== 'string' || (live ? discard !== false || draftKey === undefined
+        : typeof ticket !== 'string' || !uuid.test(ticket))
         || typeof discard !== 'boolean' || (draftKey !== undefined && (typeof draftKey !== 'string' || !uuid.test(draftKey)))) {
         throw new WorkbenchError('invalid_workbench_input');
       }
@@ -3962,12 +3966,14 @@ export class DesktopWorkbench {
       if (!target) throw new WorkbenchError('deployment_changed');
       const cursor = this.cursor(target);
       const record = cursor?.read();
-      if (!cursor || !record || record.ticket !== ticket) throw new WorkbenchError('submission_changed');
+      if (!cursor || !record || (live ? record.key !== draftKey : record.ticket !== ticket)) {
+        throw new WorkbenchError('submission_changed');
+      }
       const prior = { ...target, session_id: record.session, deployment_revision_id: record.revision };
       const check = () => {
         this.signal.signal.throwIfAborted();
         const current = this.targets.get(deploymentId);
-        if (!current || projectPath(current) !== projectPath(prior) || cursor.read()?.ticket !== ticket
+        if (!current || projectPath(current) !== projectPath(prior) || cursor.read()?.ticket !== record.ticket
           || this.submissions.get(record.key)?.sending) throw new WorkbenchError('submission_changed');
       };
       const lookup = async () => {

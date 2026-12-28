@@ -32,7 +32,8 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
   const allowed=['PATH','HOME','TMPDIR','LANG','NODE_EXTRA_CA_CERTS','HARNIQO_TEST_ISSUER',
     'HARNIQO_TEST_USERNAME','HARNIQO_TEST_PASSWORD_FILE','HARNIQO_TEST_CERT','HARNIQO_TEST_CHROME'];
   const env=Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
-  for(const phase of ['submit','recover']) {
+  const phases=process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-lookup' ? ['live'] : ['submit','recover'];
+  for(const phase of phases) {
     const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:38000,killSignal:'SIGKILL',env:{
       ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
       HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
@@ -50,13 +51,13 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     assert.equal(code,0);
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
       runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,workbench:{
-        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:phase==='submit'?1:0,
+        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:phase==='recover'?0:1,
         observed:phase==='submit'?'unconfirmed':observed.run,
       }}});
     assert.ok(observed.key && observed.run);
     assert.equal(observed.posts,1);
     assert.equal(observed.lookups,phase==='submit'?0:1);
-    if(phase==='recover') assert.equal(observed.matched,true);
+    if(phase!=='submit') assert.equal(observed.matched,true);
     const {rows:[counts]}=await admin.query(`SELECT
       (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
       (SELECT count(*) FROM harniqo.runs)::int AS runs,

@@ -187,7 +187,7 @@ export interface DesktopInterface {
   readonly createSessionBranch: (input: BranchRequest, key: string) => Promise<WorkspaceResult<{ sessionId: string }>>;
   readonly listHarnessRuns: (deploymentId: string, cursor?: string, sessionId?: string) => Promise<WorkspaceResult<HarnessRunHistoryPage>>;
   readonly startHarnessRun: (deploymentId: string, input: string, key: string, handles: string[], sessionId: string, transfer?: boolean, requirements?:RequiredCapability[], handoffSource?:string) => Promise<WorkspaceResult<{ run: HarnessRun }>>;
-  readonly recoverHarnessSubmission: (deploymentId: string, ticket: string, discard: boolean, draftKey?: string) => Promise<WorkspaceResult<SubmissionRecovery>>;
+  readonly recoverHarnessSubmission: (deploymentId: string, ticket: string | null, discard: boolean, draftKey?: string) => Promise<WorkspaceResult<SubmissionRecovery>>;
   readonly readHarnessUpload: (key: string) => Promise<WorkspaceResult<{ progress: HarnessUploadProgress }>>;
   readonly editHarnessUpload: (key: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;
   readonly selectHarnessFiles: (deploymentId: string) => Promise<WorkspaceResult<{ files: SelectedFile[] }>>;

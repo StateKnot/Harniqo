@@ -385,7 +385,7 @@ async function run() {
   const history = await longHistory();
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
-  const sessionRefresh = await replaceSession(false) && await replaceSession(true);
+  const sessionRefresh = await replaceSession(false) && await replaceSession(true) && await replaceSession(false,true);
   await switchAdmissionTarget();
   await resumeAcrossDeployments();
   const branch = await branchSession() && await branchSession(true) && await branchSession(true,true);
@@ -804,7 +804,7 @@ async function interruptedUpload() {
   click('下发指令');
   await until('upload can resume',()=>enabled('继续上传并下发'));
   click('继续上传并下发');
-  await until('uncertain submission is locked',()=>enabled('重新确认提交') && !enabled('返回编辑') && input.disabled);
+  await until('uncertain submission is locked',()=>enabled('按原编号重试下发') && enabled('仅查询回执') && !enabled('返回编辑') && input.disabled);
   if (keys.length!==3 || keys[0]===keys[1] || keys[1]!==keys[2]) throw Error('incorrect submission key reuse');
   workbench.unmount();
   return true;
@@ -1416,7 +1416,7 @@ async function switchAdmissionTarget() {
   Object.assign(api,previous);
 }
 
-async function replaceSession(edited:boolean) {
+async function replaceSession(edited:boolean,live=false) {
   const tree = createRoot(root);
   let available = deploymentId;
   let current = sessionId;
@@ -1427,10 +1427,17 @@ async function replaceSession(edited:boolean) {
   const file = {handle:crypto.randomUUID(),name:'receipt.txt',sizeBytes:12};
   const item = {id:crypto.randomUUID(),sessionId:next,state:'succeeded' as const,
     acceptedAt:new Date().toISOString(),promptPreview:'保留草稿'};
+  let finishLookup!: () => void;
+  const missing = new Promise<{ok:true;missing:true}>(resolve=>{
+    finishLookup=()=>resolve({ok:true,missing:true});
+  });
+  let queries=0;
   let found = false;
   const extra:Partial<DesktopInterface> = {
     recoverHarnessSubmission:async(id,ticket,discard,key)=>{
-      if (id!==deploymentId || ticket!==pendingTicket || discard) throw Error('wrong receipt scope');
+      if (id!==deploymentId || ticket!==(live ? null : pendingTicket) || discard) throw Error('wrong receipt scope');
+      if (live && key!==keys[0]) throw Error('wrong live submission');
+      if (live && ++queries===1) return missing;
       found=true;
       return {ok:true,item,...(key===keys[0] ? {matchesDraft:true as const} : {})};
     },
@@ -1470,8 +1477,29 @@ async function replaceSession(edited:boolean) {
   click('添加文件');
   await until('file attached to the confirmed session',()=>textIncludes(file.name) && enabled());
   click('下发指令');
-  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿' && textIncludes('重新确认提交'));
-  click('重新确认提交');
+  await until('send uses the confirmed session',()=>sent.join()===next+'/保留草稿' && textIncludes('按原编号重试下发'));
+  if (live) {
+    const editor=()=>root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+    const locked=()=>editor().disabled && !!root.querySelector('#harness-deployment:disabled')
+      && !!root.querySelector('#workbench-project:disabled') && !enabled();
+    click('仅查询回执');
+    await until('waiting for live lookup',()=>textIncludes('正在查询回执…') && queries===1);
+    const buttons=Array.from(root.querySelectorAll('button'));
+    for(const label of ['正在查询回执…','按原编号重试下发']) {
+      if(!buttons.find(button=>button.textContent===label)?.disabled) throw Error('not locked: '+label);
+    }
+    if(!locked()) throw Error('target or draft changed during lookup');
+    finishLookup();
+    await until('missing receipt keeps original command',()=>textIncludes('暂未查到回执') && locked()
+      && editor().value==='保留草稿' && textIncludes(file.name));
+    click('仅查询回执');
+    await until('live receipt recovers the run',()=>textIncludes('已核对的结果') && !textIncludes('仅查询回执'));
+    if (queries!==2 || keys.length!==1 || textIncludes(file.name) || editor().value || editor().disabled)
+      throw Error('live lookup repeated a command or failed to clear its draft');
+    tree.unmount();
+    return true;
+  }
+  click('按原编号重试下发');
   await until('denied lookup restores pending ticket without another send',()=>textIncludes('查询上次提交') && !enabled());
   if (keys.length!==2 || keys[0]!==keys[1] || root.querySelector<HTMLTextAreaElement>('#harness-input')?.value!=='保留草稿') {
     throw Error('changed command identity or draft during confirmation');

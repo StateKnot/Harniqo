@@ -112,7 +112,7 @@ type Execution = { status: 'idle' }
   | { status: 'sending'; command: Command }
   | { status: 'interrupted'; command: Command; error: string; progress: HarnessUploadProgress }
   | { status: 'rejected'; error: string; version?: DesktopVersionRequirement }
-  | { status: 'unconfirmed'; command: Command; error: string };
+  | { status: 'unconfirmed'; command: Command; error: string; queryNotice?: string };
 
 type HistoryPage = { status: 'loading' } | { status: 'loaded'; runs: HarnessRunHistoryItem[]; nextCursor: string | null }
   | { status: 'error'; error: string };
@@ -659,17 +659,25 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   }
 
   async function recover(discard: boolean) {
-    if (!pending || switching || submitting || fileBusy) return;
+    const live = execution.status === 'unconfirmed' ? execution : undefined;
+    const ticket = live ? null : pending;
+    if (ticket === undefined || switching || fileBusy || sending.current || (live ? discard : submitting)) return;
     setSwitching(true);
     try {
-      const key = draftCommand.current;
-      const result = await window.harniqo.recoverHarnessSubmission(deploymentId, pending, discard, key)
+      const key = live?.command.key ?? draftCommand.current;
+      const result = await window.harniqo.recoverHarnessSubmission(live?.command.deployment.id ?? deploymentId,
+        ticket, discard, key)
         .catch(() => ({ ok: false, error: 'business_unavailable' }) as const);
-      if (!result.ok) {
-        setRecovery({ ticket: pending, error: result.error });
+      if (ticket === null && live && (!result.ok || !('item' in result))) {
+        setExecution({ ...live, queryNotice: result.ok
+          ? '暂未查到回执。任务仍可能已受理，可稍后再查。'
+          : result.error === 'submission_changed' ? '本机没有匹配的提交记录，请先核对运行历史。'
+          : '查询未完成。' + errorMessage(result.error) });
+      } else if (!result.ok) {
+        if (ticket) setRecovery({ ticket, error: result.error });
         if (result.error === 'submission_changed') setCatalogAttempt(n => n + 1);
       } else if ('missing' in result) {
-        setRecovery({ ticket: pending, missing: true });
+        if (ticket) setRecovery({ ticket, missing: true });
       } else {
         // A receipt proves a run exists, not that its session can still be opened.
         // Preserve an explicit branch choice or draft. Never replay handoff inputs.
@@ -680,7 +688,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             setTransfer(false);
           }
         }
-        clearTicket(pending);
+        if (pending) clearTicket(pending);
         setRecovery(undefined);
         setExecution({ status: 'idle' });
         if ('item' in result) {
@@ -697,7 +705,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   }
 
   async function send(command: Command, confirming = false) {
-    if (sending.current) return;
+    if (sending.current || switching) return;
     sending.current = true;
     draftCommand.current = command.key;
     const origin = document.activeElement;
@@ -998,8 +1006,12 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       </div>}
       {execution.status === 'rejected' && <p className="probe-error" role="alert">{compatibilityMessage(execution)}</p>}
       {execution.status === 'unconfirmed' && <div className="workbench-notice">
-        <p className="probe-error" role="alert">尚未确认服务器是否受理。{errorMessage(execution.error)}</p>
-        <button type="button" onClick={() => void send(execution.command, true)}>重新确认提交</button>
+        <p className="probe-error" role="alert">尚未确认服务器是否受理。{execution.queryNotice ?? errorMessage(execution.error)}</p>
+        <p>仅查询不会重新下发。重试会先查回执，查不到时用原编号再次发送给 <bdi>{execution.command.deployment.name}</bdi>。</p>
+        <div className="command-actions">
+          <button type="button" disabled={switching} onClick={() => void recover(false)}>{switching ? '正在查询回执…' : '仅查询回执'}</button>
+          <button type="button" disabled={switching} onClick={() => void send(execution.command, true)}>按原编号重试下发</button>
+        </div>
       </div>}
       {activeRun && !selectedIsTracked && <div className="workbench-notice">
         <p>此会话有未结束的运行。</p>

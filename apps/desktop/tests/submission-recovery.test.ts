@@ -52,6 +52,30 @@ function fixture(t:TestContext) {
   return {dir,session,open,ticket,state,platform,target,id,run,key,prompt,token,subject};
 }
 
+test('a live uncertain command can be looked up without reposting or dismissing its cursor',async t=>{
+  const f=fixture(t),client=f.open();
+  await f.ticket(client);
+  assert.deepEqual(await client.start(f.id,f.prompt,f.key),{ok:false,error:'business_unavailable'});
+  const check=(key=f.key,discard=false)=>client.recoverSubmission(f.id,null,discard,
+    async()=>assert.fail('read-only check must never offer dismissal'),key);
+  assert.deepEqual(await check(f.key,true),{ok:false,error:'invalid_workbench_input'});
+  assert.deepEqual(await check(randomUUID()),{ok:false,error:'submission_changed'});
+  assert.equal(f.state.lookups,0);
+  f.state.lookup=404;
+  assert.deepEqual(await check(),{ok:true,missing:true});
+  f.state.lookup=403;
+  assert.deepEqual(await check(),{ok:false,error:'access_denied'});
+  assert.ok(await f.ticket(client));
+  f.state.lookup=200;
+  const found=await check();
+  assert.ok(found.ok && 'item' in found && found.matchesDraft);
+  assert.equal(found.item.id,f.run);
+  assert.ok((await client.follow(f.run,randomUUID())).ok);
+  assert.equal(await f.ticket(client),undefined);
+  assert.equal(f.state.lookups,3);
+  assert.equal(f.state.posts,1);
+});
+
 test('restart after a lost POST receipt uses the original session and key without resubmission',async t=>{
   const f=fixture(t),first=f.open();
   assert.equal(await f.ticket(first),undefined);

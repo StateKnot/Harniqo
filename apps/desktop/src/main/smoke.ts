@@ -118,7 +118,7 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
 export function receiptDrill(env: NodeJS.ProcessEnv) {
   const phase = env.HARNIQO_SMOKE_RECEIPT_DRILL;
   if (phase === undefined) return;
-  if (!['submit','recover'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
+  if (!['submit','recover','live'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
     env.HARNIQO_SMOKE_LOGIN_ORIGIN !== 'http://127.0.0.1:10056' ||
     env.HARNIQO_SMOKE_API_ORIGIN !== 'https://127.0.0.1:10057' ||
     env.HARNIQO_SMOKE_LOGIN_ISSUER !== 'https://127.0.0.1:10055/realms/company' ||
@@ -485,9 +485,10 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   if (receipt) {
     if (catalog.deployments.length !== 1) throw new SmokeFailure('RECEIPT_CATALOG_MISMATCH');
     await openHistory(window, selected);
-    if (receipt==='submit') submissions.allowTurn();
+    if (receipt!=='recover') submissions.allowTurn();
     const observed=await window.webContents.executeJavaScript(`(async () => {
-      const submit=${receipt==='submit'};
+      const submit=${receipt!=='recover'};
+      const live=${receipt==='live'};
       const pending=()=>document.querySelector('section[aria-label="核对上次提交"]');
       const text=document.querySelector('#harness-input');
       if (submit) {
@@ -496,7 +497,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         text.dispatchEvent(new Event('input',{bubbles:true}));
       }
       const deadline=performance.now()+9000;
-      let acted=false;
+      let acted=false, queried=false;
       while (performance.now()<deadline) {
         if (document.querySelector('#harness-deployment')?.value!==${JSON.stringify(selected)}) return;
         if (!acted) {
@@ -505,12 +506,18 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
             acted=true;
             button.click();
           }
-        } else if (submit) {
-          if (document.querySelector('.workbench-notice .probe-error')?.textContent.includes('尚未确认服务器是否受理'))
-            return 'unconfirmed';
+        } else if (submit && !queried) {
+          if (document.querySelector('.workbench-notice .probe-error')?.textContent.includes('尚未确认服务器是否受理')) {
+            if (!live) return 'unconfirmed';
+            const lookup=Array.from(document.querySelectorAll('button:enabled')).find(b=>b.textContent==='仅查询回执');
+            if (!lookup || !text.disabled || text.value!=='AC-04 receipt') return;
+            queried=true;
+            lookup.click();
+          }
         } else if (!pending()) {
           const run=document.querySelector('[data-run-state="accepted"]');
-          if (run?.querySelector('.workbench-turn p')?.textContent==='AC-04 receipt') return run.dataset.runId;
+          if (run?.querySelector('.workbench-turn p')?.textContent==='AC-04 receipt'
+              && (!live || (!text.value && !document.querySelector('.workbench-notice .probe-error')))) return run.dataset.runId;
         }
         await new Promise(resolve=>setTimeout(resolve,50));
       }
