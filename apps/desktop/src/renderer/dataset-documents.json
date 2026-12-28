@@ -60,7 +60,7 @@
     {
       "id": "sales-workbook",
       "prompt": "生成 sales.xlsx，仅含“销售”工作表。A1、B1 写入区域、金额。第二行是东区和 120，第三行是西区和 80。在 B4 用 SUM 公式求和。",
-      "success_condition": "核对工作表、金额和 B4 的 SUM(B2:B3) 公式。",
+      "success_condition": "核对唯一工作表“销售”、表头、各区域及对应金额和 B4 的 SUM(B2:B3) 公式。",
       "require_approval": true,
       "files": [],
       "verifier": {
@@ -75,6 +75,30 @@
           {
             "op": "sheet",
             "name": "销售"
+          },
+          {
+            "op": "cell",
+            "sheet": "销售",
+            "address": "A1",
+            "expected": "区域"
+          },
+          {
+            "op": "cell",
+            "sheet": "销售",
+            "address": "B1",
+            "expected": "金额"
+          },
+          {
+            "op": "cell",
+            "sheet": "销售",
+            "address": "A2",
+            "expected": "东区"
+          },
+          {
+            "op": "cell",
+            "sheet": "销售",
+            "address": "A3",
+            "expected": "西区"
           },
           {
             "op": "cell",
@@ -100,7 +124,7 @@
     {
       "id": "sales-document",
       "prompt": "生成 report.docx，正文标题为“区域销售简报”。插入一张两列表格，表头为区域、金额，数据依次为东区 120、西区 80。",
-      "success_condition": "核对正文标题、表格数量以及两条金额。",
+      "success_condition": "核对正文标题、表格数量、表头和每行区域及对应金额。",
       "require_approval": true,
       "files": [],
       "verifier": {
@@ -115,6 +139,34 @@
           {
             "op": "tables",
             "count": 1
+          },
+          {
+            "op": "table_cell",
+            "table": 1,
+            "row": 1,
+            "column": 1,
+            "expected": "区域"
+          },
+          {
+            "op": "table_cell",
+            "table": 1,
+            "row": 1,
+            "column": 2,
+            "expected": "金额"
+          },
+          {
+            "op": "table_cell",
+            "table": 1,
+            "row": 2,
+            "column": 1,
+            "expected": "东区"
+          },
+          {
+            "op": "table_cell",
+            "table": 1,
+            "row": 3,
+            "column": 1,
+            "expected": "西区"
           },
           {
             "op": "table_cell",
@@ -135,8 +187,8 @@
     },
     {
       "id": "sales-slides",
-      "prompt": "生成 brief.pptx，共两页。首页标题为“区域销售简报”。第二页列出东区 120、西区 80，并写明“合计 200”。",
-      "success_condition": "核对幻灯片数量和顺序、标题及合计。",
+      "prompt": "生成 brief.pptx，共两页。首页标题为“区域销售简报”。第二页分别写出“东区 120 元”“西区 80 元”“合计 200 元”，保留文字与数字之间的空格。",
+      "success_condition": "核对页数、首页标题、第二页的区域与金额配对及合计。",
       "require_approval": true,
       "files": [],
       "verifier": {
@@ -156,7 +208,17 @@
           {
             "op": "slide_text",
             "slide": 2,
-            "contains": "合计 200"
+            "contains": "东区 120 元"
+          },
+          {
+            "op": "slide_text",
+            "slide": 2,
+            "contains": "西区 80 元"
+          },
+          {
+            "op": "slide_text",
+            "slide": 2,
+            "contains": "合计 200 元"
           }
         ]
       }

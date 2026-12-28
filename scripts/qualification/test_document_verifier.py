@@ -93,6 +93,8 @@ class Documents(unittest.TestCase):
         def word(xml):
             return package('word/document.xml','wordprocessingml.document',xml)
         self.passed('docx',word(body))
+        for bad in [body.replace('东区','西区'), body.replace('金额','单位')]:
+            self.assertEqual('structure_mismatch',run('docx',word(bad))['reason'])
         for malformed in [b'bad zip',word('<!DOCTYPE document>'+body),word('<invalid/>'),word(body)[:-1]]:
             self.assertEqual('invalid_document',run('docx',malformed)['reason'])
         self.assertEqual('invalid_document',run('xlsx',word(body))['reason'])
@@ -105,12 +107,19 @@ class Documents(unittest.TestCase):
                                                    ('strings','sharedStrings','sharedStrings.xml')),
                  'xl/sharedStrings.xml':f'<sst xmlns="{ns}"><si><r><t>东</t></r><r><t>区</t></r></si></sst>',
                  'xl/worksheets/q.xml':f'<worksheet xmlns="{ns}"><sheetData>'
+                    '<row r="1"><c r="A1" t="inlineStr"><is><t>区域</t></is></c>'
+                    '<c r="B1" t="inlineStr"><is><t>金额</t></is></c></row>'
                     '<row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2"><v>120</v></c></row>'
                     '<row r="3"><c r="A3" t="inlineStr"><is><t>西区</t></is></c><c r="B3"><v>80</v></c></row>'
                     '<row r="4"><c r="B4"><f>SUM(B2:B3)</f><v>999</v></c></row></sheetData></worksheet>'}
         def book():
             return package('xl/workbook.xml','spreadsheetml.sheet',body,parts)
         self.passed('xlsx',book())
+        for path,old,new in [('xl/sharedStrings.xml','东','西'),('xl/worksheets/q.xml','金额','单位')]:
+            original=parts[path]
+            parts[path]=original.replace(old,new)
+            self.assertEqual('structure_mismatch',run('xlsx',book())['reason'])
+            parts[path]=original
         checks = [dict(op='cell',sheet='销售',address=k,expected=s)
                   for k,s in [('A2','东区'),('A3','西区'),('B4','999')]]
         self.assertEqual([True,True,False],v.inspect_file(book(),'xlsx',checks))
@@ -121,14 +130,16 @@ class Documents(unittest.TestCase):
         def slide(text):
             return (f'<sld xmlns="{v.P[1:-1]}" xmlns:a="{v.A[1:-1]}"><cSld><spTree><sp><txBody>'
                     f'<a:p><a:r><a:t>{text}</a:t></a:r></a:p></txBody></sp></spTree></cSld></sld>')
-        def deck(first,second):
+        def deck(first,second,details='东区 120 元，西区 80 元，合计 200 元'):
             body = (f'<presentation xmlns="{v.P[1:-1]}" xmlns:r="{v.R[1:-1]}"><sldIdLst>'
                     f'<sldId r:id="{first}"/><sldId r:id="{second}"/></sldIdLst></presentation>')
             return package('ppt/presentation.xml','presentationml.presentation',body,{
                 'ppt/_rels/presentation.xml.rels':rels(('a','slide','slides/1.xml'),('b','slide','slides/2.xml')),
-                'ppt/slides/1.xml':slide('合计 200'),'ppt/slides/2.xml':slide('区域销售简报')})
+                'ppt/slides/1.xml':slide(details),'ppt/slides/2.xml':slide('区域销售简报')})
         self.passed('pptx',deck('b','a'))
-        self.assertEqual([True,False,False],run('pptx',deck('a','b'))['result']['checks'])
+        self.assertEqual([True,False,False,False,False],run('pptx',deck('a','b'))['result']['checks'])
+        for details in ('西区 120 元，东区 80 元，合计 200 元','东区 120 元，西区 80 元，合计 2000 元'):
+            self.assertEqual('structure_mismatch',run('pptx',deck('b','a',details))['reason'])
 
 
 if __name__ == '__main__':
