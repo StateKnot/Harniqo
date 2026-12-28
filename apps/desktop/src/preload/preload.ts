@@ -223,7 +223,7 @@ const desktop: DesktopInterface = Object.freeze({
   },
   experiment: async (request:import('../shared/interface').ExperimentAction)=>{
     if ((request.action==='preview'||request.action==='confirm'||request.action==='control'||request.action==='review'||
-      request.action==='rerunPreview'||request.action==='exportExperiment'||request.action==='exportTrace'||request.action==='exportEvidence') && !navigator.userActivation.isActive)
+      request.action==='rerunPreview'||request.action==='candidateCosts'||request.action==='exportExperiment'||request.action==='exportTrace'||request.action==='exportEvidence') && !navigator.userActivation.isActive)
       return {ok:false,error:'user_action_required'} as const;
     return ipcRenderer.invoke(experimentChannel,request);
   },

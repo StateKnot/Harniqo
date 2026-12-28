@@ -3647,6 +3647,7 @@ async function configureDatasets() {
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false,invalidUsagePage=false;
   let reportRequests=0;
+  let costRequests=0;
   let reportError:'business_unavailable'|'history_not_found'|undefined;
   let awaitingGrade=false;
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
@@ -3760,6 +3761,18 @@ async function configureDatasets() {
         if(action.id!==earlier.draft.experiment_id||action.sha256!==earlier.sha256||
            action.currentId!==experiment.manifest.draft.experiment_id) throw Error('wrong report identity');
         return {ok:true,reference:{manifest:earlier,report:reportFixture(earlier)}};
+      }
+      if(action.action==='candidateCosts') {
+        const {progress,usage}=reportFixture(experiment.manifest);
+        if(action.id!==progress.experiment_id||action.sha256!==progress.sha256||action.asOf!==usage.as_of||
+          action.projectId!==projectId) throw Error('wrong costs snapshot');
+        if(++costRequests===1) return {ok:false,error:'cursor_expired'};
+        const none={admitted:0,model:null,environment:null,retry:null,grading:null,amount:null,held:null,
+          settled:0,pending:0,unpriced:0,released:0};
+        return {ok:true,costs:[
+          {...none,admitted:1,model:'0',environment:'0.14',retry:'0.12',grading:'0.03',amount:'0.17',settled:2,unpriced:1},
+          {...none,admitted:1,held:'1.75',pending:2},none,
+        ]};
       }
       if(action.action==='exportExperiment'||action.action==='exportTrace') {
         const report=reportFixture(experiment.manifest);
@@ -4375,6 +4388,24 @@ async function configureDatasets() {
     throw Error('refresh lost selected candidate after late grade');
   click('清除报告筛选');
   await until('all candidates after refresh',()=>enabled('查看试验 4'));
+  const costTable=()=>root.querySelector('table[aria-label="各候选费用"]');
+  if(costRequests!==0) throw Error('full ledger should be opt-in');
+  click('核对各候选费用');
+  await until('ledger change discards partial results',()=>textIncludes('账单与当前报告不一致')&&!costTable());
+  click('刷新实验报告');
+  await until('report refresh resets cost check',()=>enabled('核对各候选费用')&&!textIncludes('账单与当前报告不一致'));
+  click('核对各候选费用');
+  await until('settlements, retries and unknowns remain distinct',()=>{
+    const [a='',b='',c='']=[...costTable()?.querySelectorAll('tbody tr')??[]].map(tr=>tr.textContent??'');
+    return a.includes('0.17 USD')&&a.includes('模型 0 USD')&&a.includes('其中重试 0.12 USD')&&
+      a.includes('评分 0.03 USD')&&a.includes('未定价 1 笔')&&b.includes('预留 1.75 USD')&&
+      b.includes('未结算 2 笔')&&!b.includes('0 USD')&&c.includes('未受理')&&!c.includes('0 USD');
+  });
+  click('查看候选 2 的试验');
+  await until('bill filters to candidate two',()=>enabled('查看试验 4')&&!enabled('查看试验 1')&&!enabled('查看试验 7'));
+  click('清除报告筛选');
+  click('刷新实验报告');
+  await until('new snapshot removes checked costs',()=>!costTable()&&enabled('核对各候选费用')&&enabled('查看试验 1'));
   click('对比历史实验');
   await until('historical results exclude injected faults',()=>textIncludes(earlier.draft.experiment_id)&&!textIncludes(fault));
   Array.from(root.querySelectorAll<HTMLButtonElement>('.experiment-report button')).find(b=>b.textContent?.includes(earlier.draft.experiment_id))!.click();

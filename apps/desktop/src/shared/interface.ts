@@ -38,6 +38,7 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
+  | {action:'candidateCosts';projectId:string;id:string;sha256:string;asOf:string}
   | {action:'reference';projectId:string;currentId:string;id:string;sha256:string}
   | {action:'exportExperiment';ledger?:boolean;projectId:string;id:string;sha256:string;asOf:string}
   | {action:'exportTrace';projectId:string;id:string;sha256:string;asOf:string;ordinal:number;runId:string}
@@ -56,6 +57,7 @@ export type ExperimentAction =
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'|'rerun_of'>}
   | {action:'confirm';projectId:string;sha256:string};
 export type ExperimentResult =
+  | {costs:import('@harniqo/client/experiment-ledger').CandidateCosts[]}
   | {reference:{manifest:import('@harniqo/client/runtime').ExperimentManifest;report:import('@harniqo/client/runtime').ExperimentReport}}
   | {run:HarnessRun}
   | {report:import('@harniqo/client/runtime').ExperimentReport}

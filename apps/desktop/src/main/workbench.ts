@@ -2505,17 +2505,18 @@ export class DesktopWorkbench {
           (current.manifest.draft.purpose==='reliability')!==(experiment.manifest.draft.purpose==='reliability')) throw invalid();
         reference=this.reviewedExperiment(experiment.manifest);
       }
-      if(reference||request.action==='exportExperiment'||request.action==='exportTrace'||request.action==='trialRun'||request.action==='report'||request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||
+      const costsOnly=request.action==='candidateCosts';
+      if(reference||costsOnly||request.action==='exportExperiment'||request.action==='exportTrace'||request.action==='trialRun'||request.action==='report'||request.action==='progress'||request.action==='control'||request.action==='usage'||request.action==='reviews'||
         request.action==='review'||request.action==='evidence'||request.action==='exportEvidence') {
         if(typeof request.id!=='string'||!uuid.test(request.id)) throw invalid();
         const plan=reference??this.reviewedExperiments.get(request.id);
         if(!plan||plan.project!==projectPath(scope)) throw invalid();
-        if(request.action==='exportExperiment'||request.action==='exportTrace') {
+        if(costsOnly||request.action==='exportExperiment'||request.action==='exportTrace') {
           const snapshot=this.exportableReports.get(request.id);
           const id=request.id;
-          if(!picker||!snapshot||snapshot.progress.experiment_id!==id||snapshot.usage.as_of!==request.asOf||
+          if(!snapshot||snapshot.progress.experiment_id!==id||snapshot.usage.as_of!==request.asOf||
             snapshot.progress.sha256!==plan.sha256||request.sha256!==plan.sha256) throw invalid();
-          const audit=request.action==='exportExperiment'&&request.ledger===true;
+          const audit=costsOnly||(request.action==='exportExperiment'&&request.ledger===true);
           if(audit&&!['finished','cancelled'].includes(snapshot.progress.state)) throw invalid();
           const ordinal=request.action==='exportTrace'?configurationNumber(request.ordinal,1,snapshot.items.length):undefined;
           const trial=ordinal?snapshot.progress.items[ordinal-1]:undefined;
@@ -2523,30 +2524,40 @@ export class DesktopWorkbench {
           if(this.downloading) throw new WorkbenchError('file_selection_busy');
           this.downloading=true;
           try {
-            const destination=await picker(ordinal?'harniqo-trace-'+id+'-'+ordinal+'.json':(audit?'harniqo-audit-':'harniqo-experiment-')+id+'.json');
-            if(!destination) return {exported:false};
-            if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+            let destination:string|undefined;
+            if(!costsOnly) {
+              if(!picker) throw invalid();
+              destination=await picker(ordinal?'harniqo-trace-'+id+'-'+ordinal+'.json':(audit?'harniqo-audit-':'harniqo-experiment-')+id+'.json');
+              if(!destination) return {exported:false};
+              if(!/\.json$/i.test(destination)) throw new FileInputError('invalid_file_name');
+            }
             const current=()=>this.exportableReports.get(id)===snapshot&&this.reviewedExperiments.get(id)===plan&&
               this.evaluationScopes.get(scope.project_id)===scope;
             if(!current()) throw invalid();
             const ledger:ExperimentReport['usage'][]=[];
             const totals=({as_of,items,grading:{items:charges,...grading},...rest}:ExperimentReport['usage'])=>({...rest,grading});
+            const matchesFirstPage=(page:ExperimentReport['usage'])=>isDeepStrictEqual(page.items,snapshot.usage.items)&&
+              isDeepStrictEqual(page.grading.items,snapshot.usage.grading.items);
             if(audit) {
               for(let after=0;after<snapshot.items.length;after+=30) {
                 const result=await this.experiment({action:'usage',id,projectId:scope.project_id,after});
                 if(!result.ok) throw new WorkbenchError(result.error);
                 if(!('usage' in result)||!current()) throw bad();
                 const page=result.usage;
-                if(!isDeepStrictEqual(totals(page),totals(snapshot.usage))||
-                  (!after&&(!isDeepStrictEqual(page.items,snapshot.usage.items)||
-                    !isDeepStrictEqual(page.grading.items,snapshot.usage.grading.items)))) throw invalid();
+                if(page.report_removed) {
+                  this.exportableReports.delete(id);
+                  throw new WorkbenchError('history_not_found');
+                }
+                if(!isDeepStrictEqual(totals(page),totals(snapshot.usage))||(!after&&!matchesFirstPage(page)))
+                  throw new WorkbenchError('cursor_expired');
                 ledger.push(page);
               }
             }
             const file=ordinal?await this.trialTrace(plan.manifest,snapshot,ordinal):exchangeDocument(plan.manifest,snapshot,audit?ledger:undefined);
             if(!(ordinal?validTrialTrace(file):validExperimentExchange(file))) throw bad();
+            let costs;
             if(audit) {
-              try {reconcileLedger(file);}
+              try {costs=reconcileLedger(file);}
               catch {throw invalid();}
             }
             // Reauthorize *after* the dialog and trace pagination. Use the owner-only
@@ -2559,8 +2570,11 @@ export class DesktopWorkbench {
             }
             if(!current()||!validExperimentUsage(auth)||auth.experiment_id!==id||auth.sha256!==plan.sha256||
               auth.planned!==snapshot.items.length||auth.items[0]?.ordinal!==after+1||
-              (audit&&!isDeepStrictEqual(totals(auth),totals(snapshot.usage)))||
               (trial && auth.items[0].run_id!==trial.run_id)) throw bad();
+            if(audit&&(!isDeepStrictEqual(totals(auth),totals(snapshot.usage))||!matchesFirstPage(auth)))
+              throw new WorkbenchError('cursor_expired');
+            if(costsOnly&&costs) return {costs};
+            if(!destination) throw invalid();
             const bytes=Buffer.from(JSON.stringify(file)+'\n');
             if(bytes.length>maxFileBytes) throw new FileInputError('file_limit_exceeded');
             await saveVerifiedDownload(destination,{sha256:createHash('sha256').update(bytes).digest('hex'),sizeBytes:bytes.length},

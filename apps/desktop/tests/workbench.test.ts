@@ -1954,6 +1954,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   manifest.tasks[0]!.version_sha256=hash('program');
   let download:Record<string,unknown>={};
   let refuse=false;
+  let firstPageReads=0;
   const sampleScore={id:revision,reason:'matched',state:'passed' as const};
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
   const keys:string[]=[];
@@ -2163,6 +2164,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
         Object.assign(report.items[1]!,{run_id:report.items[0]!.run_id,billing:'released'});
       }
       if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
+      if(wrongGrade==='reissued'&&report.items[0]!.ordinal===1&&++firstPageReads===2)
+        report.items[0]!.settlement_id=org;
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
       if(wrongGrade==='trial') report.grading.items[0]!.ordinal=2;
@@ -2445,15 +2448,34 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(exported.report.execution[0].reviews,2);
     assert.equal(exported.report.ledger,undefined);
     const audit=resolve(files,'audit.json');
+    const costs={...exchange,action:'candidateCosts'};
+    const empty={admitted:0,model:null,environment:null,retry:null,grading:null,amount:null,held:null,
+      settled:0,pending:0,unpriced:0,released:0};
+    assert.deepEqual(await client.experiment(costs),{ok:true,costs:[
+      {...empty,admitted:1,model:'0',environment:'0.14',retry:'0.12',grading:'0.03',amount:'0.17',settled:2},
+      empty,empty,
+    ]});
+    for(const change of [{asOf:'stale'},{sha256:'0'.repeat(64)},{projectId:org},{id:earlierId}])
+      assert.equal((await client.experiment({...costs,...change})).ok,false);
+    refuse=true;
+    assert.equal((await client.experiment(costs)).ok,false);
+    refuse=false;
     // All six pages agree with the report, but their attempts add up to 901 ms.
     wrongGrade='ledgerTotal';
     assert.ok((await client.experiment(reportAction)).ok);
+    assert.equal((await client.experiment(costs)).ok,false);
     assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
     assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
     wrongGrade='';
     assert.ok((await client.experiment(reportAction)).ok);
     wrongGrade='pageDrift';
+    assert.equal((await client.experiment(costs)).ok,false);
     assert.equal((await client.experiment({...exchange,ledger:true},async()=>audit)).ok,false);
+    assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
+    wrongGrade='reissued';
+    assert.deepEqual(await client.experiment(costs),{ok:false,error:'cursor_expired'});
+    firstPageReads=0;
+    assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>audit),{ok:false,error:'cursor_expired'});
     assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
     wrongGrade='';
     assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>audit),{ok:true,exported:true});

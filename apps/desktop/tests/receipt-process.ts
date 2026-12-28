@@ -485,6 +485,14 @@ async function main() {
       assert.equal(allocation.nextCursor,null);
       console.log(JSON.stringify({scope:'M6-06 cancelled trial usage',allocationMatched:true,modelRecords:0}));
       const source={...request,sha256:manifest.sha256,asOf:usage.as_of};
+      const checked=await client.experiment({...source,action:'candidateCosts'});
+      assert.ok(checked.ok && 'costs' in checked,checked.ok?'costs':checked.error);
+      assert.deepEqual(checked.costs.map(c=>c.admitted),[1,0,0]);
+      assert.deepEqual(checked.costs.map(c=>c.unpriced),[1,0,0]);
+      assert.ok(checked.costs.every(c=>c.settled===0&&c.amount===null&&c.grading===null&&c.retry===null&&
+        c.environment===null&&c.model===null&&c.held===null));
+      console.log(JSON.stringify({scope:'M6-06 candidate costs',candidates:checked.costs.length,
+        admitted:checked.costs.map(c=>c.admitted),unpriced:checked.costs.map(c=>c.unpriced),settled:checked.costs.map(c=>c.amount)}));
       assert.deepEqual(await client.experiment({...source,action:'exportExperiment',ledger:true},async()=>output),
         {ok:true,exported:true});
       const raw=readFileSync(output,'utf8');

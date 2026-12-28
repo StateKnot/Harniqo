@@ -10,7 +10,7 @@ import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
 import {reviewable,type OpenReview} from './trial-reviews';
-import {Summary,TrialBill} from './experiment-usage';
+import {CandidateBilling,Summary,TrialBill} from './experiment-usage';
 
 type Props={plan:ExperimentManifest;projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
   progress:Progress|undefined;
@@ -241,7 +241,7 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     if(focusResult.current) firstTrial.current?.focus();
     focusResult.current=false;
   },[offset,filter,query,candidate]);
-  const showMixed=(index:number,field:'mixedFirst'|'mixedFinal')=>{
+  const showCandidate=(index:number,field:'mixedFirst'|'mixedFinal'|'all')=>{
     choose(index);select(field);search('');move(0);
     filters.current?.focus();
   };
@@ -255,11 +255,11 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
     <table aria-label="首次与最终结果"><thead><tr><th>样本</th><th>有效评分成功率</th><th>全部计划交付率</th><th>有效评分覆盖率</th><th>重复结果波动</th></tr></thead>
       <tbody>
-        <Rates name="全部 · 首次" value={s.first} onMixed={()=>showMixed(0,'mixedFirst')}/>
-        <Rates name="全部 · 最终" value={s.final} onMixed={()=>showMixed(0,'mixedFinal')}/>
+        <Rates name="全部 · 首次" value={s.first} onMixed={()=>showCandidate(0,'mixedFirst')}/>
+        <Rates name="全部 · 最终" value={s.final} onMixed={()=>showCandidate(0,'mixedFinal')}/>
         {s.candidates.map(c=><Fragment key={c.candidate}>
-          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first} onMixed={()=>showMixed(c.candidate,'mixedFirst')}/>
-          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final} onMixed={()=>showMixed(c.candidate,'mixedFinal')}/>
+          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first} onMixed={()=>showCandidate(c.candidate,'mixedFirst')}/>
+          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final} onMixed={()=>showCandidate(c.candidate,'mixedFinal')}/>
         </Fragment>)}
       </tbody>
     </table>
@@ -271,6 +271,9 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
       openTrial={locate}
       describeTrial={r=>'首次'+labels[r.first]+' · 最终'+labels[r.final]+' · '+delivery[r.delivery]}/>
     <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
+    {['finished','cancelled'].includes(report.progress.state)&&
+      <CandidateBilling key={version} page={report.usage} plan={plan} projectId={opts.projectId}
+        denied={opts.denied} errorMessage={opts.errorMessage} showTrials={i=>showCandidate(i,'all')}/>}
     <div className="actions">
       <label>报告候选<select value={candidate} onChange={e=>{choose(Number(e.target.value));move(0);}}>
         <option value={0}>全部候选</option>

@@ -197,6 +197,27 @@ export function reconcileTrial(manifest,row,status,bill,fees) {
   if(status.judge||(priced&&task.judge)) check(seen.has(true));
 }
 
+// Keep the ledger's decimal precision and distinguish an explicit zero from
+// no invoices. Retry costs are a subset of execution, never an extra charge.
+function subtotal(values) {
+  const known=values.filter(v=>v!==null);
+  if(!known.length) return null;
+  const digits=known.reduce((n,v)=>n+units(v),0n).toString().padStart(25,'0');
+  return (digits.slice(0,-24)+'.'+digits.slice(-24)).replace(/\.?0+$/,'');
+}
+function candidateCosts({runs,grades}) {
+  const bills=[...runs,...grades];
+  const attempts=runs.flatMap(t=>t.attempts);
+  const count=state=>bills.filter(t=>t.billing===state).length;
+  return {
+    admitted:runs.length,settled:count('settled'),pending:count('reserved')+count('awaiting_bill'),
+    unpriced:count('unpriced'),released:count('released'),
+    model:subtotal(attempts.map(a=>a.model)),environment:subtotal(attempts.map(a=>a.environment)),
+    retry:subtotal(attempts.filter(a=>a.retry).flatMap(a=>[a.model,a.environment])),
+    grading:subtotal(grades.map(t=>t.amount)),amount:subtotal(bills.map(t=>t.amount)),held:subtotal(bills.map(t=>t.held)),
+  };
+}
+
 export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
   const n=r.items.length,pages=r.ledger;
   check(['finished','cancelled'].includes(r.state)&&pages?.length===Math.ceil(n/30));
@@ -246,4 +267,9 @@ export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
     }
   }
   reconcilePlanBudget(m);
+  const buckets=m.candidates.map(()=>({runs:[],grades:[]}));
+  const candidate=t=>buckets[m.trials[t.ordinal-1].candidate-1];
+  for(const run of runs) if(run.run_id) candidate(run).runs.push(run);
+  for(const grade of grades) candidate(grade).grades.push(grade);
+  return buckets.map(candidateCosts);
 }

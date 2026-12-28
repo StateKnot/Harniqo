@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import type {CandidateCosts} from '@harniqo/client/experiment-ledger';
 import type {ExperimentManifest,ExperimentTrialUsage,ExperimentUsage} from '@harniqo/client/runtime';
 
 const labels:Record<ExperimentTrialUsage['billing'],string>={
@@ -59,8 +60,57 @@ export function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifes
     <p>环境占用（毫秒） {known(u.environment_ms,u.duration_known)}</p>
     {page.estimates.map(e=><p key={e.currency}>未结算估算 · 模型 {money(e.model,e.currency)}（{e.models} 次）
       · 环境 {money(e.environment,e.currency)}（{e.environments} 次）</p>)}
-    <p>合计只含已对账的最新金额，待结算和未知费用未计入。执行估算和预留单列，存储费用暂未计入。</p>
+    <p>合计只含已对账的最新金额，待结算和未知费用未计入。执行估算和预留单列。存储按项目结算，未分摊到实验。</p>
   </>;
+}
+
+export function CandidateBilling({page,plan,projectId,denied,errorMessage,showTrials}:{
+  page:ExperimentUsage;plan:ExperimentManifest;projectId:string;denied:()=>void;
+  errorMessage:(code:string)=>string;showTrials:(index:number)=>void;
+}) {
+  const [costs,setCosts]=useState<CandidateCosts[]>();
+  const [busy,setBusy]=useState(false);
+  const [error,fail]=useState('');
+  const amount=(value:string|null)=>money(value,page.currency);
+  async function check() {
+    setBusy(true);fail('');setCosts(undefined);
+    try {
+      const result=await window.harniqo.experiment({action:'candidateCosts',projectId,id:page.experiment_id,
+        sha256:page.sha256,asOf:page.as_of});
+      if(!result.ok) {
+        if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
+        if(result.error==='history_not_found') fail('报告已清理或当前账号无权读取费用。');
+        else if(['cursor_expired','invalid_workbench_input','invalid_workbench_response'].includes(result.error))
+          fail('账单与当前报告不一致，未显示候选费用。请刷新实验报告。');
+        else fail(errorMessage(result.error));
+      } else if('costs' in result&&result.costs.length===plan.candidates.length) setCosts(result.costs);
+      else throw Error();
+    } catch {fail('未取得完整账单，请重试。');}
+    finally {setBusy(false);}
+  }
+  return <section aria-label="候选费用核对">
+    <button type="button" disabled={busy} onClick={()=>void check()}>{costs?'重新核对各候选费用':'核对各候选费用'}</button>
+    {busy&&<p role="status">正在核对全部 {page.planned} 项试验的执行与评分账单…</p>}
+    {error&&<p role="alert">{error}</p>}
+    {costs&&<>
+      <p role="status">已核对全部 {page.planned} 项试验。合计只含已结算费用，重试已计入执行费用。存储按项目另计。</p>
+      <table aria-label="各候选费用">
+        <thead><tr><th>候选</th><th>已结算合计</th><th>已结算明细</th><th>其他账单</th></tr></thead>
+        <tbody>{costs.map((c,i)=><tr key={i}>
+          <th scope="row">{i+1} · <bdi>{plan.candidates[i]!.pin?.name??plan.candidates[i]!.deployment_id}</bdi><br/>
+            <button type="button" onClick={()=>showTrials(i+1)}>查看候选 {i+1} 的试验</button></th>
+          {!c.admitted?<td colSpan={3}>未受理</td>:<>
+            <td><strong>{c.settled?amount(c.amount):'暂无结算'}</strong><br/>已受理 {c.admitted} 项 · 已结算 {c.settled} 笔</td>
+            <td>模型 {amount(c.model)} · 环境 {amount(c.environment)}
+              {c.retry!==null&&<div>其中重试 {amount(c.retry)}</div>}
+              <div>评分 {amount(c.grading)}</div></td>
+            <td>未结算 {c.pending} 笔{c.held!==null&&' · 预留 '+amount(c.held)}
+              <div>未定价 {c.unpriced} 笔 · 已释放 {c.released} 笔</div></td>
+          </>}
+        </tr>)}</tbody>
+      </table>
+    </>}
+  </section>;
 }
 
 export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:ExperimentManifest;projectId:string;

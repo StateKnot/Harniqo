@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
-import {reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
+import {reconcileLedger,reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
 import {checkScale} from './check-scale.mjs';
 
@@ -153,6 +153,26 @@ async function generate(dir,name,manifest,parent) {
   await writeFile(join(dir,name),JSON.stringify(doc));
   return doc;
 }
+
+test('candidate totals follow frozen ordinals through the last page, without adding pending bills or old amounts',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-costs-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const doc=await generate(dir,'baseline.json',matrix('baseline'));
+  const {totals,ledger}=doc.report;
+  const fees=ledger[5].grading.items;
+  // Trial 176 belongs to candidate 2, Trial 180 to candidate 3.
+  Object.assign(fees[25],{billing:'awaiting_bill',settlement_id:null,held:'1',amount:null,previous_amount:null,
+    model:null,environment:null});
+  Object.assign(fees[29],{environment:'0.030000000001',amount:'0.030000000001'});
+  for(const page of [totals,...ledger]) Object.assign(page.grading,{awaiting_bill:1,settled:179,corrected:179,
+    held:'1',combined_held:'1',amount:'5.370000000001',environment:'5.370000000001',combined_amount:'8.970000000001'});
+  inspect(doc);
+  const first={admitted:60,model:'0',environment:'1.2',grading:'1.8',retry:null,amount:'3',held:null,
+    settled:120,pending:0,unpriced:0,released:0};
+  assert.deepEqual(reconcileLedger(doc),[first,
+    {...first,grading:'1.77',amount:'2.97',held:'1',pending:1,settled:119},
+    {...first,grading:'1.800000000001',amount:'3.000000000001'}]);
+});
 
 test('synthetic matrix, isolated rerun and all five fault traces reconcile independently',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'harniqo-scale-'));

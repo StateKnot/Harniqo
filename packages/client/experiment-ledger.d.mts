@@ -12,4 +12,8 @@ export function validAttemptUsage(attempts:ExperimentTrialUsage['attempts']):boo
 export function reconcileUsagePage(manifest:ExperimentManifest,page:ExperimentUsage):void;
 export function reconcileTrial(manifest:ExperimentManifest,row:ReportTrial,status:ExperimentProgress['items'][number],
   bill:ExperimentTrialUsage,fees:VerificationCharge[]):void;
-export function reconcileLedger(document:unknown):void;
+export type CandidateCosts={
+  admitted:number;settled:number;pending:number;unpriced:number;released:number;
+  model:string|null;environment:string|null;retry:string|null;grading:string|null;amount:string|null;held:string|null;
+};
+export function reconcileLedger(document:unknown):CandidateCosts[];
