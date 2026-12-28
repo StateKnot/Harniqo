@@ -1,0 +1,74 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-05",
+  "related_tasks": [
+    "M2-06"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-08"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "752e59e6da8085ef0f1364e8cbe2928f901c6ebb",
+  "environment": {
+    "host": "Designated Ubuntu amd64, isolated PostgreSQL, worker, mTLS connector and dedicated Hermes Docker. Controlled HTTPS responder with a stalled second response.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "live_platform_changed": false,
+    "live_model_calls": 0
+  },
+  "scenario": "Cancel a queued native resume during the prior interrupted session’s 300 s wait, retry the same command and stop keys, then run another turn after the wait.",
+  "turns": [
+    {
+      "state": "succeeded",
+      "events": 8,
+      "authorized": true,
+      "native": "completed"
+    },
+    {
+      "state": "failed",
+      "events": 6,
+      "authorized": true,
+      "native": "interrupted",
+      "reason": "execution_deadline",
+      "output_exposed": false
+    },
+    {
+      "state": "cancelled",
+      "events": 5,
+      "authorized": false,
+      "native": null,
+      "reason": "cancelled_before_native_start",
+      "observed_ms": 2459,
+      "first_stop": "stopping",
+      "initial_stop_confirmed": false,
+      "replayed_stop_confirmed": true,
+      "same_stop_command": true,
+      "same_submission": true,
+      "unauthorized_stop_http": 403
+    },
+    {
+      "state": "succeeded",
+      "events": 8,
+      "authorized": true,
+      "native": "completed",
+      "running_observed_ms": 304937,
+      "success_observed_ms": 311011
+    }
+  ],
+  "checks": {
+    "attempts_per_run": 1,
+    "native_admissions": 3,
+    "provider_requests": 3,
+    "event_counts_match_last_seq": true,
+    "cancel_still_terminal_after_final_turn": true,
+    "cleanup_confirmed": true
+  },
+  "private_sha256": {
+    "driver": "65e706ee837503e39eac1ed3da7908a1d547f243ab94ff43615707f8a8efa9ed",
+    "database": "2f9e4bb417580b914bfc6096fa51ad04ee2795c9205b97bb7e5e35840a785fa6",
+    "provider": "60e9a4f910000325f04b3475e5beb10d74e61f542b0fd71a34c4cdec381e7a5b"
+  },
+  "limits": "This covers cancellation before native start through the workbench API. Simultaneous cancellation and natural completion, active writer fencing and installed desktop cancellation require separate evidence."
+}

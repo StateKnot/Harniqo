@@ -365,14 +365,14 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       await openHistory(window, selected);
       const pending = await readPendingApproval(window, restoredId, approval);
       if (exerciseReconnect) {
-        await interruptHistoryRead(window, restoredId);
+        await interruptApprovalRead(window, restoredId);
         const recovered = await readPendingApproval(window, restoredId, approval);
         if (pending.attemptId !== recovered.attemptId || pending.deadline !== recovered.deadline) {
           throw new SmokeFailure('HARNESS_APPROVAL_REPLACED');
         }
       }
       return { deploymentId: selected, restoredApproval: pending, latestRestoredAutomatically: true,
-        submittedRuns: submissions.count(), reconnected: exerciseReconnect };
+        submittedRuns: submissions.count(), approvalReadInterrupted: exerciseReconnect };
     }
     if (prompt !== undefined || exitAfterAccept || followupPrompt !== undefined || followupExpected !== undefined
       || !uuid.test(restoredId) || !expected || expected.length > 256 * 1024
@@ -517,6 +517,34 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
   const digest = hash(JSON.stringify([item.attemptId, 'result.txt', 'text/plain', Buffer.byteLength(content), hash(content)]));
   if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
   return { runId, attemptId: item.attemptId, deadline: item.deadline, digestMatched: true, actionsVisible: true };
+}
+
+async function interruptApprovalRead(window: BrowserWindow, runId: string): Promise<void> {
+  const api = smokeSession;
+  if (!api) throw new SmokeFailure('HARNESS_APPROVAL_SESSION_MISSING');
+  // An active Run already has a reader. Re-selecting it need not fetch another
+  // snapshot. Interrupt the inbox poll itself and check the stale actions disappear.
+  const inbox = (request: { url: string; method: string }) =>
+    request.method === 'GET' && new URL(request.url).pathname === '/v1/workbench/approvals';
+  let interrupted = false;
+  try {
+    api.webRequest.onErrorOccurred(request => { if (inbox(request)) interrupted = true; });
+    api.webRequest.onBeforeRequest((request, done) => done({ cancel: inbox(request) }));
+    const observed = await window.webContents.executeJavaScript(`(async () => {
+      const timeout = performance.now() + 10000;
+      while (performance.now() < timeout) {
+        const section = document.querySelector('.tool-approvals');
+        if (section?.querySelector('[role="alert"]')?.checkVisibility()
+          && !section.querySelector('article[data-task-run="${runId}"] button:enabled')) return true;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      return false;
+    })()`);
+    if (!interrupted || !observed) throw new SmokeFailure('HARNESS_APPROVAL_READ_FAILURE_NOT_OBSERVED');
+  } finally {
+    api.webRequest.onBeforeRequest(null);
+    api.webRequest.onErrorOccurred(null);
+  }
 }
 
 async function interruptHistoryRead(window: BrowserWindow, runId: string): Promise<void> {
