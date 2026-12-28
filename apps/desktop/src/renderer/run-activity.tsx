@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { eventPageCursor } from '../shared/interface';
 import { useRunPage } from './use-run-page';
 import type { HarnessDeployment, HarnessRun, RunEvent, RunEventsPage } from '../shared/interface';
 
@@ -78,7 +79,7 @@ function eventTitle(event: RunEvent, labels: StateNames) {
 }
 
 const failures:Record<string,string> = {
-  cursor_expired:'此页事件已过保留期，请重新读取最新记录。',
+  cursor_expired:'部分事件已过保留期，分页位置已变化。请重新读取最新记录。',
   access_denied:'当前账号无权查看事件。',
   sign_in_required:'请重新登录后查看事件。',
   invalid_workbench_response:'事件分页或内容不一致，已停止显示此页。',
@@ -102,25 +103,51 @@ function NativeRecords({events}: {events:RunEvent[]}) {
 }
 
 function EventWindow({runId, labels}: {runId:string; labels:StateNames}) {
-  const [request,setRequest] = useState<{after:number | undefined}>({after:undefined});
+  const [request,setRequest] = useState<{after:number | undefined; seq?:number}>({after:undefined});
+  const [invalid,setInvalid] = useState(false);
+  const target = useRef<HTMLLIElement>(null);
   const page = useRunPage<RunEventsPage>(runId, request,
     () => window.harniqo.readHarnessRunEvents(runId,request.after));
+  useLayoutEffect(()=>{
+    if (target.current && document.activeElement===document.body) target.current.focus();
+  },[page]);
   function fetchPage(after?:number) {
+    setInvalid(false);
     setRequest({after});
   }
 
   if (!page) return <p role="status">正在读取事件…</p>;
   if (!page.ok) return <>
     <p role="alert">{failures[page.error] ?? '暂时无法读取事件。'}</p>
-    <button type="button" onClick={()=>fetchPage(page.error==='cursor_expired' ? undefined : request.after)}>重新读取事件</button>
+    <button type="button" onClick={()=>page.error==='cursor_expired' ? fetchPage() : setRequest({...request})}>重新读取事件</button>
   </>;
   return <>
     {page.prunedThrough>0 && <p role="status">序号 1 至 {page.prunedThrough} 的事件已过保留期。</p>}
     {!page.events.length ? <p>当前没有可查看的事件。</p> : <>
+      <p role="status">本页 #{page.after+1} 至 #{page.nextAfter} · 已记录至 #{page.lastSeq}</p>
+      {(page.hasMore || page.previousAfter !== undefined) && <form className="run-event-jump" onSubmit={event=>{
+        event.preventDefault();
+        const value=String(new FormData(event.currentTarget).get('sequence')).trim();
+        const seq=Number(value);
+        if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(seq) || seq<=page.prunedThrough || seq>page.lastSeq) {
+          setInvalid(true);
+          return;
+        }
+        setInvalid(false);
+        setRequest({after:eventPageCursor(seq,page.prunedThrough),seq});
+      }}>
+        <label>平台事件序号
+          <input name="sequence" inputMode="numeric" autoComplete="off" aria-invalid={invalid}
+            defaultValue={request.seq} onChange={()=>setInvalid(false)} />
+        </label>
+        <button type="submit">定位事件</button>
+        {invalid && <span role="alert">请输入 {page.prunedThrough+1} 至 {page.lastSeq} 之间的整数。</span>}
+      </form>}
       <NativeRecords events={page.events} />
-      <ol className="run-events" start={page.after+1}>
-        {page.events.map(({nativeLog: _log, ...event})=><li key={event.id}>
-          <time dateTime={event.persistedAt}>{observed.format(new Date(event.persistedAt))}</time>
+      <ol className="run-events">
+        {page.events.map(({nativeLog: _log, ...event})=><li key={event.id} tabIndex={-1}
+          ref={event.seq===request.seq ? target : null} aria-current={event.seq===request.seq || undefined}>
+          <strong>#{event.seq}</strong> · <time dateTime={event.persistedAt}>{observed.format(new Date(event.persistedAt))}</time>
           <div>{eventTitle(event, labels)}</div>
           <details>
             <summary>事件字段 · {event.type}</summary>

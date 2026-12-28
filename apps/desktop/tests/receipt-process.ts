@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
+import { eventPageCursor } from '../src/shared/interface';
 import {experimentProgress,experimentSave} from '../src/renderer/experiment-control';
 
 async function checkFixedExperiment(origin:string,bearer:string,
@@ -82,11 +83,16 @@ async function checkFixedExperiment(origin:string,bearer:string,
 
 async function checkLongStream(origin:string,bearer:string,{runId,lastSeq}:{runId:string;lastSeq:number}) {
   const cursors:number[]=[];
+  const journalReads:string[]=[];
   const transport:typeof fetch=async(url,init)=>{
     const endpoint=new URL(String(url));
     assert.ok((init?.method??'GET')==='GET'||(init?.method==='POST' &&
       ['/v1/handshakes','/v1/workbench/tasks/search'].includes(endpoint.pathname)));
     const response=await fetch(url,init);
+    if(endpoint.pathname.endsWith('/events')) {
+      assert.ok(endpoint.pathname.endsWith('/runs/'+runId+'/events'));
+      journalReads.push(endpoint.search);
+    }
     if(!endpoint.pathname.endsWith('/stream')) return response;
     assert.equal(response.status,200);
     assert.ok(endpoint.pathname.endsWith('/runs/'+runId+'/stream'));
@@ -127,6 +133,20 @@ async function checkLongStream(origin:string,bearer:string,{runId,lastSeq}:{runI
     assert.equal(recovered.run.reply,undefined);
     console.log(JSON.stringify({scope:'M8-03 desktop stream',cursors,lastSeq,elapsedMs,previews:1001,replayed:1000}));
     assert.ok(elapsedMs<=5000,'1000-event resume exceeded 5 seconds');
+    const tail=await client.events(runId,undefined);
+    assert.ok(tail.ok && tail.lastSeq===lastSeq && tail.events.at(-1)?.nativeLog?.seq===1000);
+    const seq=lastSeq-500;
+    const after=eventPageCursor(seq,tail.prunedThrough);
+    const startJump=performance.now();
+    const middle=await client.events(runId,after);
+    const jumpMs=Math.round(performance.now()-startJump);
+    assert.ok(middle.ok && middle.hasMore && middle.events.length===4);
+    assert.deepEqual(journalReads,[tail.after,after].map(n=>'?after='+n+'&limit=4&include_native=true'));
+    const event=middle.events.find(entry=>entry.seq===seq);
+    assert.equal(event?.nativeLog?.seq,500);
+    assert.equal(event?.characters,'界500|'.length);
+    assert.ok(!JSON.stringify(middle).includes('界'));
+    console.log(JSON.stringify({scope:'M3-01 desktop journal',seq,after,jumpMs,events:middle.events.length,nativeSeq:event.nativeLog.seq}));
   } finally {client.close();}
 }
 

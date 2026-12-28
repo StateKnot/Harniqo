@@ -76,6 +76,7 @@ test('event journal starts at the retained tail, drops sensitive data and reject
   const result=await client.events(runId,undefined);
   assert.ok(result.ok);
   assert.equal(result.previousAfter,2);
+  assert.equal(result.lastSeq,8);
   assert.equal(result.events[0]?.characters,9);
   assert.equal(JSON.stringify(result).includes('sensitive'),false);
   const good=row(7);
@@ -85,9 +86,11 @@ test('event journal starts at the retained tail, drops sensitive data and reject
     assert.deepEqual(await client.events(runId,6),{ok:false,error:'invalid_workbench_response'});
   }
   assert.equal(pages,6);
+  pruned=3;
+  assert.deepEqual(await client.events(runId,6),{ok:false,error:'cursor_expired'});
   pruned=8;
   assert.deepEqual(await client.events(runId,6),{ok:false,error:'cursor_expired'});
-  assert.deepEqual(await client.events(runId,undefined),{ok:true,after:8,nextAfter:8,hasMore:false,prunedThrough:8,events:[]});
+  assert.deepEqual(await client.events(runId,undefined),{ok:true,lastSeq:8,after:8,nextAfter:8,hasMore:false,prunedThrough:8,events:[]});
   assert.equal(pages,6);
   client.close();
 });

@@ -151,7 +151,12 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .project-budget summary { cursor: pointer; color: #475768; margin-top: .45rem; font-size: .9rem; }
 
 .run-timeline { font-size: 13px; }
-.run-events { padding-inline-start: 4.5em; font-variant-numeric: tabular-nums; }
+.run-event-jump, .run-event-jump label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workbench .run-event-jump label { display: flex; margin: 0; }
+.run-event-jump input { width: 11em; max-width: 100%; padding: 6px 8px; font: inherit; border: 1px solid #87969f; border-radius: 5px; }
+.run-event-jump [role=alert] { color: #8b3026; }
+.run-events { padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.run-events li[aria-current=true] { background: #eef7f3; border-color: #246e62; }
 .run-events li { padding: 6px 0 10px 12px; border-inline-start: 2px solid #c5d9d6; overflow-wrap: anywhere; }
 .run-events time { font-size: 12px; }
 .run-events li > div { margin-top: 4px; font-size: 14px; color: #1f3b37; }

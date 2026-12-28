@@ -1,6 +1,7 @@
 import {executionRequirements,trialCapabilityIssues} from '@harniqo/client/execution-requirements';
 import { comparisonRerunCursor, submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
+import { eventPageCursor, eventPageSize } from '../shared/interface';
 import { ComparisonExport } from './comparison-export';
 import { validComparisonPresets,validComparisonPreset,type ComparisonOrigin,type ComparisonPreset } from '@harniqo/client/runtime';
 import { validComparisonReviewDraft,validComparisonAnalysis,validComparisonReview } from '@harniqo/client/runtime';
@@ -49,7 +50,6 @@ const maxReplyLength = 256 * 1024;
 const maxPreviewUnits = 64 * 1024;
 const maxVisibleTools = 12;
 const maxActiveCalls = 64;
-const eventPageSize = 4;
 const maxEventPages = 256;
 
 // Contract lengths and PostgreSQL char_length count Unicode code points.
@@ -3645,10 +3645,12 @@ export class DesktopWorkbench {
       this.snapshotRun(runId, location, snapshot);
       const last = configurationNumber(snapshot.last_seq, 0);
       const prunedThrough = configurationNumber(snapshot.events_pruned_through ?? 0, 0, last);
-      const after = cursor ?? prunedThrough + Math.max(0, Math.floor((last - prunedThrough - 1) / eventPageSize)) * eventPageSize;
-      if (after < prunedThrough) throw new WorkbenchError('cursor_expired');
-      if (after > last || (after - prunedThrough) % eventPageSize) throw new WorkbenchError('invalid_workbench_input');
-      if (after === last) return {after, nextAfter:after, hasMore:false, prunedThrough, events:[]};
+      const after = cursor ?? eventPageCursor(last, prunedThrough);
+      if (after > last) throw new WorkbenchError('invalid_workbench_input');
+      if (after < prunedThrough || (after - prunedThrough) % eventPageSize) {
+        throw new WorkbenchError(prunedThrough ? 'cursor_expired' : 'invalid_workbench_input');
+      }
+      if (after === last) return {after, lastSeq:last, nextAfter:after, hasMore:false, prunedThrough, events:[]};
       const url = `${path}/events?after=${after}&limit=${eventPageSize}`;
       const page = await this.request(url + '&include_native=true', 200).catch(error => {
         // Legacy control planes reject unknown query options.
@@ -3661,7 +3663,8 @@ export class DesktopWorkbench {
         || (!page.has_more && Number(page.next_after) < last)) throw new WorkbenchError('invalid_workbench_response');
       const events = page.events.map((value,index) => journalEntry(value, location.target, runId, after + index + 1));
       if (new Set(events.map(e => e.id)).size !== events.length) throw new WorkbenchError('invalid_workbench_response');
-      return {after, nextAfter:after + events.length, hasMore:page.has_more, prunedThrough, events,
+      const nextAfter = after + events.length;
+      return {after, lastSeq:Math.max(last,nextAfter), nextAfter, hasMore:page.has_more, prunedThrough, events,
         ...(after > prunedThrough && {previousAfter:after - eventPageSize})};
     });
   }

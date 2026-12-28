@@ -385,6 +385,7 @@ async function run() {
   const history = await longHistory();
   const identity = await executionIdentity();
   const timeline = await inspectTimeline();
+  await jumpTimeline();
   const sessionRefresh = await replaceSession(false) && await replaceSession(true) && await replaceSession(false,true);
   await switchAdmissionTarget();
   await resumeAcrossDeployments();
@@ -1535,9 +1536,9 @@ async function inspectTimeline() {
       if (id!==run.id) throw Error('wrong timeline scope');
       if (++reads===3) return {ok:false,error:'cursor_expired'};
       if (reads===4) return denied;
-      if (after===2) return {ok:true,prunedThrough:2,after:2,nextAfter:6,hasMore:true,events:
+      if (after===2) return {ok:true,lastSeq:8,prunedThrough:2,after:2,nextAfter:6,hasMore:true,events:
         Array.from({length:4},(_,i)=>({id:crypto.randomUUID(),seq:i+3,persistedAt,type:'text.preview_delta',characters:20}))};
-      return {ok:true,prunedThrough:2,after:6,previousAfter:2,nextAfter:8,hasMore:false,events:[
+      return {ok:true,lastSeq:8,prunedThrough:2,after:6,previousAfter:2,nextAfter:8,hasMore:false,events:[
         {id:crypto.randomUUID(),seq:7,persistedAt,type:'tool.completed',
           nativeLog:{event:'tool.completed',seq:42,run_id:'run_'+'a'.repeat(32),duration:0.0372,error:false,tool_call_id:'call_file'},
           tool:{callId:'call_file',outcome:'succeeded',elapsedMs:37}},
@@ -1555,11 +1556,48 @@ async function inspectTimeline() {
   click('较早事件');
   await until('journal page replaces tail',()=>textIncludes('回复预览') && !textIncludes('call_file') && !textIncludes('0.0372') && textIncludes('本页没有留存'));
   click('较新事件');
-  await until('expired journal cursor',()=>textIncludes('此页事件已过保留期') && !textIncludes('回复预览'));
+  await until('expired journal cursor',()=>textIncludes('分页位置已变化') && !textIncludes('回复预览'));
   click('重新读取事件');
   await until('journal revocation',()=>textIncludes('当前账号无权查看事件') && !root.querySelector('.run-events'));
   tree.unmount();
   return true;
+}
+
+async function jumpTimeline() {
+  const tree=createRoot(root);
+  const run={id:crypto.randomUUID(),deploymentId,state:'succeeded' as const};
+  const reads:(number|undefined)[]=[];
+  const read:DesktopInterface['readHarnessRunEvents']=async(id,cursor)=>{
+    if (id!==run.id) throw Error('wrong timeline scope');
+    reads.push(cursor);
+    if (cursor===2) return denied;
+    const after=cursor??100002, lastSeq=100003, nextAfter=Math.min(after+4,lastSeq);
+    return {ok:true,prunedThrough:2,after,lastSeq,nextAfter,hasMore:nextAfter<lastSeq,previousAfter:after-4,
+      events:Array.from({length:nextAfter-after},(_,i)=>({id:crypto.randomUUID(),seq:after+i+1,
+        persistedAt:'2026-12-20T01:02:03Z',type:'text.preview_delta',characters:20}))};
+  };
+  Object.assign(api,{readHarnessRunEvents:read});
+  tree.render(<RunTimeline run={run} labels={{}} />);
+  await until('large timeline entry',()=>!!root.querySelector('.run-timeline summary'));
+  root.querySelector<HTMLElement>('.run-timeline summary')!.click();
+  await until('jump by platform event number',()=>enabled('定位事件'));
+  const jump=(value:string)=>{
+    root.querySelector<HTMLInputElement>('.run-timeline input')!.value=value;
+    click('定位事件');
+  };
+  for (const bad of ['2','100004','5e4','-3']) {
+    jump(bad);
+    await until('invalid event number',()=>!!root.querySelector('[role=alert]'));
+  }
+  jump('50001');
+  await until('highlight the requested event',()=>!!root.querySelector('.run-events [aria-current=true]')?.textContent?.includes('#50001'));
+  if (root.querySelectorAll('.run-events li').length!==4 || reads.join()!==',49998') throw Error('unexpected timeline read or row count');
+  click('较新事件');
+  await until('adjacent event page',()=>textIncludes('#50003') && !root.querySelector('.run-events [aria-current=true]'));
+  jump('3');
+  await until('access lost at jump',()=>textIncludes('当前账号无权查看事件') && !root.querySelector('.run-events'));
+  if (reads.join()!==',49998,50002,2') throw Error('unexpected timeline reads');
+  tree.unmount();
 }
 
 async function branchSession(reserve = false, refused = false) {

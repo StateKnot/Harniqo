@@ -480,7 +480,15 @@ export interface RunEvent {
   characters?: number;
 }
 
+export const eventPageSize = 4;
+// The cursor precedes the first event in the page. Retention can start
+// anywhere in the journal, not necessarily on a multiple of the page size.
+export function eventPageCursor(seq: number, prunedThrough: number) {
+  return prunedThrough + Math.max(0, Math.floor((seq - prunedThrough - 1) / eventPageSize)) * eventPageSize;
+}
+
 export interface RunEventsPage {
+  lastSeq: number;
   after: number;
   nextAfter: number;
   hasMore: boolean;
