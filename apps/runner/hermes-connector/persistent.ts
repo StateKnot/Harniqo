@@ -14,6 +14,9 @@ import { installModelCredential, workspaceModelCredential } from './workspace-cr
 import { readDeadline, readDeadlineRecord } from './deadline.ts';
 
 const execute = promisify(execFile);
+// Pinned Hermes agent/turn_facade_lease.py. A replacement PID namespace
+// cannot prove the old PID dead. Leave the native lease intact until expiry.
+const hermesTurnLeaseMs = 300_000;
 const databaseName = 'persistent-runtime.sqlite';
 const applicationId = 0x48504331;
 type Grant = { assignment: AssignmentIdentity; expiresAt: number; phase: 'prepared' | 'running' | 'terminal' };
@@ -176,6 +179,17 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
     }
   }
 
+  async function waitingForHermesLease(identity: AssignmentIdentity): Promise<boolean> {
+    if (options.opencode || options.openclaw || options.octop) return false;
+    const row = db.prepare(`SELECT * FROM grants WHERE phase='terminal'
+      AND json_extract(assignment,'$.nativeSessionId')=? ORDER BY rowid DESC LIMIT 1`).get(identity.nativeSessionId);
+    if (!row) return false;
+    const previous = parseGrant(row);
+    const receipt = await readStoppedReceipt(directory, options, previous);
+    return receipt?.reason === 'execution_deadline' && receipt.attemptId === previous.assignment.attemptId
+      && Number.isSafeInteger(receipt.observedAt) && Number(receipt.observedAt) + hermesTurnLeaseMs > Date.now();
+  }
+
   async function authority(identity: AssignmentIdentity): Promise<DockerAuthority> {
     if (loadingAuthority) {
       if (!sameAssignment(loadingAuthority.assignment, identity)) throw new HermesConnectorError('access_denied');
@@ -185,7 +199,9 @@ export function createPersistentDockerAuthority(options: PersistentDockerOptions
       let grant = existing(identity);
       let created = false;
       if (!grant) {
-        if (active()) throw new HermesConnectorError('access_denied');
+        // Keep polling in provisioning, before allocating a writer or starting
+        // its execution clock. A cancellation here is still an unstarted Run.
+        if (active() || await waitingForHermesLease(identity)) throw new HermesConnectorError('access_denied');
         const latest = db.prepare('SELECT * FROM grants ORDER BY rowid DESC LIMIT 1').get();
         if (latest) {
           const previous = parseGrant(latest);

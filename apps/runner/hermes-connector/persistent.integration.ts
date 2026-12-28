@@ -36,7 +36,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   if self.path=='/health': value={'healthy':True}
   elif self.path.startswith('/v1/runs/'): value={'run_id':self.path.rsplit('/',1)[1],'session_id':'persistent-session','status':'completed','output':'fixture reply'}
-  elif self.path=='/api/sessions/persistent-session': value={'session':{'id':'persistent-session'}}
+  elif self.path.startswith('/api/sessions/'): value={'session':{'id':self.path.rsplit('/',1)[1]}}
   else: self.send_error(404); return
   data=json.dumps(value).encode(); self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
 http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
@@ -135,16 +135,25 @@ http.server.HTTPServer(('0.0.0.0',8642),Handler).serve_forever()
     await writeFile(path, bytes);
     assert.equal(await authority.ready(signal), false, 'only terminal confirmation can release the workspace');
     assert.deepEqual(await authority.requestStop!(timed, runId, signal), { nativeRunId: runId, writerExited: true });
-    const nextWriter = identity(132);
+    authority.close();
+    authority = createPersistentDockerAuthority(options);
+    const pending = identity(132);
+    assert.equal(await authority.authorize(pending, signal), null);
+    assert.equal(await authority.authorizeStop(pending, signal), null, 'waiting must not allocate a grant');
+    assert.equal(await authority.ready(signal), true);
+    const nextWriter = { ...identity(132), nativeSessionId: 'other-session' };
     await admit(nextWriter);
     assert.equal(await authority.deadlineStopped!(timed, signal), false);
     assert.equal(await authority.requestStop!(timed, runId, signal), null);
     assert.equal(await authority.hasNativeSession(nextWriter, signal), true);
     assert.deepEqual(await authority.requestStop!(nextWriter, runId, AbortSignal.timeout(8000)),
       { nativeRunId: runId, writerExited: true });
+    const delayed = identity(133);
+    assert.equal(await authority.authorize(delayed, AbortSignal.timeout(3000)), null);
+    assert.equal(await authority.authorizeStop(delayed, AbortSignal.timeout(3000)), null);
     // An unexpected already-running writer cannot become a new authorized start.
     await docker(['container', 'start', container]);
-    const uncertain = identity(133);
+    const uncertain = { ...identity(133), nativeSessionId: 'other-session' };
     assert.equal(await authority.authorize(uncertain, AbortSignal.timeout(3000)), null);
     await docker(['container', 'stop', '--time', '1', container]);
     authority.close();
