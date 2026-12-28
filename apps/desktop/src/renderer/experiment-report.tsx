@@ -240,11 +240,16 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
   useLayoutEffect(()=>{
     if(focusResult.current) firstTrial.current?.focus();
     focusResult.current=false;
-  },[offset,filter,query]);
+  },[offset,filter,query,candidate]);
   const showMixed=(index:number,field:'mixedFirst'|'mixedFinal')=>{
     choose(index);select(field);search('');move(0);
     filters.current?.focus();
   };
+  function locate(ordinal:number) {
+    if(query===String(ordinal)&&filter==='all'&&!candidate) firstTrial.current?.focus();
+    else focusResult.current=true;
+    choose(0);select('all');search(String(ordinal));page(0);expand(ordinal);
+  }
   return <>
     <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
     {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
@@ -262,7 +267,9 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     <p>重复波动按同一任务和候选分组，列出结果有分歧的组数与至少两次有效评分的组数。小样本仅供参考。</p>
     <p>审批或回答 {s.assisted} 项 · 抽样人审 {s.reviewed} 项 · 主评分与附加评审冲突 {s.conflicts} 项 · 通过但未确认交付 {s.final.passed-s.final.delivered} 项</p>
     <ExportFile key={'export-'+version} report={report} opts={opts}/>
-    <HistoricalComparison key={'history-'+version} {...opts} manifest={plan} report={report}/>
+    <HistoricalComparison key={'history-'+version} {...opts} manifest={plan} report={report}
+      openTrial={locate}
+      describeTrial={r=>'首次'+labels[r.first]+' · 最终'+labels[r.final]+' · '+delivery[r.delivery]}/>
     <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
     <div className="actions">
       <label>报告候选<select value={candidate} onChange={e=>{choose(Number(e.target.value));move(0);}}>
@@ -302,10 +309,7 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     {filter==='judgeError'&&<p role="status">附加模型评审异常单独列出，主评分保持原判定。</p>}
     {filter.startsWith('code-')&&<p role="status">按主评分中的代码用例筛选。同一试验可有多种失败原因，每种原因只计一次。展开试验可按用例顺序查看结果。</p>}
     {outside?<p role="status">试验 {outside.ordinal} 已不符合当前筛选，最新结果为「{labels[outside.final]}」。
-      <button type="button" onClick={()=>{
-        focusResult.current=true;
-        choose(0);select('all');search(String(outside.ordinal));page(0);
-      }}>定位试验 {outside.ordinal}</button>
+      <button type="button" onClick={()=>locate(outside.ordinal)}>定位试验 {outside.ordinal}</button>
     </p>:key&&!visible.length&&<p role="status">当前筛选范围内未找到匹配的试验，请检查序号或完整 ID。</p>}
     {excluded&&<p role="status">
       {excluded==='first'?'首次':'最终'}评分统计中，{visible.length} 项未计入有效评分成功率，仍计入全部计划交付率和评分覆盖率的分母。

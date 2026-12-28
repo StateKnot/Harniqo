@@ -1,10 +1,11 @@
 import {useReportRemoved} from './report-removal';
 import {sampleIndex} from './reliability';
 import {useState} from 'react';
-import type {ExperimentManifest,ExperimentPage,ExperimentReport} from '@harniqo/client/runtime';
+import type {ExperimentManifest,ExperimentPage,ExperimentReport,ReportTrial} from '@harniqo/client/runtime';
 
 type Sample={manifest:ExperimentManifest;report:ExperimentReport};
-type Props=Sample & {projectId:string;denied:()=>void;errorMessage:(code:string)=>string};
+type Props=Sample & {projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
+  openTrial:(ordinal:number)=>void;describeTrial:(trial:ReportTrial)=>string};
 type Item=ExperimentPage['items'][number];
 const purposes={baseline:'正式基线',exploratory:'探索实验',reliability:'可靠性实验'};
 
@@ -43,19 +44,23 @@ function candidateDifferences(a:Candidate,b:Candidate) {
   return changes;
 }
 
-function differences(a:ExperimentManifest,b:ExperimentManifest) {
+function differences(current:Sample,reference:Sample) {
+  const a=current.manifest,b=reference.manifest;
   const changes=new Set<string>();
   if(a.draft.purpose!==b.draft.purpose) changes.add('实验用途');
   if(a.platform_epoch!==b.platform_epoch) changes.add('平台版本');
   if(a.initial_memory!==b.initial_memory) changes.add('初始记忆');
-  if(a.dataset.id!==b.dataset.id||a.dataset.version!==b.dataset.version||a.dataset.sha256!==b.dataset.sha256||
-    a.tasks.length!==b.tasks.length||a.tasks.some((t,i)=>t.id!==b.tasks[i]?.id||t.files!==b.tasks[i]?.files||
-      t.input_sha256!==b.tasks[i]?.input_sha256)) changes.add('任务集或输入');
-  if(a.tasks.some((t,i)=>{
+  const sameDataset=a.dataset.id===b.dataset.id&&a.dataset.version===b.dataset.version&&a.dataset.sha256===b.dataset.sha256;
+  const comparable=a.tasks.map((t,i)=>{
     const other=b.tasks[i];
-    return !other||t.verifier!==other.verifier||t.verifier_sha256!==other.verifier_sha256||
-      t.version_id!==other.version_id||t.version_sha256!==other.version_sha256||!same(t.judge,other.judge);
-  })) changes.add('评分规则或版本');
+    const input=other&&t.id===other.id&&t.files===other.files&&t.input_sha256===other.input_sha256;
+    const rule=other&&t.verifier===other.verifier&&t.verifier_sha256===other.verifier_sha256&&
+      t.version_id===other.version_id&&t.version_sha256===other.version_sha256&&same(t.judge,other.judge);
+    if(!input) changes.add('任务集或输入');
+    if(!rule) changes.add('评分规则或版本');
+    return sameDataset&&input&&rule;
+  });
+  if(!sameDataset||a.tasks.length!==b.tasks.length) changes.add('任务集或输入');
   if(a.draft.repetitions!==b.draft.repetitions) changes.add('重复次数');
   if(a.draft.concurrency!==b.draft.concurrency||!!a.draft.retry_undispatched!==!!b.draft.retry_undispatched||
     a.draft.require_approval!==b.draft.require_approval||a.tasks.some((t,i)=>t.require_approval!==b.tasks[i]?.require_approval))
@@ -78,6 +83,8 @@ function differences(a:ExperimentManifest,b:ExperimentManifest) {
   const faults=sampleIndex(a.draft.injections),prior=sampleIndex(b.draft.injections);
   if(faults.size!==prior.size) changes.add('故障样本或注入位置');
   if(a.eligible!==b.eligible||a.trials.length!==b.trials.length) changes.add('可执行范围');
+  let paired=0;
+  const changed:{now:ReportTrial;before:ReportTrial}[]=[];
   for(const t of a.trials) {
     const id=a.candidates[t.candidate-1]!.deployment_id;
     const i=peers.get(id);
@@ -88,9 +95,16 @@ function differences(a:ExperimentManifest,b:ExperimentManifest) {
       const labels=byDeployment.get(id);
       if(labels&&!labels.includes('可执行范围')) labels.push('可执行范围');
     }
-    if(faults.get(t.ordinal)!==(peer&&prior.get(peer.ordinal))) changes.add('故障样本或注入位置');
+    if(faults.get(t.ordinal)!==(peer&&prior.get(peer.ordinal))) {
+      changes.add('故障样本或注入位置');
+      continue;
+    }
+    if(!peer||!comparable[t.task-1]) continue;
+    const now=current.report.items[t.ordinal-1]!,before=reference.report.items[peer.ordinal-1]!;
+    paired++;
+    if(now.first!==before.first||now.final!==before.final||now.delivery!==before.delivery) changed.push({now,before});
   }
-  return {changes:[...changes],byDeployment};
+  return {changes:[...changes],byDeployment,sameDataset,paired,changed};
 }
 
 function Metrics({title,sample}:{title:string;sample:Sample}) {
@@ -105,8 +119,9 @@ function Metrics({title,sample}:{title:string;sample:Sample}) {
   </tr>;
 }
 
-function Comparison({current,reference}:{current:Sample;reference:Sample}) {
-  const {changes,byDeployment:conditions}=differences(current.manifest,reference.manifest);
+function Comparison({current,reference}:{current:Props;reference:Sample}) {
+  const {changes,byDeployment:conditions,sameDataset,paired,changed}=differences(current,reference);
+  const [limit,show]=useState(10);
   const byDeployment=(s:Sample)=>new Map(s.manifest.candidates.map((c,i)=>[c.deployment_id,
     {name:c.pin?.name??c.deployment_id,model:c.pin?.model,score:s.report.summary.candidates[i]!.final}]));
   const a=byDeployment(current),b=byDeployment(reference);
@@ -132,6 +147,22 @@ function Comparison({current,reference}:{current:Sample;reference:Sample}) {
         {!!conditions.get(id)?.length&&<><br/>{conditions.get(id)!.join('、')}</>}
       </th><td>{describe(a.get(id))}</td><td>{describe(b.get(id))}</td></tr>)}</tbody>
     </table>
+    {!sameDataset?<p>任务集版本不同，未逐项配对。</p>:<>
+      <p role="status">已配对 {paired} 项，结果变化 {changed.length} 项。当前未配对 {current.report.items.length-paired} 项，历史未配对 {reference.report.items.length-paired} 项。</p>
+      <p>按相同任务、部署和重复序号配对，跳过输入、评分规则或故障注入位置不同的项。仅列出首次、最终结果或交付状态有变化的试验。</p>
+      {changed.length>0&&<table aria-label="历史试验结果变化">
+        <thead><tr><th>任务 / 当前候选 / 重复</th><th>历史结果</th><th>当前结果</th></tr></thead>
+        <tbody>{changed.slice(0,limit).map(({now,before})=>{
+          const candidate=current.manifest.candidates[now.candidate-1]!;
+          return <tr key={now.trial_id}>
+            <th scope="row">{current.manifest.tasks[now.task-1]!.id??now.task} / {now.candidate} · {candidate.pin?.name??candidate.deployment_id} / {now.repetition}</th>
+            <td>历史 #{before.ordinal}<br/>{current.describeTrial(before)}</td>
+            <td><button type="button" onClick={()=>current.openTrial(now.ordinal)}>打开当前试验 {now.ordinal}</button><br/>{current.describeTrial(now)}</td>
+          </tr>;
+        })}</tbody>
+      </table>}
+      {limit<changed.length&&<button type="button" onClick={()=>show(limit+10)}>显示更多变化（剩余 {changed.length-limit} 项）</button>}
+    </>}
   </>;
 }
 
@@ -177,6 +208,6 @@ export function HistoricalComparison(current:Props) {
     </>}
     {busy&&<p role="status">正在读取历史实验…</p>}
     {error&&<p role="alert">{error}</p>}
-    {reference&&<Comparison current={current} reference={reference}/>}
+    {reference&&<Comparison key={reference.manifest.sha256} current={current} reference={reference}/>}
   </section>;
 }

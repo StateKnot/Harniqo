@@ -4293,6 +4293,45 @@ async function configureDatasets() {
   earlier=baseline;
   refreshHistory();
   await until('balance and key order do not change conditions',()=>textIncludes('未发现已核对条件的差异'));
+  const changeRows=()=>root.querySelectorAll('table[aria-label="历史试验结果变化"] tbody tr');
+  if(!textIncludes('已配对 180 项，结果变化 0 项')) throw Error('identical reports should pair all trials');
+  // Both reports have one pass at ordinal 1, but it belongs to different deployments.
+  earlier=structuredClone(baseline);
+  const [one,two,three]=earlier.candidates;
+  earlier.candidates=[two!,one!,three!];
+  earlier.draft.session_ids=earlier.candidates.map(c=>c.session_id);
+  refreshHistory();
+  await until('equal totals still expose a change on both deployments',()=>changeRows().length===2 &&
+    textIncludes('已配对 180 项，结果变化 2 项') && enabled('打开当前试验 1') && enabled('打开当前试验 4'));
+  const [oldRow,newRow]=changeRows();
+  if(!oldRow?.textContent?.includes('历史 #4')||!newRow?.textContent?.includes('历史 #1')||
+    !oldRow.textContent.includes('评分通过')||!oldRow.textContent.includes('已取消')) throw Error('paired by rank');
+  click('打开当前试验 1');
+  await until('jump to current result and focus',()=>enabled('收起试验 1') && textIncludes('报告样本回复') &&
+    document.activeElement===reportButton('收起试验 1') && !enabled('查看试验 4'));
+  click('清除报告筛选');
+  earlier=structuredClone(earlier);
+  earlier.tasks[0]!.verifier_sha256='d'.repeat(64);
+  refreshHistory();
+  await until('different grading skips the affected task',()=>textIncludes('已配对 171 项，结果变化 0 项')&&
+    textIncludes('当前未配对 9 项，历史未配对 9 项')&&!changeRows().length);
+  earlier=structuredClone(baseline);
+  earlier.candidates[1]!.issues=['draining'];
+  for(const row of earlier.trials) if(row.candidate===2) row.issues=['draining'];
+  earlier.eligible=60;
+  refreshHistory();
+  await until('changes respect display limit',()=>changeRows().length===10&&textIncludes('结果变化 60 项')&&
+    enabled('显示更多变化（剩余 50 项）')&&!enabled('打开当前试验 32'));
+  click('显示更多变化（剩余 50 项）');
+  await until('additional changes in trial order',()=>changeRows().length===20&&enabled('打开当前试验 32'));
+  click('打开当前试验 32');
+  await until('jump beyond first report page',()=>enabled('收起试验 32')&&!enabled('查看试验 1')&&
+    document.activeElement===reportButton('收起试验 32'));
+  click('清除报告筛选');
+  earlier=structuredClone(baseline);
+  earlier.dataset.sha256='e'.repeat(64);
+  refreshHistory();
+  await until('do not pair unrelated datasets',()=>textIncludes('任务集版本不同，未逐项配对')&&!changeRows().length);
   forgetReports([{kind:'experiment',id:earlier.draft.experiment_id,runs:120,reviews:3}]);
   await until('only historical report retired',()=>textIncludes('已清理历史对比中的实验报告')&&
     !textIncludes('earlier-model')&&textIncludes('导出对账报告'));
