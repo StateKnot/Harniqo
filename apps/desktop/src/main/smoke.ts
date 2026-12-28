@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
 import { APP_URL, SmokeFailure } from './policy';
@@ -129,6 +130,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const harnessRequested = process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
+    || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT'] === '1'
     || process.env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'] === '1';
   if (harnessRequested && !loginOrigin) throw new SmokeFailure('HARNESS_SMOKE_LOGIN_REQUIRED');
@@ -296,6 +298,13 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const olderExpected = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_OLDER_EXPECT_REPLY'];
   const exerciseReconnect = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RECONNECT'] === '1';
   const switches = process.env['HARNIQO_SMOKE_HARNESS_SWITCH'];
+  const approval = process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'];
+  if (approval !== undefined && (!/^APPROVAL-hermes-deny-[a-f0-9]{8}$/u.test(approval)
+    || !deploymentId || !restoredId || !uuid.test(restoredId) || expectDenied || exitAfterAccept
+    || [prompt, expected, followupPrompt, followupExpected, olderId, olderExpected, switches,
+      process.env['HARNIQO_SMOKE_HARNESS_RESTORE_USAGE_MODEL']].some(value => value !== undefined))) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
   if (switches !== undefined && (!deploymentId || !prompt || exitAfterAccept || expectDenied || restoredId !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   if (prompt === undefined && restoredId === undefined && !expectDenied) {
@@ -352,6 +361,19 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     throw new SmokeFailure('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
   }
   if (restoredId !== undefined) {
+    if (approval !== undefined) {
+      await openHistory(window, selected);
+      const pending = await readPendingApproval(window, restoredId, approval);
+      if (exerciseReconnect) {
+        await interruptHistoryRead(window, restoredId);
+        const recovered = await readPendingApproval(window, restoredId, approval);
+        if (pending.attemptId !== recovered.attemptId || pending.deadline !== recovered.deadline) {
+          throw new SmokeFailure('HARNESS_APPROVAL_REPLACED');
+        }
+      }
+      return { deploymentId: selected, restoredApproval: pending, latestRestoredAutomatically: true,
+        submittedRuns: submissions.count(), reconnected: exerciseReconnect };
+    }
     if (prompt !== undefined || exitAfterAccept || followupPrompt !== undefined || followupExpected !== undefined
       || !uuid.test(restoredId) || !expected || expected.length > 256 * 1024
       || (olderId === undefined) !== (olderExpected === undefined)
@@ -469,6 +491,32 @@ async function openHistory(window: BrowserWindow, deploymentId: string): Promise
     return false;
   })()`, true);
   if (!loaded) throw new SmokeFailure('HARNESS_HISTORY_SMOKE_FAILED');
+}
+
+// Read only. Neither approval button may be clicked by a recovery probe.
+async function readPendingApproval(window: BrowserWindow, runId: string, tag: string) {
+  const item = await window.webContents.executeJavaScript(`(async () => {
+    const timeout = performance.now() + 30000;
+    while (performance.now() < timeout) {
+      const detail = document.querySelector('[data-run-id="${runId}"][data-run-read-state="loaded"][data-run-state="waiting_approval"]');
+      const cards = document.querySelectorAll('.tool-approvals article[data-task-run="${runId}"][data-pending-state="waiting_approval"]');
+      const card = cards[0];
+      if (detail && cards.length === 1 && card.checkVisibility() && Number(card.dataset.deadline) > Date.now()) {
+        const actions = Array.from(card.querySelectorAll('button:enabled')).filter(b => b.checkVisibility()).map(b => b.textContent);
+        if (actions.includes('仅允许本次写入') && actions.includes('拒绝') && card.textContent.includes('result.txt')) {
+          return { attemptId: card.dataset.attempt, deadline: Number(card.dataset.deadline),
+            digest: card.textContent.match(/参数 SHA-256 ([a-f0-9]{64})/u)?.[1] };
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  })()`) as { attemptId: string; deadline: number; digest?: string } | undefined;
+  if (!item || !uuid.test(item.attemptId)) throw new SmokeFailure('HARNESS_APPROVAL_NOT_RESTORED');
+  const hash = (data: string) => createHash('sha256').update(data).digest('hex');
+  const content = 'output-' + tag + '\n';
+  const digest = hash(JSON.stringify([item.attemptId, 'result.txt', 'text/plain', Buffer.byteLength(content), hash(content)]));
+  if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
+  return { runId, attemptId: item.attemptId, deadline: item.deadline, digestMatched: true, actionsVisible: true };
 }
 
 async function interruptHistoryRead(window: BrowserWindow, runId: string): Promise<void> {
