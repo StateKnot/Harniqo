@@ -1,0 +1,68 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-03",
+  "related": [
+    "M1-01",
+    "M6-01",
+    "M8-02",
+    "AC-02",
+    "AC-25"
+  ],
+  "phase": "集中验收 · Ubuntu 安装版双身份登录、任务集发布与复用",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "90e5bdf524b0e5d0cebf208419687004e27dc3ba",
+  "source": "c372832f281c6ccd0adfb36eef94c8ad702848c6",
+  "qualification_source": "d4f551e47821424402c0ae49ea8b25df230d3ed5",
+  "workflow_run": 52336600637,
+  "job_id": 161868900577,
+  "job_url": "https://github.com/StateKnot/Harniqo/actions/runs/52336600637/job/161868900577",
+  "source_input_hash": "973b6255e00b25479f122cb986ed22a6636c1df3c9729b3724e54095c930533b",
+  "source_scope": "手动验收分支仅在 desktop.yml 选择 Ubuntu，应用与验收脚本同源。开发分支保留四组合。",
+  "environment": "GitHub 原生 Ubuntu 24.04 amd64，Node 24.22.1，Electron 45.2.1，dpkg 安装，普通用户，Xvfb，Chrome 158.0.8127.88，临时身份服务、进程级测试 CA 和 PostgreSQL。",
+  "receipt": {
+    "task": "M1-01",
+    "source": "d4f551e47821424402c0ae49ea8b25df230d3ed5",
+    "version": "0.1.0-1",
+    "installerSha256": "503688331b77dc023aed33e5ae31d4af7d26b1872622a071977b12c0a19001b5",
+    "asarSha256": "e142dbd128fcb2dc20846236c03125f294e2c496f5dc0266dbad3af088e2b2c2",
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "external": {
+      "phase": "dataset",
+      "revision": "d4f551e47821424402c0ae49ea8b25df230d3ed5",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2
+    },
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "checks": [
+    "桌面安装回执本地回归 6/6。Ubuntu 作业成功，核对安装包和 asar 摘要以及卸载结果。",
+    "同一安装版经 HTTP 和 HTTPS 发现，均使用 HTTPS 身份站点完成浏览器授权码和 PKCE 流程并本机退出。HTTP 场景核对补填业务地址。",
+    "外部 OIDC 使用独立身份域、客户端和受众。临时项目发布两版各 20 项任务集，重新导入首版时打开 v1，最新仍为 v2。数据库确认无实验、Run、作业或预留，无模型调用。"
+  ],
+  "limits": [
+    "临时身份配置不覆盖客户身份提供方；未启用记住账号，系统凭据及活动传输撤权仍待验。",
+    "Xvfb 和测试密钥未覆盖真实图形桌面、正式发行签名、更新或其他系统。M1-03、M6-01 与 AC-02、AC-25 均未整项验收。"
+  ],
+  "private_log_sha256": {
+    "job-52336600637.json": "e82f4db4852233cf173845910ce0342fd53abd40f0ded3e76422b3849ec99085",
+    "summary-52336600637.log": "93ce69b9bc20c937256d9aa37d2f8b235ac709e904e5e6fd8a3ca3eaf55f9ccd",
+    "install-tests.log": "c61a6b7e0cfd425d46ddd177fd9f47cd8d6191e1141b17b36132b7c709cc82e4"
+  }
+}
