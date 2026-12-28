@@ -6,6 +6,22 @@ M4-03 supports text commands, same-session follow-up, visible text and tool even
 
 Use this path for a running, authenticated OpenCode 1.19.5 provider on Linux amd64. The provider owns the process, model configuration, network boundary, runtime limits and writer fencing. Reserve an isolated workspace at `/data/workspace` and a single writer per Session. The native abort API acts on the entire Session. Do not share the Session with another connector or interactive user. The provider-side connector needs no Docker socket.
 
+### Provider requirements
+
+Use the pinned image and the [existing read-only input mounts](../qualification/opencode/README.md) on the provider host. The provider must enable response validation **before** enrollment. With this repository checked out at a reviewed commit, add these two read-only binds to the provider's container definition. Use the same image and keep its existing resource, identity, TLS and workspace restrictions.
+
+```sh
+--mount "type=bind,src=$PWD/deploy/workbench/opencode-provider.py,dst=/opt/harniqo/opencode-provider.py,readonly" \
+--mount "type=bind,src=$PWD/deploy/workbench/opencode-model-guard.mjs,dst=/opt/harniqo/opencode-model-guard.mjs,readonly" \
+--entrypoint python3 "$image" /opt/harniqo/opencode-provider.py
+```
+
+The provider keeps its own `model.json` and credentials. Use a dedicated upstream that returns the exact configured model in every OpenAI-compatible SSE data chunk and ends with `[DONE]`. The hook buffers at most 2 MiB per response before releasing text or tool calls. This delays first output. Unexpected group labels, missing model IDs, incomplete streams and mixed model responses fail closed. An unavailable plugin leaves the upstream route disabled. Enrollment and authorization check the provider's active configuration. Keep this HTTP API private to the provider-side account.
+
+The configuration marker is a compatibility check within a trusted operator boundary. Record the image, both mounted file hashes and independent upstream evidence for release review. A configured group ID can only confirm the group label. Matching model labels cannot prove model weights, billing or upstream cancellation. This profile does not change the separate managed Server.
+
+### Enroll the connector
+
 Use a fresh 0700 private directory on the provider host. Use the same non-root service account, 0600 seed input, certificates, Worker identity and model key as in the table below. Omit `outputApproval` and `opencodeSessionId` from the input profile. Supply the existing OpenCode password in `native-api-token` (32–256 letters, digits, underscores or hyphens). Keep the model key local for output filtering. Omit `model.json`. Write only the following three fields to `deployment.json`, adjusting the ports and configured model for this provider.
 
 ```json
