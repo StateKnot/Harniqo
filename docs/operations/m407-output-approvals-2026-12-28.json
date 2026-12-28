@@ -174,5 +174,40 @@
       "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
       "adapter_sha256": "2921edb7445e774492345879806252c7b1c3f23df9458d45d84953e7476a6942"
     }
-  ]
+  ],
+  "approval_required_blocked": {
+    "source": "5f1c693bd5614971398cf262d6c3a7a817ff5aae",
+    "scope": "同一指定主机的另一独立测试项目，沿用上述原生镜像。Hermes 使用未声明审批的旧版连接清单，OpenClaw、OpenCode 关闭部署的审批能力。测试发布清单只用于验证 API 的准入行为。",
+    "procedure": "先核对每个会话的发布标识和缺失能力，再显式请求 tool_approval。随后在临时项目的三条部署准入记录中要求 tool_approval，核对会话缺失项只有这一项，再以空的客户端能力列表提交。两轮均使用有提交权限的账号和新的命令键。",
+    "responses": {
+      "hermes": {
+        "explicit": 422,
+        "required_by_policy": 422,
+        "code": "CAPABILITY_UNSUPPORTED",
+        "history_runs": 0
+      },
+      "openclaw": {
+        "explicit": 422,
+        "required_by_policy": 422,
+        "code": "CAPABILITY_UNSUPPORTED",
+        "history_runs": 0
+      },
+      "opencode": {
+        "explicit": 422,
+        "required_by_policy": 422,
+        "code": "CAPABILITY_UNSUPPORTED",
+        "history_runs": 0
+      }
+    },
+    "database_totals": {
+      "runs": 0,
+      "attempts": 0,
+      "approvals": 0
+    },
+    "logs_sha256": {
+      "explicit": "4fc29a92b7a4002876456972945e7bb4727e5b6cbfb95406bd98818eb3aa5137",
+      "required_by_policy": "9b6fa6271ae7b7a12db100af2f14720ca7f7a209190846cf7e5f7a7b9af7e9c3",
+      "database": "39d456ec24236014a10810a114b926c578e223bf486ca066bc9d9bef3fee0bf7"
+    }
+  }
 }
