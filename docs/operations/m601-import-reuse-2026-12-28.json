@@ -1,0 +1,40 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-01",
+  "related": [
+    "M6-02",
+    "M6-08"
+  ],
+  "phase": "集中验收 · 任务集导入与复用",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "8aa79876d15ce720bc85200724f125d2fd807338",
+  "source": "75403bb7a38dde47ff2180a903bee386f94f2da7",
+  "environment": "macOS arm64 / Node 24.22.1，隔离 Electron 渲染器与模拟 IPC，工作台主进程测试，本地离线数据核对。",
+  "fixture": {
+    "name": "Harniqo Starter 20",
+    "license": "MIT",
+    "file_sha256": "0d91162810e37049454e6acc52ba3b9081c54165b4a8a3c2a32a4123fd5ce51b",
+    "tasks": 20,
+    "files": 5,
+    "method": "逐项核对指令与预期。用独立脚本核对附件字节、SHA-256、样例运算及 SQL，分类、合同编号和代码模板按题意人工给出参照值。20 项均符合，未修改题库。"
+  },
+  "checks": [
+    "旧实现选取超限文件后草稿保留断言失败。修复后超限、无效 UTF-8、空白、JSON 语法错误及空任务列表均保留文本，取消先前发布确认。有效替换要求重新确认。",
+    "发布响应丢失后重试。重复预览无需翻页即可按原版本读取，断线后保留预览可重试。摘要不符不打开实验，重新校验后聚焦已选版本并显示实验编辑器，未多发发布请求。切换只读项目隐藏保密样本。",
+    "主进程、渲染器、测试类型检查通过。首次沙箱内工作台 62/63，MCP 本机回调失败，允许回环后同组 63/63。"
+  ],
+  "limits": [
+    "未更新用户安装版。指定环境的局域网 SSH、HTTP 发现和备用 SSH 均超时，原 M6-04 评分未回读，未重新派发。",
+    "未执行 AC-18 全量基线与故障矩阵或 AC-19 重跑。"
+  ],
+  "private_log_sha256": {
+    "red-import.log": "7114966f3abc1c433bf48ba26ef5a20cb68e4331468a60ed73db4ce0b9dbc662",
+    "final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "final-types.log": "2bbe7f1de0b77c970348f6e58ab9597b3ac1adfff671be3d8dae4d2925439f6d",
+    "fix-main-test.log": "3e140332f4f5ac29f1e4c301b08d084e96486658627d069d2e319b015eb9f610",
+    "fix-loopback.log": "b42ec625eaa18a8cecc93e7fa54eec80e7e3e1f411c28d7d8fbace88b28071f1",
+    "check.log": "8c87a6958858fef4e5d5ed2a112b3c9d9bcc739dda1ee75be82128f5b5d84195",
+    "check.py": "eb11172425b856a956ee6511a2ee828e20a43cdd0faec5965f16bdd8d1048719"
+  }
+}
