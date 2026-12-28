@@ -10,7 +10,7 @@ test('receipt recovery is exclusive to the isolated site and cannot carry a cust
     HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
     HARNIQO_SMOKE_LOGIN_ISSUER:'https://127.0.0.1:10055/realms/company'};
   assert.equal(receiptDrill({}),undefined);
-  for(const phase of ['submit','recover','live']) assert.equal(receiptDrill({...env,HARNIQO_SMOKE_RECEIPT_DRILL:phase}),phase);
+  for(const phase of ['submit','recover','live','version']) assert.equal(receiptDrill({...env,HARNIQO_SMOKE_RECEIPT_DRILL:phase}),phase);
   for(const change of [{HARNIQO_SMOKE_HARNESS_PROMPT:'other'},{HARNIQO_SMOKE_STOP_DRILL:'opencode-12345678'},
     {HARNIQO_SMOKE_RECEIPT_DRILL:'retry'},{NODE_EXTRA_CA_CERTS:''},{HARNIQO_SMOKE_API_ORIGIN:'https://example.invalid'}])
     assert.throws(()=>receiptDrill({...env,...change}),/HARNESS_SMOKE_CONFIGURATION_INVALID/);

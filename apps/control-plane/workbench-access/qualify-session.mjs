@@ -85,7 +85,7 @@ async function serve(metadata) {
   https = createControlPlane(metadata, tls, api);
   if (receiptApp) {
     const { disconnectReceipt } = await import('./qualify-receipt.mjs');
-    disconnectReceipt(https, observed);
+    disconnectReceipt(https, observed, api.platform);
   }
   await http.listen({ host: '127.0.0.1', port: 10056 });
   await https.listen({ host: '127.0.0.1', port: 10057 });

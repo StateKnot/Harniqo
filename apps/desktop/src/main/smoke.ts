@@ -118,7 +118,7 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
 export function receiptDrill(env: NodeJS.ProcessEnv) {
   const phase = env.HARNIQO_SMOKE_RECEIPT_DRILL;
   if (phase === undefined) return;
-  if (!['submit','recover','live'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
+  if (!['submit','recover','live','version'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
     env.HARNIQO_SMOKE_LOGIN_ORIGIN !== 'http://127.0.0.1:10056' ||
     env.HARNIQO_SMOKE_API_ORIGIN !== 'https://127.0.0.1:10057' ||
     env.HARNIQO_SMOKE_LOGIN_ISSUER !== 'https://127.0.0.1:10055/realms/company' ||
@@ -485,10 +485,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   if (receipt) {
     if (catalog.deployments.length !== 1) throw new SmokeFailure('RECEIPT_CATALOG_MISMATCH');
     await openHistory(window, selected);
-    if (receipt!=='recover') submissions.allowTurn();
+    if (receipt!=='recover' && receipt!=='version') submissions.allowTurn();
     const observed=await window.webContents.executeJavaScript(`(async () => {
       const submit=${receipt!=='recover'};
       const live=${receipt==='live'};
+      const version=${receipt==='version'};
       const pending=()=>document.querySelector('section[aria-label="核对上次提交"]');
       const text=document.querySelector('#harness-input');
       if (submit) {
@@ -506,6 +507,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
             acted=true;
             button.click();
           }
+        } else if (version) {
+          const required=Array.from(document.querySelectorAll('[role="alert"]')).some(node=>
+            node.textContent.includes('要求客户端至少为 0.1.10。') && node.textContent.includes('重新登录'));
+          if (required && text.isConnected && !text.disabled && text.value==='AC-04 receipt' && !pending()
+              && !document.querySelector('[data-history-run-id]')) return 'upgrade_required';
         } else if (submit && queries<2) {
           const notice=document.querySelector('.workbench-notice .probe-error')?.textContent;
           if (notice?.includes('尚未确认服务器是否受理') && (!queries || notice.includes('组织请求过于频繁'))) {
@@ -523,7 +529,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
         await new Promise(resolve=>setTimeout(resolve,50));
       }
     })()`,true);
-    if (receipt==='submit' ? observed!=='unconfirmed' : !uuid.test(observed))
+    if (receipt==='version' ? observed!=='upgrade_required' : receipt==='submit' ? observed!=='unconfirmed' : !uuid.test(observed))
       throw new SmokeFailure('RECEIPT_VIEW_MISMATCH');
     return {deploymentId:selected,receipt,observed,submittedRuns:submissions.count()};
   }
