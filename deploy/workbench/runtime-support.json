@@ -2,7 +2,7 @@
   {
     "harness": "hermes",
     "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
-    "image_digest": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "image_digest": "sha256:cec55432f9e86878e3075e0b6d3132c4e2a076489c2f723eb3651802322c34a8",
     "models": [
       "qwen3.8-flash",
       "deepseek-v4.1-flash"
@@ -38,7 +38,7 @@
     "test": "apps/runner/hermes-connector/openclaw.test.ts",
     "guide": "deploy/workbench/openclaw.md",
     "limitations": "固定协议 4，按设备和工作区绑定 Gateway，不能共用管理员身份。逐页核对已记录的指令、最终回答和所有助手步骤的模型与提供方，历史缺失或不一致时禁止续聊。",
-    "adapter_sha256": "abcf6cf5e273d7709872a729778c9e5b3a5ffffcac806e91f3bb70d78afe6544",
+    "adapter_sha256": "920cc21fa582d02eb4a4552123e2d7e37d95f7c348821e4d96855bb61267d0b1",
     "adapter_version": "0.1.0"
   },
   {

@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-03",
+    "M4-02",
+    "M4-03"
+  ],
+  "case": "AC-15",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image": "sha256:cec55432f9e86878e3075e0b6d3132c4e2a076489c2f723eb3651802322c34a8",
+    "archive_sha256": "fb74f4fcc7f12a60098d540961480aafb36a6f1e678858df61b881cc37475232",
+    "entrypoint_sha256": "66dd2eaad09da77b3cfacbbe363ae4fc12a33ee22852e99f33e17f10bb35c06f",
+    "transport_sha256": "22a85eacdf8056ee0b06a32cce55408d0eb0a00d94ace927fc56aed275acfd1c",
+    "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
+    "build_source": "a98fab53c329b5af5182421f70988230f8fb2b3a",
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 16 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+  },
+  "failures": [
+    {
+      "source": "141f3b477c910b897e777baef56369df4d80b81f",
+      "result": "A second turn returned a different model on controlled streams. Both Hermes and OpenClaw reported successful replies despite substitution.",
+      "run_sha256": "968af684c20cc8ac112a026665455ccec0b7a761df2cd5d2e6ba3424ba84cf58",
+      "store_sha256": "fbd6471cdde3603f0c3b2bbf1fca54677ecc047aa5ef39a507ac76978513edce"
+    },
+    {
+      "source": "58ac5240fc89d759656521e5b03ed82db72c5ab5",
+      "result": "OpenClaw and OpenCode now blocked the wrong response before SDK use. OpenCode replay passed with 9 and 6 events, including a self-recovered first turn. OpenClaw omitted the diagnostic.",
+      "run_sha256": "c7fa66448046cd1907ed6566d89fcc666665f67e3f03dd0acfa6bca623d7ab4d"
+    },
+    {
+      "source": "d6292f68faab13439e8f96778055b1b0a819fa71",
+      "result": "The native OpenClaw gateway suppressed the error marker. Response remained blocked. Added a per-turn failure receipt under the private evidence mount.",
+      "run_sha256": "f10e650437a44d118a1ee5d6fa4d1293f472a83578edcbc1459d0992c4696dde"
+    }
+  ]
+}

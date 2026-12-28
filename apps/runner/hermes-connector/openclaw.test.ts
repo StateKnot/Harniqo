@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -590,4 +590,19 @@ test('only a failed OpenClaw turn with a provider guard error exposes model_mism
   const result=await client.inspect(g.runId,session);
   assert.deepEqual(result,{nativeRunId:g.runId,nativeSessionId:session,status:'failed',diagnostic:'model_mismatch'});
   assert.deepEqual(await open().inspect(g.runId,session),result);
+});
+
+test('the private guard marker belongs to one OpenClaw turn even when the gateway strips the error',async t=>{
+  const {options,gateway:g}=fixture(t);
+  const client=new OpenClawAdapter({...options,evidenceDirectory:options.stateDirectory});
+  t.after(()=>client.close());
+  await client.attach(session);
+  await client.start(input());
+  const id=readFileSync(join(options.stateDirectory,'model-turn'),'utf8');
+  assert.equal(id,g.runId);
+  writeFileSync(join(options.stateDirectory,'rejected-'+id),'',{mode:0o600});
+  g.active=false;
+  g.chat('error',1);
+  const result=await client.inspect(g.runId,session);
+  assert.deepEqual(result,{nativeRunId:id,nativeSessionId:session,status:'failed',diagnostic:'model_mismatch'});
 });

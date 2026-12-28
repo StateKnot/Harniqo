@@ -26,9 +26,12 @@ function adapterHash(name) {
 }
 
 function checkPins() {
-  const hermes=json('docs/operations/m407-installed-switch-2026-12-28.json').environment;
+  const hermes=json('docs/operations/m407-stream-model-2026-12-28.json').environment;
   assert.equal(hash(readFileSync(file('deploy/qualification/hermes/entrypoint.py'))),hermes.entrypoint_sha256,
     'Hermes entrypoint changed; check the candidate image and refresh its evidence');
+  assert.equal(hash(readFileSync(file('deploy/qualification/hermes/transport_audit.py'))),hermes.transport_sha256,
+    'Hermes transport changed; verify the model guard in a matching candidate');
+  assert.equal(hash(readFileSync(file('deploy/qualification/hermes/Dockerfile'))),hermes.dockerfile_sha256);
   const acp=json('deploy/qualification/octop/acp-patched512-profile.json');
   const dsh=json('deploy/qualification/dsh/qualification-results.json').runtime;
   assert.equal(acp.inner.base_image_id,openCodeImage);

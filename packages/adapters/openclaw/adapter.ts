@@ -1,5 +1,5 @@
 import { createPublicKey, createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync, realpathSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -14,7 +14,7 @@ type Binding = {
   runtimeInstanceId:string; harnessReleaseId:string; platformEpoch:string; instanceGeneration:number;
 };
 type Options = { sensitive?:(text:string)=>boolean; binding:Binding; stateDirectory:string; origin:string; token:string; model:string;
-  timeoutMs:number; outputApproval?:true; socket?:SocketFactory };
+  evidenceDirectory?:string; timeoutMs:number; outputApproval?:true; socket?:SocketFactory };
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 
 function state(options:Options) {
@@ -353,6 +353,13 @@ export class OpenClawAdapter {
     // Gateway command suppression requires administrator scope. Keep a
     // bare /stop or /new in the user message instead of executing a command.
     const wire='Harniqo task\n'+message;
+    if (this.#options.evidenceDirectory) {
+      const dir=this.#options.evidenceDirectory;
+      if (realpathSync(dir)!==dir) throw Error('invalid_evidence_path');
+      const tmp=join(dir,'pending-'+id);
+      writeFileSync(tmp,id,{flag:'wx',mode:0o600,flush:true});
+      renameSync(tmp,join(dir,'model-turn'));
+    }
     // Commit before sending. A lost acknowledgement can never trigger a second chat.send.
     signal.throwIfAborted();
     this.#db.prepare('INSERT INTO turns(id,prompt_sha,wire_sha) VALUES(?,?,?)').run(id,digest(message),digest(wire));
@@ -494,7 +501,11 @@ export class OpenClawAdapter {
     const terminal=current.terminal??reconcile(history,wait,nativeRunId,this.model,expected);
     if (!terminal) return {...identity,status:'unknown'};
     let result:HermesRun;
-    if (terminal==='final') {
+    const dir=this.#options.evidenceDirectory;
+    const marker=dir && lstatSync(join(dir,'rejected-'+nativeRunId),{throwIfNoEntry:false});
+    if (terminal!=='aborted' && marker && marker.isFile() && marker.size===0 && marker.nlink===1 && marker.uid===process.getuid?.()) {
+      result={...identity,status:'failed',diagnostic:'model_mismatch'};
+    } else if (terminal==='final') {
       const reply=completed(history,this.model,expected,nativeRunId,current.terminal==='final');
       if (!reply) return {...identity,status:'unknown'};
       result={...identity,status:'completed',...reply};

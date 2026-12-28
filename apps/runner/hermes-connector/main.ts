@@ -116,6 +116,7 @@ async function start(): Promise<HermesConnector> {
   }) : undefined;
   const openclaw = typeof config.openclawModel === 'string' ? new (await import('../../../packages/adapters/openclaw/adapter.ts')).OpenClawAdapter({
     sensitive,binding: config.binding as ConnectorBinding, stateDirectory:config.stateDirectory, origin:config.nativeOrigin,
+    evidenceDirectory:join(dirname(files.workspaceDirectory!),'evidence'),
     ...(config.outputApproval===true?{outputApproval:true}:{}),token:nativeToken, model:config.openclawModel, timeoutMs:config.runDeadlineMs as number,
   }) : undefined;
   const common = {
