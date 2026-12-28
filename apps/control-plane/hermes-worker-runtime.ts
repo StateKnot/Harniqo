@@ -136,8 +136,10 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
   // A worker configuration change must not redirect an existing Attempt to
   // a different protocol, even during the previous ready lease.
   const observeAssignment = assignmentLog(console.log);
+  const boundTarget = (assignment:Parameters<OpenAuthorizedExecution>[0]) =>
+    targets.find(candidate=>bindingKeys.every(key=>assignment[key]===candidate.binding[key]));
   async function matchingTarget(assignment:Parameters<OpenAuthorizedExecution>[0]) {
-    const target=targets.find(candidate=>bindingKeys.every(key=>assignment[key]===candidate.binding[key]));
+    const target=boundTarget(assignment);
     if (!target) return;
     const matched = await db.transaction().execute(async tx=>{
       const a=assignment;
@@ -196,17 +198,32 @@ export async function loadHermesWorker(configPath: string, databasePath: string)
   try {
     queue = await startWorkbenchProducer(connectionString,await schemaChecks());
     const incompatibleTargets = new WeakSet<object>();
-    const renewReadiness = async () => {
-      await Promise.all(targets.map(async target => {
+    // Serialize probes per connector. A slow heartbeat from before the stop
+    // must not overwrite the new observation after a writer exits.
+    type LoadedTarget = typeof targets[number];
+    const probing = new WeakMap<LoadedTarget, Promise<void>>();
+    function refresh(target: LoadedTarget) {
+      const prior = probing.get(target);
+      const next = (async () => {
+        await prior?.catch(() => {});
+        if (healthStopping.signal.aborted || !targets.includes(target)) return;
         const b = target.binding;
         const status = await target.open.ready(AbortSignal.any([healthStopping.signal, AbortSignal.timeout(3000)])).catch(() => undefined);
+        if (!targets.includes(target)) return;
         const incompatible = status?.ready && !compatible(target.spec, status.components);
         if (incompatible && !incompatibleTargets.has(target)) {
           console.error(JSON.stringify({ event: 'hermes_worker_issue', code: 'version_incompatible', runtimeInstanceId: b.runtimeInstanceId }));
           incompatibleTargets.add(target);
         } else if (!incompatible) incompatibleTargets.delete(target);
         await renewHermesBinding(db, b, healthStopping.signal.aborted || incompatible ? undefined : status, !!assets,target.spec.harness,target.spec.outputApproval);
-      }));
+      })();
+      probing.set(target,next);
+      return next;
+    }
+    const renewReadiness = () => Promise.all(targets.map(refresh));
+    open.refreshAfterExit = async assignment => {
+      const target = boundTarget(assignment);
+      if (target) await refresh(target);
     };
     await refreshTargets();
     await renewReadiness();

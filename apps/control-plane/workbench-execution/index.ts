@@ -54,6 +54,8 @@ export type AuthorizedExecution = {
 
 export type OpenAuthorizedExecution = ((identity: Readonly<AssignmentIdentity>, signal: AbortSignal, purpose?: 'start' | 'existing') =>
   Promise<AuthorizedExecution | null>) & {
+  // A heartbeat during writer shutdown may have withdrawn the deployment.
+  refreshAfterExit?(identity: Readonly<AssignmentIdentity>): Promise<void>;
   loadInputSnapshot?: InputSnapshotLoader;
   publishArtifacts?: ArtifactPublisher;
   // Read the durable receipt without opening or renewing an execution grant.
@@ -162,6 +164,14 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
         ? 'pending' : reconcile('execution_binding_unavailable');
     }
 
+    async function refreshAfterExit() {
+      try { await open.refreshAfterExit?.(identity); }
+      catch {
+        // A readiness failure cannot invalidate a confirmed terminal result.
+        console.error('Worker could not refresh the deployment after writer exit.');
+      }
+    }
+
     const stop = async (observed?: HermesRun) => {
       const proof = await execution.requestStop(run.nativeRunId!, operation);
       if (!proof || proof.writerExited !== true || proof.nativeRunId !== run.nativeRunId
@@ -176,6 +186,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
         if (frozen.nativeRunId === run.nativeRunId && frozen.nativeSessionId === identity.nativeSessionId
           && frozen.status === 'cancelled') observed = frozen;
       } catch { /* Keep the last attributed observation if the runtime is offline. */ }
+      await refreshAfterExit();
       const persisted = await recordTerminal(db, job, attemptId, {
         nativeRunId: run.nativeRunId!, writerExited: true, state: 'cancelled',
         ...(observed?.tokens ? { tokens: observed.tokens } : {}),
@@ -276,6 +287,7 @@ export async function executeHermesAssignment(db: Db, untrustedJob: unknown, ope
         diagnostic='file_boundary';
       }
     }
+    await refreshAfterExit();
     const persisted = await recordTerminal(db, job, attemptId, {
       nativeRunId: run.nativeRunId, writerExited: true,
       state: native.status === 'completed' && !diagnostic ? 'succeeded' : 'failed',

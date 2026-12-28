@@ -77,6 +77,10 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
         if (result.status!=='completed' || server.active) return null;
         const servedModel=native.writerExited(nativeRunId,identity.nativeSessionId);
         assert.equal(servedModel,model);
+        // Model a readiness probe observing the stopped container just
+        // before the prior writer's terminal receipt becomes durable.
+        if (stalled) await sql`UPDATE harniqo.hermes_execution_bindings
+          SET ready_until=NULL WHERE runtime_instance_id=${b.runtimeInstanceId}`.execute(owner);
         return {nativeRunId,writerExited:true,servedModel};
       },
       hasNativeSession:(identity,signal)=>native.hasNativeSession(identity.nativeSessionId,signal),
@@ -103,7 +107,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
     const lifecycle=async()=>{
       const response=await http(adminPath+'/lifecycle',bearer);
       assert.equal(response.status,200);
-      return await response.json() as {active_runs:number;unreleased_attempts:number;external_release_id:string|null};
+      return await response.json() as {active_runs:number;unreleased_attempts:number;ready_targets:number;external_release_id:string|null};
     };
     const policy=async(mode:string,revision:number)=>{
       const response=await fetch('https://127.0.0.1:10073'+adminPath+'/admission',{method:'PUT',
@@ -229,6 +233,7 @@ async function exercise(owner:Kysely<unknown>,env:DedicatedEnvironment,server:Op
       for (;;) {
         const snapshot=await (await http(run+'?include_output=true',bearer)).json() as {run:{state:string};output:{text:string}};
         if (snapshot.run.state==='succeeded') {
+          if (stalled) assert.equal((await lifecycle()).ready_targets,1,'ready for immediate follow-up');
           assert.equal(snapshot.output.text,text);
           await verifyRuntimeRun(url=>http(url,bearer),{organizationId,projectId,sessionId:sid,
             runId:run_id,harness:'opencode',state:'succeeded'});
