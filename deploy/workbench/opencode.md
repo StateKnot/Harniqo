@@ -18,7 +18,7 @@ Use the pinned image and the [existing read-only input mounts](../qualification/
 
 The provider keeps its own `model.json` and credentials. Use a dedicated upstream that returns the exact configured model in every OpenAI-compatible SSE data chunk and ends with `[DONE]`. The hook buffers at most 2 MiB per response before releasing text or tool calls. This delays first output. Unexpected group labels, missing model IDs, incomplete streams and mixed model responses fail closed. An unavailable plugin leaves the upstream route disabled. Enrollment and authorization check the provider's active configuration. Keep this HTTP API private to the provider-side account.
 
-The configuration marker is a compatibility check within a trusted operator boundary. Record the image, both mounted file hashes and independent upstream evidence for release review. A configured group ID can only confirm the group label. Matching model labels cannot prove model weights, billing or upstream cancellation. This profile does not change the separate managed Server.
+The configuration marker is a compatibility check within a trusted operator boundary. Record the image, both mounted file hashes and independent upstream evidence for release review. A configured group ID can only confirm the group label. Matching model labels cannot prove model weights, billing or upstream cancellation. The managed profile installs the same guard during preparation.
 
 ### Enroll the connector
 
@@ -47,6 +47,10 @@ node deploy/workbench/opencode-provision.mjs publish "$private" "$registry"
 Confirm the pinned release and readiness before reopening admission. Draining blocks new submissions. Cancellation requires an idle Session and a matching native cancellation record. If completion wins the race, inspect the resulting reply. The connector never stops the provider process. Keep file writes, attachments and strong stop disabled. A native model label alone cannot establish the actual upstream model.
 
 ## Prepare a managed dedicated Server
+
+Preparation adds both [provider files](#provider-requirements) from this checkout as read-only mounts and checks the running guard before creating a Session. Keep the release checkout at its original absolute path. Both startup and execution depend on it. Use the same exact-model streaming requirements for tool and text responses.
+
+Drain pre-guard deployments on their original revision before updating the connector. The new managed profile refuses to run a legacy container with the previous entrypoint or missing guard mounts. Preserve the original pinned checkout, container and state for recovery. Provision a new deployment, verify its release and model route, and reopen admission only after validation. Do not rebind an existing Session to a new container.
 
 ### Choose the file policy
 
