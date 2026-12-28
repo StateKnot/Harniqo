@@ -3645,7 +3645,7 @@ async function configureDatasets() {
   experiment.manifest.draft.retry_undispatched=true;
   experiment.manifest.tasks[0]!.verifier='code';
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
-  let staleBill=false,staleRun=false,withRepetitions=false;
+  let staleBill=false,staleRun=false,withRepetitions=false,invalidUsagePage=false;
   let reportRequests=0;
   let reportError:'business_unavailable'|'history_not_found'|undefined;
   let awaitingGrade=false;
@@ -3799,6 +3799,7 @@ async function configureDatasets() {
         return {ok:false,error:'cursor_expired'};
       if(action.action==='trialRun') return {ok:true,run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') {
+        if(invalidUsagePage&&action.after===30) return {ok:false,error:'invalid_workbench_response'};
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
         return {ok:true,usage:usageFixture(experiment.manifest,action.after)};
       }
@@ -4293,7 +4294,12 @@ async function configureDatasets() {
   await until('adjusted charge',()=>textIncludes('已结算 1 项 · 0.14 USD')&&textIncludes('更正前 0.75 USD')
     &&textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('客观评分 · 已结算 0.03 USD')&&textIncludes('更正前 0.08 USD')
     &&textIncludes('环境占用（毫秒） 901')&&textIncludes('模型 0 USD')&&textIncludes('总 token 未知'));
+  invalidUsagePage=true;
   click('下一页费用');
+  await until('unverified next page hides previous figures',()=>textIncludes('试验 31–60 的费用未通过核对')
+    &&!textIncludes('执行及评分已结算合计')&&!textIncludes('更正前 0.75 USD'));
+  invalidUsagePage=false;
+  click('重新核对费用');
   await until('cost page retains totals',()=>textIncludes('试验 31–60 / 180')&&textIncludes('已结算 1 项 · 0.14 USD')
     &&textIncludes('评分已结算 1 项 · 0.03 USD')&&!textIncludes('更正前 0.08 USD')&&!textIncludes('更正前 0.75 USD'));
   click('收起费用');

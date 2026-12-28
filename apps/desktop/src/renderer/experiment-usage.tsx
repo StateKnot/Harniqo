@@ -72,22 +72,23 @@ export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:Experiment
   const id=plan.draft.experiment_id;
   useEffect(()=>{setPage(undefined);setAfter(0);setError('');},[id,projectId]);
   async function load(position:number) {
-    setBusy(true);setError('');
+    setBusy(true);setError('');setAfter(position);setPage(undefined);
     try {
       const result=await window.harniqo.experiment({action:'usage',projectId,id,after:position});
       if(!result.ok) {
-        setPage(undefined);
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(result.error==='history_not_found'?'只有仍有项目读取权限的实验作者可以查看费用明细。':errorMessage(result.error));
+        if(result.error==='invalid_workbench_response') {
+          setError('试验 '+(position+1)+'–'+Math.min(position+30,plan.trials.length)+' 的费用未通过核对，已隐藏本页账单。');
+        } else setError(result.error==='history_not_found'?'只有仍有项目读取权限的实验作者可以查看费用明细。':errorMessage(result.error));
       } else if('usage' in result) {
-        setPage(result.usage);setAfter(position);
+        setPage(result.usage);
       } else throw Error();
-    } catch {setPage(undefined);setError('未取得实验用量，请重试。');}
+    } catch {setError('未取得实验用量，请重试。');}
     finally {setBusy(false);}
   }
   return <section className="experiment-usage">
     <div className="actions">
-      <button disabled={busy} type="button" onClick={()=>void load(after)}>{page?'刷新费用':'查看实验用量与费用'}</button>
+      <button disabled={busy} type="button" onClick={()=>void load(after)}>{error?'重新核对费用':page?'刷新费用':'查看实验用量与费用'}</button>
       {page&&<button type="button" disabled={busy} onClick={()=>{setPage(undefined);setAfter(0);}}>收起费用</button>}
     </div>
     {busy&&<p role="status">正在核对账单…</p>}

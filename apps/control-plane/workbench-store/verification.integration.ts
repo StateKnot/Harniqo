@@ -6,6 +6,7 @@ import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import type {Pool} from 'pg';
 import {verificationDocument,validExperimentUsage} from '@harniqo/client/runtime';
+import {reconcileUsagePage} from '@harniqo/client/experiment-ledger';
 import {contractValidator} from '@harniqo/contracts/validation';
 import {manifestHash} from './execution-manifest.ts';
 
@@ -155,8 +156,10 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
       return secondary?result.items[0]!.judge:result.items[0]!.verification;
     };
     const ledger=async()=>{
-      const result=(await tx.query('SELECT harniqo.experiment_usage($1,$2,0) AS page',[project,eid])).rows[0].page;
+      const {manifest,page:result}=(await tx.query(`SELECT manifest,harniqo.experiment_usage($1,$2,0) AS page
+        FROM harniqo.experiment_manifests WHERE id=$2`,[project,eid])).rows[0];
       assert.ok(validExperimentUsage(result),JSON.stringify(result));
+      reconcileUsagePage(manifest,result);
       return result;
     };
     const noTerms=await ledger();
@@ -360,6 +363,8 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
     assert.equal(adjusted.grading.corrected,1);
     assert.equal(adjusted.grading.items.find(x=>x.judge)?.previous_amount,'0.21');
     assert.equal(adjusted.grading.combined_amount,'0.310000000001');
+    console.log(JSON.stringify({scope:'M6-08 grading billing',held:adjusted.grading.combined_held,
+      corrected:adjusted.grading.combined_amount,over_limit:adjusted.billing.over_limit}));
     assert.equal(adjusted.billing.over_limit,true);
     assert.deepEqual(await account(),{held:'3.25',settled:'0.310000000001',awaiting_bills:1});
     const {report:finance}=await manageSpend(tx,'reconcile',scope);

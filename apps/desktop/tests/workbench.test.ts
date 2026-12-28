@@ -2151,6 +2151,17 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       }
       if(wrongGrade==='liveAttempt') report.items[0]!.attempts[1]!.attempt_id=org;
       if(wrongGrade==='liveGrade') report.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='retryInvoice') report.items[0]!.attempts[1]!.environment='0.13';
+      if(wrongGrade==='missingZero') report.items[0]!.attempts[0]!.model=null;
+      if(wrongGrade==='releasedInvoice') report.grading.items[0]!.billing='released';
+      if(wrongGrade==='noInvoice') report.grading.items[0]!.settlement_id=null;
+      if(wrongGrade==='pendingInvoice') report.grading.items[0]!.held='0.25';
+      if(wrongGrade==='wrongLimit') report.billing.over_limit=false;
+      if(wrongGrade==='duplicateRun') {
+        report.admitted++;
+        report.billing.released++;
+        Object.assign(report.items[1]!,{run_id:report.items[0]!.run_id,billing:'released'});
+      }
       if(wrongGrade==='pageDrift'&&report.items[0]!.ordinal===31) report.usage.environment_ms='904';
       if(broken) report.items[0]!.attempts.reverse();
       if(wrongGrade==='sum') report.grading.combined_amount='0.14';
@@ -2547,7 +2558,10 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const usage={...read,action:'usage',after:0};
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
   assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});
-  for(wrongGrade of ['sum','trial','judge','undispatchedTokens']) assert.equal((await client.experiment(usage)).ok,false);
+  for(wrongGrade of ['sum','trial','judge','undispatchedTokens','retryInvoice','missingZero',
+    'releasedInvoice','noInvoice','pendingInvoice','wrongLimit','duplicateRun']) {
+    assert.deepEqual(await client.experiment(usage),{ok:false,error:'invalid_workbench_response'},wrongGrade);
+  }
   wrongGrade='';
   assert.equal((await client.experiment({...usage,after:180})).ok,false);
   assert.equal((await client.experiment({...usage,id:revision})).ok,false);

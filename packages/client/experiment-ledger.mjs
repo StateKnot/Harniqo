@@ -44,10 +44,6 @@ function charges(summary,rows,parts) {
   for(const state of ['reserved','awaiting_bill','released','settled','unpriced'])
     check(summary[state]===rows.filter(t=>t.billing===state).length);
   check(summary.corrected===rows.filter(t=>t.previous_amount!==null).length);
-  for(const t of rows) {
-    check((t.billing==='settled')===(t.amount!==null)&&(t.amount!==null)===(t.settlement_id!==null)&&
-      (t.previous_amount===null||t.amount!==null)&&(['reserved','awaiting_bill'].includes(t.billing)===(t.held!==null)));
-  }
   for(const key of ['amount','held']) total(summary[key],rows.map(t=>t[key]));
   for(const key of ['model','environment']) total(summary[key],parts.map(t=>t[key]));
 }
@@ -149,8 +145,36 @@ export function validAttemptUsage(attempts) {
     first.total_tokens===null&&first.estimate?.model==null;
 }
 
-// The report embeds only the first page. Use the same row-level rules for
-// a live drill-down and for every page of the final exported ledger.
+// A live page can arrive before a report exists. Each invoice must already
+// account for all its parts, including explicit zeroes on a billed retry.
+function reconcileCharge(t,hold) {
+  const settled=t.billing==='settled';
+  const reserved=t.billing==='reserved'||t.billing==='awaiting_bill';
+  check(settled===(t.amount!==null)&&settled===(t.settlement_id!==null)&&
+    (settled||t.previous_amount===null)&&reserved===(t.held!==null));
+  if(reserved) check(hold!=null&&units(t.held)===units(hold));
+  const parts=t.attempts??[t];
+  check(parts.every(a=>settled ? a.model!==null&&a.environment!==null&&!a.estimate
+    : a.model===null&&a.environment===null));
+  total(t.amount,parts.flatMap(a=>[a.model,a.environment]));
+}
+
+export function reconcileUsagePage(manifest,page) {
+  const {items,billing:b,grading:g,currency}=page;
+  const spend=manifest.budget.spend,cap=manifest.draft.max_spend;
+  if(spend) check(currency===spend.currency);
+  check(b.over_limit===(cap===null?null:units(g.combined_amount??0)+units(g.combined_held??0)>units(cap)));
+  unique(items.map(t=>t.run_id));
+  unique(items.map(t=>t.settlement_id));
+  unique(g.items.map(t=>t.settlement_id));
+  for(const t of items) reconcileCharge(t,spend?.per_run_hold);
+  for(const fee of g.items) {
+    reconcileCharge(fee,spend?.per_verification_hold);
+    if(fee.billing!=='reserved'&&fee.billing!=='released') check(fee.verification_id);
+  }
+}
+
+// Compare the selected trial against its report even for later ledger pages.
 export function reconcileTrial(manifest,row,status,bill,fees) {
   const ids=executionAttempts(row,status);
   check(bill.ordinal===row.ordinal&&status.ordinal===row.ordinal&&bill.run_id===status.run_id&&
@@ -171,19 +195,15 @@ export function reconcileTrial(manifest,row,status,bill,fees) {
   const priced=status.run_id&&manifest.budget.spend?.per_verification_hold!=null;
   if(status.verification||priced) check(seen.has(task.verifier==='judge'));
   if(status.judge||(priced&&task.judge)) check(seen.has(true));
-  for(const t of [bill,...fees]) {
-    const components=t.attempts??[t];
-    total(t.amount,components.flatMap(a=>[a.model,a.environment]));
-    check(components.every(a=>t.amount===null?a.model===null&&a.environment===null:!a.estimate));
-  }
 }
 
 export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
   const n=r.items.length,pages=r.ledger;
   check(['finished','cancelled'].includes(r.state)&&pages?.length===Math.ceil(n/30));
-  const {billing:b,usage:u,grading:g,estimates,currency}=r.totals;
+  const {billing:b,usage:u,grading:g,estimates}=r.totals;
   const runs=[],grades=[];
   for(const [i,page] of pages.entries()) {
+    reconcileUsagePage(m,page);
     const {experiment_id,sha256,as_of,planned,items,grading:{items:fees,...grading},...rest}=page;
     check(experiment_id===m.draft.experiment_id&&sha256===manifest_sha256&&planned===n&&
       items.length===Math.min(30,n-i*30)&&isDeepStrictEqual({...rest,grading},r.totals));
@@ -207,8 +227,6 @@ export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
   total(b.pending_hold,runs.filter(t=>t.billing==='awaiting_bill').map(t=>t.held));
   total(g.combined_held,[b.held,g.held]);
   total(g.combined_amount,[b.amount,g.amount]);
-  const cap=m.draft.max_spend;
-  check(b.over_limit===(cap===null?null:units(g.combined_amount??0)+units(g.combined_held??0)>units(cap)));
   check(u.attempts===attempts.length&&u.retries===attempts.filter(t=>t.retry).length);
   for(const [key,count] of Object.entries({input_tokens:'inputs_known',output_tokens:'outputs_known',
       total_tokens:'tokens_known',environment_ms:'duration_known'})) {
@@ -227,11 +245,5 @@ export function reconcileLedger({manifest:m,manifest_sha256,report:r}) {
       total(e[key],entries.map(p=>p[key]));
     }
   }
-  const spend=m.budget.spend;
   reconcilePlanBudget(m);
-  if(spend) {
-    check(currency===spend.currency);
-    for(const t of runs) if(t.held!==null) check(units(t.held)===units(spend.per_run_hold));
-    for(const t of grades) if(t.held!==null) check(units(t.held)===units(spend.per_verification_hold));
-  }
 }

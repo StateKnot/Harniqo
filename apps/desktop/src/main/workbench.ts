@@ -11,7 +11,7 @@ import { validDatasetImport,validDatasetPage,validDatasetVersion,validDatasetDet
 import {saveTaskArchive} from './task-export';
 import { diagnosticPreview } from './diagnostic';
 import type { DesktopVersionRequirement, SubmissionRecovery, DiagnosticPreview, DiagnosticResult } from '../shared/interface';
-import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileProgress,reconcileTrace,reconcileTrial,validAttemptUsage} from '@harniqo/client/experiment-ledger';
+import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileProgress,reconcileTrace,reconcileTrial,reconcileUsagePage,validAttemptUsage} from '@harniqo/client/experiment-ledger';
 import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
@@ -2711,6 +2711,7 @@ export class DesktopWorkbench {
           if(!validExperimentUsage(page)||page.experiment_id!==request.id||page.sha256!==plan.sha256
             ||page.planned!==plan.eligible.length||page.currency!==plan.currency||page.items.length!==Math.min(30,page.planned-after)
             ||page.admitted>plan.eligible.filter(Boolean).length||this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+          try {reconcileUsagePage(plan.manifest,page);} catch {throw bad();}
           const {billing:b,usage:u}=page;
           if(b.reserved+b.awaiting_bill+b.released+b.settled+b.unpriced!==page.admitted||b.corrected>b.settled
             ||(b.amount!==null)!==(b.settled>0)||(b.held!==null)!==(b.reserved+b.awaiting_bill>0)
@@ -2720,13 +2721,10 @@ export class DesktopWorkbench {
           const ids=new Set<string>();
           for(const [i,t] of page.items.entries()) {
             if(t.ordinal!==after+i+1 || (t.run_id===null)!==(t.billing==='no_run') || (t.run_id&&!plan.eligible[after+i])
-              ||(!t.run_id&&t.attempts.length) || (t.billing==='settled')!==(t.amount!==null)
-              ||(t.billing==='settled')!==(t.settlement_id!==null) || (t.previous_amount!==null&&t.amount===null)
-              ||(t.held!==null)!==['reserved','awaiting_bill'].includes(t.billing)) throw bad();
+              ||(!t.run_id&&t.attempts.length)) throw bad();
             if(!validAttemptUsage(t.attempts)) throw bad();
             for(const a of t.attempts) {
-              if((!plan.retry&&a.retry)||ids.has(a.attempt_id)
-                ||(t.amount!==null && a.estimate!==null)||(t.amount===null && (a.model!==null||a.environment!==null))) throw bad();
+              if((!plan.retry&&a.retry)||ids.has(a.attempt_id)) throw bad();
               ids.add(a.attempt_id);
             }
           }
@@ -2744,7 +2742,6 @@ export class DesktopWorkbench {
             const key=charge.ordinal+'-'+charge.judge;
             if(!trial?.run_id || (charge.billing!=='unpriced' && !page.currency) || grades.has(key) || (charge.judge?!judge:judge?.primary)
               || (charge.verification_id && ids.has(charge.verification_id))
-              || !matchesSum(charge.amount,charge.model,charge.environment)
               || (charge.input_tokens===null)!==(charge.output_tokens===null)) throw bad();
             grades.add(key);
             if(charge.verification_id) ids.add(charge.verification_id);

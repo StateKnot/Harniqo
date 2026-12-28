@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
-import {reconcilePlanBudget,reconcileTrial} from '../../../packages/client/experiment-ledger.mjs';
+import {reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
 import {checkScale} from './check-scale.mjs';
 
@@ -27,6 +27,26 @@ test('cost correction, charge identity, unknown coverage and decimal sum cannot 
     change(altered.report.ledger[0]);
     assert.throws(()=>inspect(altered));
   }
+});
+
+test('live charges use frozen holds and include pending grading in the spending limit',()=>{
+  const {manifest,report}=example('redacted-experiment-audit');
+  const page=report.ledger[0],grade=page.grading.items[0];
+  manifest.budget.spend={currency:'USD',per_run_hold:'3',per_verification_hold:'0.25'};
+  manifest.draft.max_spend='0.27';
+  Object.assign(grade,{billing:'awaiting_bill',held:'0.25',amount:null,previous_amount:null,
+    settlement_id:null,model:null,environment:null});
+  Object.assign(page.grading,{settled:0,corrected:0,awaiting_bill:1,held:'0.25',combined_held:'0.25',
+    model:null,environment:null,amount:null,combined_amount:'0.02'});
+  page.billing.over_limit=false;
+  const check=()=>reconcileUsagePage(manifest,page);
+  check();
+  manifest.draft.max_spend='0.269999999999';
+  assert.throws(check);
+  page.billing.over_limit=true;
+  check();
+  grade.held=page.grading.held=page.grading.combined_held='0.26';
+  assert.throws(check);
 });
 
 test('a supplemental Judge bill cannot replace the primary grade, even at the same price',()=>{

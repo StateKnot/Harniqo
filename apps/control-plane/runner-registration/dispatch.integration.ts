@@ -5,6 +5,7 @@ import { manifestHash } from '../workbench-store/execution-manifest.ts';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { Pool,PoolClient } from 'pg';
 import { validExperimentUsage,type ExperimentUsage } from '@harniqo/client/runtime';
+import {reconcileUsagePage} from '@harniqo/client/experiment-ledger';
 import { acknowledgeRunnerStart, claimAssignment, completeAssignment, readAssignmentInput, reconcileRunnerAssignments, renewAssignment } from './dispatch.ts';
 
 // Exercise the operator settlement and correction path on both released attempts.
@@ -18,8 +19,10 @@ async function checkRetryCosts(c:PoolClient,org:string,project:string,id:string,
   await c.query("INSERT INTO harniqo.run_spend_holds(run_id,revision_id,state) VALUES($1,$2,'awaiting_bill')",[id,rule]);
   await c.query('UPDATE harniqo.project_spend_accounts SET held=3,awaiting_bills=1 WHERE revision_id=$1',[rule]);
   const read=async()=>{
-    const u=(await c.query<{value:ExperimentUsage}>('SELECT harniqo.experiment_usage($1,$2,0) AS value',[project,eid])).rows[0]!.value;
+    const {manifest,value:u}=(await c.query(`SELECT manifest,harniqo.experiment_usage($1,$2,0) AS value
+      FROM harniqo.experiment_manifests WHERE id=$2`,[project,eid])).rows[0];
     assert.ok(validExperimentUsage(u),JSON.stringify(u));
+    reconcileUsagePage(manifest,u);
     assert.equal(u.usage.attempts,2);
     assert.equal(u.usage.retries,1);
     assert.equal(u.usage.duration_known,2);
@@ -52,6 +55,8 @@ async function checkRetryCosts(c:PoolClient,org:string,project:string,id:string,
   assert.equal(adjusted.items[0]?.previous_amount,'1.14');
   assert.equal(adjusted.items[0]?.attempts[0]?.environment,'0.02');
   assert.equal(adjusted.items[0]?.attempts[1]?.environment,'3.000000000001');
+  console.log(JSON.stringify({scope:'M6-08 execution billing',pending:open.billing.held,
+    settled:first.billing.amount,corrected:adjusted.billing.amount,over_limit:adjusted.billing.over_limit}));
   const {report}=await manageSpend(c,'reconcile',scope);
   assert.equal(report.retry_included,'3.000000000001');
   assert.equal(report.billed,'3.020000000001');
@@ -71,7 +76,7 @@ export async function retryFixture(owner:Pool,id:string,epoch:string) {
   const pin=(await owner.query("SELECT id,program_sha256 FROM harniqo.verifier_revisions WHERE 'exact_text'=ANY(kinds)")).rows[0];
   const task={input_sha256:manifestHash([prompt,files]),verifier:spec.kind,verifier_sha256:manifestHash([condition,spec]),
     version_id:pin.id,version_sha256:pin.program_sha256};
-  const body={platform_epoch:epoch,budget:{spend:{currency:'USD'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
+  const body={platform_epoch:epoch,budget:{spend:{currency:'USD',per_run_hold:'3'}},draft:{experiment_id:eid,concurrency:1,retry_undispatched:true,max_spend:'3'},
     dataset:{id:dataset},tasks:[task],
     candidates:[{pin:{harness:'hermes',harness_version:'fixture',limits:{wall_time_seconds:60}}}],
     trials:[{ordinal:1,task:1,candidate:1,repetition:1,issues:[]}]};

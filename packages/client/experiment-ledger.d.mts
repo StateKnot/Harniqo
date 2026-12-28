@@ -9,6 +9,7 @@ export function reconcileProgress(execution:ExperimentProgress['items'],items?:R
 export function reconcileExecution(items:ReportTrial[],execution:ExperimentProgress['items'],
   totals:Pick<ExperimentUsage,'admitted'|'usage'>):void;
 export function validAttemptUsage(attempts:ExperimentTrialUsage['attempts']):boolean;
+export function reconcileUsagePage(manifest:ExperimentManifest,page:ExperimentUsage):void;
 export function reconcileTrial(manifest:ExperimentManifest,row:ReportTrial,status:ExperimentProgress['items'][number],
   bill:ExperimentTrialUsage,fees:VerificationCharge[]):void;
 export function reconcileLedger(document:unknown):void;
