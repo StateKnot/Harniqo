@@ -72,7 +72,10 @@ async function matrix(targets: Fixture['targets'], action: MatrixStep, source?: 
   const selector = action === 'RECHECK' ? '.experiment-rerun .experiment-matrix' : ':scope > .experiment-matrix';
   const plan = await wait(() => editor.querySelector(selector));
   if (!plan.textContent?.includes('20 项任务 × 3 个候选 × 3 次重复，共 180 项试验')) throw new Error();
-  const pins = Array.from(plan.querySelectorAll(':scope > details pre'), p => JSON.parse(p.textContent!));
+  // Candidate configuration and task versions are separate disclosures.
+  const pins = Array.from(plan.querySelectorAll(':scope > details > details > pre'), p => JSON.parse(p.textContent!));
+  const tasks: { id: string }[] = JSON.parse(plan.querySelector(':scope > details > pre')!.textContent!);
+  if (tasks.length !== 20 || new Set(tasks.map(t => t.id)).size !== 20) throw new Error();
   if (pins.length !== 3 || !Object.entries(targets).every(([h, id]) => pins.some(p =>
     p.harness === h && p.deployment_id === id && p.stage === 'preview'))) throw new Error();
   if (action === 'BASELINE') {
@@ -91,7 +94,8 @@ async function matrix(targets: Fixture['targets'], action: MatrixStep, source?: 
     rows.forEach((row, offset) => {
       const cells = Array.from(row.cells, cell => cell.textContent);
       const n = 30 * i + offset;
-      if (cells[0] !== String(n + 1) || !cells[2]?.startsWith(String(Math.floor(n / 3) % 3 + 1) + ' · ')
+      if (cells[0] !== String(n + 1) || cells[1] !== tasks[Math.floor(n / 9)]?.id
+        || !cells[2]?.startsWith(String(Math.floor(n / 3) % 3 + 1) + ' · ')
         || cells[3] !== String(n % 3 + 1) || (action === 'BASELINE' && !cells[4]?.includes('发布阶段不匹配'))) throw new Error();
       keys.add(JSON.stringify(cells.slice(1, 4)));
     });
