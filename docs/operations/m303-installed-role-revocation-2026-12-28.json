@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-28",
+  "task": "M3-03",
+  "related_tasks": [
+    "M1-04"
+  ],
+  "cases": [
+    "AC-10"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "03306f0f284be57f527c816403cefee6fc9b5d6d",
+  "environment": {
+    "desktop": "Temporary macOS arm64 internal installation 0.1.0, fresh profile and disposable site per attempt.",
+    "server": "Designated Ubuntu amd64 host. LAN HTTP discovery and HTTPS OIDC. Separate HTTPS API via loopback SSH forwarding with original hostname and certificate. Isolated PostgreSQL, object store, worker, mTLS connector and native Docker Hermes.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "provider": "Controlled HTTPS responder requesting one synthetic file. No paid inference.",
+    "live_platform_changed": false
+  },
+  "procedure": [
+    "Use an isolated project and the integration member. Exercise the installed approval controls with a single synthetic file, a checked Run, Attempt and operation digest, and a fresh terminal confirmation from the test operator (Codex) for a denial attempt.",
+    "A test-only Fastify preHandler runs the existing bootstrap approval-permission revoke command once on the real deny POST before the authorization check. The ordinary route, decision service and database functions execute unchanged. The fixture logs HTTP status in onResponse. No hook in the shipped API.",
+    "First two probes retained deployment management access through a pre-existing setup command. For the final probe, remove this separate grant before starting the test API and require the precise initial membership flags from PostgreSQL. Match final receipt to the same Run, Attempt, digest and database row."
+  ],
+  "prior_failed_fixtures": {
+    "count": 2,
+    "http": 202,
+    "confirmed_decision": "denied",
+    "artifacts": 0,
+    "explanation": "The second fixture removed a redundant grant but its underlying setup still granted deployment management. The independent can_approve bit was cleared. The second final snapshot explicitly confirmed can_manage_deployments remained true. As documented for legacy grants, either bit is sufficient with read permission. Neither probe qualifies as a full withdrawal.",
+    "decision_checks": "apps/control-plane/workbench-store/046-output-approvals.sql, decide_output and sync_output",
+    "private_db_sha256": [
+      "601a4961e1b99d8582689ef611efc9245318edd2ad17a99441556ff308b69371",
+      "4cb13151629f5bf87a7d6a3485be5528951058f3074b07eb6712786cb72b4ae2"
+    ]
+  },
+  "observed": {
+    "before": {
+      "can_read": true,
+      "can_approve": true,
+      "can_manage_deployments": false
+    },
+    "after": {
+      "can_read": true,
+      "can_approve": false,
+      "can_manage_deployments": false
+    },
+    "http": 403,
+    "visible_access_denial": true,
+    "stale_actions_removed": true,
+    "submission_count": 1,
+    "native_attempts": 1,
+    "approval_audit": [
+      "pending",
+      "expired"
+    ],
+    "actor_recorded": false,
+    "claimed": false,
+    "received": false,
+    "artifacts": 0,
+    "events": 12,
+    "last_sequence_matches": true,
+    "final_chat": "succeeded",
+    "reply_matched": true,
+    "seconds": 61.11,
+    "released_attempts": 1,
+    "temporary_resources_cleaned": true
+  },
+  "roster_change": {
+    "source": "d6a0ec4af8dec6592eeb5cc0afe4541dcdef475a",
+    "verification": "Renderer regression failed with missing legacy grant explanation. After the UI change, renderer and test type checks plus the hidden Electron configuration-editor suite passed. Existing deployment management is labeled as including file approval. Saving new roles replaces it. No change to grant policy."
+  },
+  "private_sha256": {
+    "installed_asar": "cc2ba91d6b7412c4af0c937144bdac1e7fb306cc041d8b6019e9692c63eb8057",
+    "receipt": "56efe4d804b1be3ba26a42383ac58adc1479b0933856070c8351baab12b1ef27",
+    "fixture": "8f0d13ce3e5f961d8c3426d1bd16fbdd1372feb264612b118953ecb119b3fd9d",
+    "fixture_http_lines": "6f03f0767140ce32b79e81d890a8d53637e47238103ddd4b2b566650ff69df58",
+    "final_database": "7d93a552b5e8b7948f477ae843979dbb1b53cf72b0f0de893d39a860768f081c",
+    "renderer_before": "1ff2c419194a89f5b926f59fe4fe1c05622fabb7ab790c451dba0bd0b38ba3ab",
+    "renderer_after": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  },
+  "limits": "One in-flight deny request with the permission change committed before the decision check. Does not cover a later change between approval and delivery, a real provider, Windows/Linux, permanent cutover, or an installed version of the later roster change."
+}
