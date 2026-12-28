@@ -113,6 +113,7 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       verifyManagedPreparations(admin,runtime!,ownerUrl));
     const expected = {
       id: deployment, name: 'Hermes', harness: 'hermes', organization_id: scope.organizationId,
+      can_upload: false,
       project_id: scope.projectId, session_id: session, deployment_revision_id: request.deployment_revision_id,
       configuration_revision_id: request.configuration_revision_id, input_snapshot_id: request.input_snapshot_id,
       budget_policy_id: request.budget_policy_id,
