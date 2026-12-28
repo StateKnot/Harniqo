@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-28",
+  "task": "M3-02",
+  "related_tasks": [
+    "M4-07",
+    "M4-04",
+    "M4-03",
+    "M2-07"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-09",
+    "AC-11",
+    "AC-15",
+    "AC-16"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "ed2cdd2bb0d04b9394eb765343fb2b12a0a1a318",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "scope": "Installed macOS arm64 internal bundle, Node 24.22.1 and Electron 45.2.1. Existing LAN HTTP discovery and HTTPS sign-in. TLS workbench through loopback SSH forwarding to a disposable project on the designated Ubuntu host. Two dedicated native services, fixture catalog, real worker and connectors, PostgreSQL and object storage. Controlled streaming provider; no paid inference or model identity claim.",
+  "runtimes": [
+    {
+      "harness": "octop",
+      "version": "1.0.3b1",
+      "image": "sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7"
+    },
+    {
+      "harness": "opencode",
+      "version": "1.19.5",
+      "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c"
+    }
+  ],
+  "inputs": {
+    "path": "examples/evaluation/comparison/orders.txt",
+    "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "uploads": 1,
+    "identical_bytes_verified_in_both_previews": true
+  },
+  "checks": [
+    "Main-process and test TypeScript checks passed. All nine smoke submission tests passed. Temporary user installation verified against its ASAR digest.",
+    "Cancelled the first streaming turn using the desktop stop button. Selected the order file through the native picker on the next turn. Observed a terminal continuation refusal with no second Octop inference.",
+    "Used the recovery shortcut, selected the public file and original prompt, supplied a summary, reserved the fresh OpenCode target, verified the populated draft and attachment, then submitted through the form. The controlled endpoint requested a native read of the issued path and computed totals from the five returned CSV rows.",
+    "Compared each desktop Run ID to the database. Verified branch source Run, target session and Run, distinct workspaces, sessions, runtime instances and snapshot IDs. The target prompt matched the summary and original prompt joined with two line breaks. The two snapshot references resolve to the same file digest.",
+    "Fresh login reopened the target's latest Run, matched its ID and exact text, and verified its input preview again. No new commands."
+  ],
+  "runs": [
+    {
+      "harness": "octop",
+      "state": "cancelled",
+      "events": 7,
+      "seconds": 16.06,
+      "authorized_native_attempts_released": 1
+    },
+    {
+      "harness": "octop",
+      "state": "failed",
+      "reason": "continuation refused",
+      "events": 4,
+      "seconds": 10.81,
+      "authorized_native_attempts_released": 0
+    },
+    {
+      "harness": "opencode",
+      "state": "succeeded",
+      "events": 10,
+      "seconds": 11.98,
+      "authorized_native_attempts_released": 1,
+      "reply": "East=55,West=60"
+    }
+  ],
+  "totals": {
+    "desktop_submissions": 3,
+    "after_reopening": 0,
+    "stop_commands": 1,
+    "attempts": 3,
+    "distinct_attempts": 3,
+    "distinct_sessions": 2,
+    "distinct_workspaces": 2,
+    "distinct_runtime_instances": 2,
+    "provider_markers": [
+      "chunk",
+      "closed",
+      "read",
+      "validated"
+    ],
+    "event_counts_equal_last_seq": true
+  },
+  "retained_failures": [
+    "Two earlier sites each recorded only a cancelled Octop turn. The native picker timed out before upload. The third run used the scoped macOS accessibility fallback to confirm the repository fixture after the background shortcut failed.",
+    "Two FORBIDDEN records appeared across both successful logins. Historical error logs do not identify the route. No inference about their origin from the response status alone."
+  ],
+  "limits": [
+    "Dedicated handoff only. Managed branches, other clients, separate Octop SDK and delegated operation remain independent gates.",
+    "No modification to the persistent site or the user's installed client. No external service, signed distribution, physical isolation, AgentOS model identity, billing, reviewed release or formal three-way comparison claims."
+  ],
+  "cleanup": "All three test sites returned clean. Loopback tunnel and the temporary Mac installation were removed. Private receipts remain outside Git.",
+  "private_sha256": {
+    "installed_receipt": "d3dacbb85d7b0131bdf35b06ab875c384d9dead954e22ffb0bf114c609bd562f",
+    "asar": "91e53cb32f0524fd720f13c8f687c9aee30caa1c4f6d95b3ab56c628918ec115",
+    "smoke_tests": "0e49a58d1d0a67fe015e07621d765aae97d1439fe077c877ec2fd5f6fe581478",
+    "both_picker_failure_receipts": "6841881a6cfa0e7cdd8d2810ef01f048f15cfd1ecc072f47f8f8cca7ec3c89cc",
+    "first_cancel_only": "29640f3b93aaba7f45fd9218a3d6ae73fc0e45be8d207394ed54a9f469f16455",
+    "second_cancel_only": "2e08ff973f607911d6a8b6828d1def9d961a63b04ec5f0d6f6fb035cbc675d6c",
+    "handoff_receipt": "5f4341ddca4e0dd07fbace0a11681b7b39227b5fda12ca3e3e492f94d3d74dde",
+    "restore_receipt": "b33c23a116e2a578305ff1a2b67bc6134f09bb63743bc0a884486171c26d81c5",
+    "database": "bab2a1880881730b9c0e3f2b78ed8ad9a9885710b1c25f8992e586d379e37c4e",
+    "branch": "5dce9f836652addc2cb4a062aa9431f2b4e49f7281a09b02cc3317ecb5c651ed",
+    "worker": "79dc4fa1a5edd0543515545ef3c07553e7894e65d0aa15b7beea4aac8291ad5b",
+    "api": "a4b257540e09da1cd842f4b06740f787366c7fe3f3b16bd445f83cac9040cd59",
+    "aggregate": "094d53b2a9525425e36591cc115bde16a8885fa930165f35fb2fe1a888f7f320",
+    "provider": "9eee15b8d984a4680621eeefe240102c6c36db78645352db2d5f2cc2042187c9",
+    "markers": "20058a5c098e1732dc50c6b9c5b359a9cf735438a1280f4137eb59b466b404f0",
+    "lifecycle": "714855f5c44d54c25c4dfdd4406e530bfb70f7e036c94e55e187124f313ed918"
+  }
+}
