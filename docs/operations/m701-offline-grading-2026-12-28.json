@@ -1,0 +1,43 @@
+{
+  "tasks": [
+    "M7-01",
+    "M6-05"
+  ],
+  "cases": [
+    "AC-23",
+    "AC-20"
+  ],
+  "phase": "集中验收中的执行包与评分通道子项",
+  "date_utc": "2026-12-28",
+  "source": "cc14254f56f141815134d25a83487a11f7a57779",
+  "initial_source": "5ebbe4f045ed4de12f68bf80c58a2b41ef069b18",
+  "environment": "macOS arm64 上的 Docker Linux amd64 转译，Debian 12，CPython 3.12.16，Git 2.39.5，Node 24.22.1，pnpm 11.5.2。准备依赖时联网，后续构建和独立安装均为 --network none 的一次性非 root 容器。",
+  "base": "python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+  "runner": {
+    "release": "cc14254f56f141815134d25a83487a11f7a57779-runner",
+    "sha256": "425ee50a80c040e1f98a1a6305af1f2f6314627694ee8513ac96bde443e39d40",
+    "installer_sha256": "d60a8b7a4fe5c48ad67a24065093dbe18be3c91959841c1ead4e5ff01af36b00",
+    "runtime_sha256": "cc5c41da0fa8a02bac876408ed2ad013bff639ef879c8eb74d5d2c216c74154b"
+  },
+  "results": [
+    "首次只带 pnpm store，锁文件策略核验尝试请求仓库，持续 DNS 失败，停止了本次构建中的重试。联网准备核验 213 项后，同一提交携带 pnpm 原生核验缓存可断网构建。未跳过锁文件或供应链策略。",
+    "修复版只带 store 时，build-runner --offline 返回 ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION 与缓存提示，未生成发行目录。带两处缓存后构建成功。文档片段在预热的隔离环境执行通过。",
+    "空白容器只挂载只读执行包，验证安装器、清单、运行文件集合及各摘要，安装到 /opt/harniqo，核对 release.json、Node 版本、模块导入和评分 CLI。回归通过 test_digest_anchored_closure。",
+    "使用安装包的 grading_slot.seed 生成 builtin、documents、code、browser、judge 五类初始化文件，逐个核对固定程序摘要。仅 builtin 通过 Node exchange 与 Python guest.serve 在 Unix 套接字上实际评分。",
+    "合成订单用例使用 Starter 的文字规则和新建身份，正确结果 matched 得 1，错误结果 text_mismatch 得 0，评分材料摘要异常返回 VERIFIER_MATERIAL_MISMATCH 且无分。三次均核对 Trial、执行 Attempt 和评分 Attempt。",
+    "首轮误将错误程序摘要也预期为可评分材料。按 Guest 版本检查修正测试，确认错误程序摘要被拒绝、连接中止且未出分。保留失败记录。LinuxKit 的停用虚拟网卡与 bonding_masters 使初始检查脚本提前终止，调整容器前检核对无启用的非回环网卡且 IPv4 路由为空。生产 VM 的网卡检查未修改。"
+  ],
+  "private_logs_sha256": {
+    "offline-build1.log": "e390d7258138e5afff166e9e2a64a42836dcd8b2a54cb7c1f0a539f58d02b6d4",
+    "offline-store.log": "d459102da2cd5a372e12943ff461106cc72a492a75be758fbf2d6207fe3ce1b6",
+    "warm-store.log": "371bfa9cd06ef1ef7e7a8eb9bccec410669b8a755b5c11813424db09a68adcda",
+    "offline-fixed.log": "1890443f6caca2c34a46efb5e87b44c0c607de3594e068f3a6706579fff142c8",
+    "offline-docs.log": "452167f5e35d4df8cf533e8f262b981ce64015e4ae1e25bdbac1ba96a70618e9",
+    "install-grade3.log": "f9fc2c37f4ea03f5a7086df2c64d418259b11ecadafee5a0edc9ab972e1280c4",
+    "fixed-installed.log": "79a70a52a1af37e4308f57efe3877ee5548e80f6c963692cda3aa779c9eedd7c"
+  },
+  "limitations": [
+    "仅验证本地执行包及受控通信。未使用系统启动、KVM、真实串口、浏览器、Judge 服务或实际项目账本。没有给既有三个试验补写结果。",
+    "两条服务器连接超时，无法确认原临时环境回收。下一项按 M6-05/06 回读并验证实际独立评分与用量。M7-01 和 M6-05 仍为 IMPLEMENTED，原生 Ubuntu 离线控制节点、自有及外部身份、对话和实验待验。"
+  ]
+}
