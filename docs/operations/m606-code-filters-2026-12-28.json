@@ -1,0 +1,22 @@
+{
+  "tasks": [
+    "M6-06",
+    "M6-05"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "09de3daebc407ff4e12b56c33415a4a0857fbc35",
+  "phase": "集中验收 · AC-18 报告追溯子项",
+  "environment": "macOS arm64，Node 24.22.1，Electron 隐藏窗口和受控 IPC，180 条合成试验。",
+  "change": "批测结果按主评分中的代码用例失败原因筛选。输出不符、运行出错、执行超时、输出超限各按试验去重。人审页与试验详情使用相同的有序中文结果，不显示隐藏用例输入或答案。",
+  "checks": [
+    "改动前用例报告缺少按失败原因筛选。",
+    "合成试验 2 含一次通过、两次超时和一次输出不符。按执行超时与输出不符分别命中同一条试验，切换其他候选显示 0 条，返回全部候选后可重新定位。原报告分母仍为 180。",
+    "该试验另有附加评审异常，未替代主评分。打开同试验人审，与报告按序核对 4 个用例结论。",
+    "tsconfig.renderer.json 和 tsconfig.test.json --noEmit 通过，完整 test-configuration-editor.mjs 通过。"
+  ],
+  "private_logs_sha256": {
+    "before": "fe1932dacc680ac9e200d30ae4745197808418015c9162c69ab9cc0f15d66e60",
+    "after": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  },
+  "remaining": "不计作 180 项正式基线、安装版或真实 x86_64 评分 VM 验收。未改用户安装包和常驻服务。"
+}
