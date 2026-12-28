@@ -18,7 +18,8 @@
     "transport_sha256": "c0b5cf1db78a54516ee765cdd2d5aa5b7a17c498e4a19a93d3d8404ecd16ef9c",
     "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
     "build_source": "a344049183f62087d271150770391abbf00e8d73",
-    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 17 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 17 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release.",
+    "site": "指定 Ubuntu amd64 主机，使用独立的 PostgreSQL、对象存储、测试身份、HTTPS 工作台和临时原生部署。三个托管候选使用预览清单和受控 OpenAI 兼容流。"
   },
   "failures": [
     {
@@ -57,5 +58,93 @@
     "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
     "build_source": "a98fab53c329b5af5182421f70988230f8fb2b3a",
     "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 16 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
-  }
+  },
+  "source": "8aca74425e885057e391d270da5586d9d337f67c",
+  "controlled": {
+    "case": "wrong_model_rejected",
+    "request_model": "qwen3.8-flash",
+    "substituted_model": "different-model",
+    "per_target": {
+      "hermes": {
+        "events": [
+          8,
+          6
+        ],
+        "matched_served_model_rows": [
+          0,
+          0
+        ]
+      },
+      "openclaw": {
+        "events": [
+          8,
+          6
+        ],
+        "matched_served_model_rows": [
+          1,
+          0
+        ]
+      },
+      "opencode": {
+        "events": [
+          8,
+          6
+        ],
+        "matched_served_model_rows": [
+          1,
+          0
+        ]
+      }
+    },
+    "per_pair": {
+      "status": [
+        "succeeded",
+        "failed"
+      ],
+      "expected_first_reply": true,
+      "substituted_output_exposed": false,
+      "second_diagnostic": "model_mismatch",
+      "reopened_expanded_category": "model_mismatch",
+      "contiguous_events": true,
+      "attempts": [
+        1,
+        1
+      ],
+      "matching_requests": [
+        1,
+        1
+      ],
+      "artifacts": [
+        0,
+        0
+      ],
+      "permission_denied_http": [
+        403,
+        403
+      ],
+      "same_key_same_run": [
+        true,
+        true
+      ]
+    },
+    "test_resources_released": true,
+    "private_sha256": {
+      "store": "af77cdb2606c41b618b06595cf44fd933d55b1de9d1430382e8519798df1a367",
+      "provider": "b58d62a833704790ff3a6fe1392fdc1859b66578e72d5d3a152f3865f17a5ead",
+      "runs": "c1568f0f1f621b954ef2cf9c0f173bc7c0443ebfbb34b4342e9e8b2c19e1313d",
+      "driver": "b6e79b35e36ca886341ec666561ce10641044d459e9dbe63743f2d4dee4d0282",
+      "setup": "ad4376c78430371bccc933630292d7353d8f18ee1aa8836e23965a8e1fbfbf18",
+      "response": "1a6fbad927b62d0414b902fa0ab341c8fd8c030cc24aab282a271f5c50bdb0cc",
+      "registration": "a80766880292fcf9a90712ec170634874b382fb38a3d2a55ab925942fc8f1096"
+    }
+  },
+  "regression": [
+    "macOS arm64 下控制面类型检查、164 项适配器、连接器、部署与准入回归通过。最初 4 项拒绝过期镜像清单，复核归档并更新摘要后通过。",
+    "桌面端测试编译与失败恢复快照用例通过。11 上分别用旧版和新候选镜像执行 17 项 Hermes 模型测试，均未跳过。"
+  ],
+  "limits": [
+    "三套真实原生服务接受控模型响应。匹配记录数只统计 served_model 等于请求模型的行。Hermes 正常轮未匹配，实际模型待核。失败标记仅用于归类，不能证明成功或实际模型。",
+    "读取展开的工作台任务历史。没有用这版重新验收 Mac 安装包、外部服务或真实模型。前一版 AgentOS 证据仅确认模型组，不能证明底层推理型号。",
+    "每次响应最多缓存 2 MiB，校验通过后才交给运行时。未验首字延迟、生产隔离或正式准入。更新前需要按顺序执行数据库迁移至 136，排空并重建受影响的部署。"
+  ]
 }
