@@ -1,0 +1,49 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": {
+    "M4-07": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "cases": [
+    "AC-15",
+    "AC-18",
+    "AC-19"
+  ],
+  "phase": "集中验收",
+  "qualification_passed": false,
+  "source": "bd564898a670280668fd56f55e7121fbacbb327b",
+  "prior_ci": {
+    "task": "M4-07",
+    "job": "https://github.com/StateKnot/Harniqo/actions/runs/52343905836/job/161893968344",
+    "head": "3d43c080104015508bf83b350f4003dd2579f7b9",
+    "checkout": "ba2b42b7133b69f2549354fc181234978f2fa8e3",
+    "same_tree": "286a023722265876de064a64b493deff2cbfcc0a",
+    "environment": "GitHub Actions Ubuntu 24.04",
+    "result": "兼容作业通过。核对作业日志、检出提交及两份 Git 树。版本演练 5 项，适配器与故障用例 177 项，数据库执行 1 项，恢复 30 项，监控及路由 2 项。各组均无失败或跳过。受控回归，未核准原生组合。该作业早于本轮修改。"
+  },
+  "environment": "macOS arm64，Node 24.22.1，本机离线清单及临时目录，隐藏 Electron 窗口与受控响应。未更新日常安装包。",
+  "before": [
+    "联合验收缺少启动前的版本与模型矩阵核对，原离线入口仅支持执行后核账。初版测试错误引入 CommonJS 工程的测试源码，改为调用控制面规划器后确认新预检命令缺失。",
+    "固定重跑只显示候选、配置或环境改变。受控用例未能识别候选 2 及其变化。"
+  ],
+  "checks": [
+    "兼容矩阵和离线对账 21 项通过。覆盖审核摘要、原清单、平台配置、镜像、模型、权限、记忆、试验坐标、预算以及脱敏导出内容不一致时的拒绝。180 个计划位置中排除 3 项，核算 177 项，保留 180 分母。另行核对合成重跑和五种可靠性样本。",
+    "桌面主进程、测试、渲染器及客户端库类型检查通过。工作台首次 62/63，本机回环授权回调失败。允许本机回环后同一套测试 63/63。版本固定与单任务三类草稿检查通过。",
+    "Electron 核对固定重跑受阻时仅列候选 2，显示模型、版本变化及资源限制，禁止保存，取消后保留原清单。恢复原配置后复查不残留旧提示。Vite 提示有构建块大于 500 kB。"
+  ],
+  "limits": [
+    "本轮对指定主机的直连与备用 SSH 均超时。M6-04 的原生探索实验未重发，最后独立评分、账单和临时环境清理尚未回读。",
+    "预检由验收人员离线执行，不会改变普通实验策略。尚无三个同源正式候选的合格矩阵。本轮未调用模型、未产生实验费用，未在安装版核对新界面，未执行真实基线、重跑或独立故障实验。"
+  ],
+  "private_log_sha256": {
+    "red.log": "023b450ef9c5ff91e48d5def515e0f331ef6feb790826dbca77e90975d542628",
+    "preflight-red.log": "af9cfdcaa5ce01d8ea9b529ddb87b89f94a93a64be51a6af04a705c63fc9108c",
+    "matrix-scale-final.log": "dbb168503181fff5b45f04cb1287f3f8e28c9622841d8fe7241abdfbb873a354",
+    "desktop-test.log": "c8f385ffcd0db88f5a03d0ee1b21ff7a49258b9c4909f4d6c9981981262ea479",
+    "mac-workbench.log": "883cfc30d5ae5c3c5a08c4bc639d49c636aeb060b92278e298dae6d64f86c757",
+    "rerun-before.log": "26400c0dad75b85fc383fca06d21ce13ee2c950c97cd23e7656f349c7e6c8fc8",
+    "rerun-after.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "renderer-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
