@@ -622,8 +622,13 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event,args,window.webContents,window.webContents.mainFrame,1);
     const owner=window;
     return workbench?.experiment(args[0],async name=>{
+      // A packaged export drill still requires the native save sheet. Suggest
+      // its private profile so it doesn't leave reports in the user's Downloads.
+      const file=suggestedDownload(name);
+      const defaultPath=smoke && /^orders-(?:export|withdraw):/u.test(process.env.HARNIQO_SMOKE_COMPARISON_DRILL??'')
+        ?path.join(app.getPath('userData'),file):file;
       const result=await dialog.showSaveDialog(owner,{title:name.startsWith('harniqo-audit-')?'保存实验对账报告':name.startsWith('harniqo-experiment-')?'保存脱敏实验清单与报告':
-        name.startsWith('harniqo-trace-')?'保存脱敏试验轨迹':'保存评分证据',defaultPath:suggestedDownload(name),
+        name.startsWith('harniqo-trace-')?'保存脱敏试验轨迹':'保存评分证据',defaultPath,
         filters:[{name:'JSON',extensions:['json']}],buttonLabel:'保存'});
       return result.canceled||owner.isDestroyed()?undefined:result.filePath;
     }) ?? {ok:false,error:'sign_in_required'};

@@ -6,7 +6,7 @@ import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
 type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE'
-  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE';
+  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE' | 'CANCEL_SAVE' | 'EXPORT' | 'AUDIT' | 'TRACE' | 'WITHDRAW';
 
 export function checkOrderRates(rows: string[][], names: string[]) {
   const expected = ['全部', ...names].flatMap((name, i) =>
@@ -101,7 +101,7 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     .find(Boolean);
   if (!manifest) throw new Error();
   if (source) {
-    if (step === 'PREFLIGHT' || (step === 'SCORES' && index === 1)) {
+    if (tag === 'orders-export' || tag === 'orders-withdraw' || step === 'PREFLIGHT' || (step === 'SCORES' && index === 1)) {
       if (source.id !== experimentId || source.sha256 !== manifest) throw new Error();
     } else if (source.id === experimentId || source.sha256 === manifest
       || !summary.includes('重跑来源 · ' + source.id) || !summary.includes('原清单 SHA-256 · ' + source.sha256)) {
@@ -145,6 +145,26 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   if (step === 'REPORT') {
     const measures = all(rates, 'tbody tr').map(r => all(r, 'th,td').slice(0, 4).map(x => x.textContent));
     return { experimentId, manifest, measures, names: pins.map(p => p.name), candidates: pins.map(p => p.harness) };
+  }
+  if (step === 'EXPORT' || step === 'CANCEL_SAVE' || step === 'AUDIT' || step === 'TRACE' || step === 'WITHDRAW') {
+    const trace = step === 'TRACE';
+    const label = trace ? '脱敏轨迹' : step === 'AUDIT' ? '对账报告' : '清单与报告';
+    const button = await wait(() => all(trace ? rows[index]! : panel, 'button:enabled')
+      .find(b => b.textContent === '导出' + label));
+    const box = button.parentElement!;
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (!navigator.userActivation.isActive) throw new Error();
+    button.click();
+    const expected = step === 'CANCEL_SAVE' ? '已取消保存。' : label + '已保存。';
+    return wait(() => {
+      const message = box.querySelector('[role=status]')?.textContent;
+      if (step === 'WITHDRAW') {
+        if (message === label + '已保存。') throw new Error();
+        return !box.isConnected && panel.textContent?.includes('暂无可读取的项目。') && !panel.textContent.includes(experimentId);
+      }
+      if (box.querySelector('[role=alert]') || !box.isConnected) throw new Error();
+      return message === expected;
+    }, 135000);
   }
   if (step === 'COMPARE') {
     await click('对比历史实验');
@@ -248,7 +268,7 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   const { measures, names, ...report } = await step('REPORT');
   checkOrderRates(measures, names);
   const totals = measures.slice(0, 2).map((row: string[]) => row.slice(1));
-  const comparison = fixture.source && await step('COMPARE');
+  const comparison = (fixture.tag === 'orders-pair' || fixture.tag === 'orders-rerun') && await step('COMPARE');
   if (process.env.HARNIQO_SMOKE_ORDER_SCREENSHOTS === '1') {
     window.showInactive();
     try {
@@ -272,6 +292,19 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   for (const [i, row] of usage.entries()) {
     if (row.failure) throw new SmokeFailure('HARNESS_ORDERS_USAGE_' + row.failure + '_' + i);
   }
-  return { ...report, totals, replies, costs, usage, ...(comparison && { comparison }),
+  const dialogs: Step[] = [];
+  if (fixture.tag === 'orders-export' || fixture.tag === 'orders-withdraw') {
+    const actions: Step[] = fixture.tag === 'orders-withdraw' ? ['WITHDRAW'] : ['CANCEL_SAVE','EXPORT','AUDIT','TRACE'];
+    window.showInactive();
+    try {
+      for (const action of actions) {
+        if (await step(action, action === 'TRACE' ? 2 : 0) !== true) throw new SmokeFailure('HARNESS_ORDERS_DIALOG');
+        dialogs.push(action);
+      }
+    } finally {
+      window.hide();
+    }
+  }
+  return { ...report, totals, replies, costs, usage, ...(comparison && { comparison }), ...(dialogs.length && { dialogs }),
     submitted: fixture.tag === 'orders-submit' || fixture.tag === 'orders-rerun' };
 }
