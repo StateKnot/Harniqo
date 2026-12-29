@@ -3,7 +3,7 @@ import { SmokeFailure } from './policy';
 import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
-type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'REPLY';
+type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'REPLY' | 'COSTS' | 'USAGE';
 
 // Runs inside the packaged renderer. Only START may dispatch work. Reading a
 // previous run never publishes, confirms or starts an experiment.
@@ -109,6 +109,38 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
   if (totals.length !== 2 || !totals.every(row => row.length === 3 && row.every(v => v?.startsWith('3 / 3')))
     || rows.length !== 3) throw new Error();
   if (step === 'REPORT') return { experimentId, manifest, totals, candidates: pins.map(p => p.harness) };
+  if (step === 'COSTS') {
+    await click('核对各候选费用');
+    const costs = await wait(() => panel.querySelector('table[aria-label="各候选费用"]'));
+    const bills = all(costs, 'tbody tr');
+    if (bills.length !== pins.length) throw new Error();
+    return bills.map((bill, i) => {
+      if (bill.querySelector('bdi')?.textContent !== pins[i].name ||
+        !bill.textContent?.includes('已受理 1 项')) throw new Error();
+      return { harness: pins[i].harness, settlement: bill.querySelector('strong')!.textContent };
+    });
+  }
+  if (step === 'USAGE') {
+    await click('查看实验用量与费用');
+    const usage = await wait(() => panel.querySelector('.experiment-usage table'));
+    const items = all(usage, 'tbody tr');
+    if (items.length !== pins.length) throw new Error();
+    return items.map((item, i) => {
+      const [attempt, grade] = all(item, 'details');
+      if (item.querySelector('td')?.textContent !== String(i + 1) ||
+        attempt?.querySelector('summary')?.textContent !== '1 次尝试' ||
+        !grade?.querySelector('summary')?.textContent?.startsWith('客观评分')) throw new Error();
+      for (const detail of [attempt, grade]) detail.querySelector('summary')!.click();
+      const line = (root: HTMLElement, prefix: string) =>
+        all(root, 'p').find(p => p.textContent?.startsWith(prefix))?.textContent;
+      const tokens = line(attempt, '输入 ');
+      const verification = line(grade, '评分 ID · ');
+      const estimate = line(attempt, '估算 · ');
+      if (!tokens || !verification || (pins[i].rate_version
+        ? !estimate?.endsWith('价格版本 ' + pins[i].rate_version) : !!estimate)) throw new Error();
+      return { harness: pins[i].harness, tokens, verification, estimate: estimate ?? null };
+    });
+  }
   const row = rows[index]!;
   const cells = all(row, ':scope > tr:first-child > td').map(c => c.textContent);
   if (!cells[1]?.includes(' / ' + pins[index].name + ' / 1') || cells[2] !== '评分通过'
@@ -135,5 +167,7 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   const report = await step('REPORT');
   const replies = [];
   for (let i = 0; i < 3; i++) replies.push(await step('REPLY', i));
-  return { ...report, replies, submitted: fixture.tag === 'orders-submit' };
+  const costs = await step('COSTS');
+  const usage = await step('USAGE');
+  return { ...report, replies, costs, usage, submitted: fixture.tag === 'orders-submit' };
 }
