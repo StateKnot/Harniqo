@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
+import { PassThrough } from 'node:stream';
+
+test('installed stop drill cannot advance on a witness for a different phase or Run', async () => {
+  const run = randomUUID();
+  const check = async (response:string) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const waiting = waitForStopWitness('released', run, input, output);
+    assert.equal(output.read().toString(), 'HARNIQO_STOP_WITNESS=released '+run+'\n');
+    input.end(response+'\n');
+    await waiting;
+  };
+  await check('released '+run);
+  await assert.rejects(check('active '+run), /STOP_WITNESS/);
+  await assert.rejects(check('released '+randomUUID()), /STOP_WITNESS/);
+});
 
 test('a lost acceptance can only be recovered by looking up the original command on the same session', async () => {
   const env = { HARNIQO_SMOKE: '1', HARNIQO_SMOKE_ACK_DRILL: 'submit',
@@ -185,6 +201,10 @@ test('installed approval drills require one dedicated deployment and an isolated
 
 test('stop drills name the exact runtime and cannot mix with approval or ordinary submissions', () => {
   const env = { HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID() };
+  const guarded = {...env, HARNIQO_SMOKE_STOP_WITNESS:'1'};
+  assert.throws(()=>nativeDrill(guarded), /CONFIGURATION_INVALID/);
+  assert.throws(()=>nativeDrill({...guarded,HARNIQO_SMOKE_HERMES_DRILL:'allow-aabbccdd'}), /CONFIGURATION_INVALID/);
+  assert.ok(nativeDrill({...guarded,HARNIQO_SMOKE_HERMES_DRILL:'cancel-aabbccdd'})?.witness);
   const drill = (tag:string,extra={}) => nativeDrill({...env,HARNIQO_SMOKE_STOP_DRILL:tag,...extra});
   for (const harness of ['opencode','openclaw']) {
     const tag = harness + '-aabbccdd';

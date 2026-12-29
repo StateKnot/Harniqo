@@ -39,6 +39,24 @@ Keep the response pending long enough for the second sign-in.
 3. Match the UI event count with the terminal read below and independently verify one command, Attempt,
    native invocation and provider request per marker. A controlled provider tests recovery only.
 
+## Installed stop and delayed output
+
+Use the installed cancellation drill on an isolated, pinned deployment with a delayed test responder.
+Set `HARNIQO_SMOKE_STOP_WITNESS=1` and use a fresh eight-digit lowercase hex tag for each target.
+Use `HARNIQO_SMOKE_HERMES_DRILL=cancel-<tag>` for Hermes or `HARNIQO_SMOKE_STOP_DRILL=<harness>-<tag>`
+for OpenClaw and OpenCode. The private driver has 60 seconds per checkpoint. It must read the Run ID
+from the installed process and echo the text following `HARNIQO_STOP_WITNESS=` only after these checks.
+
+* For `active <run>`, independently match an in-flight native request, deployment, tag, Run and active Attempt.
+  The client rechecks the running state and exact prompt before clicking Stop.
+* For `released <run>`, verify the terminal stop proof against the same writer and assignment, release
+  and cancelled state. Compare the output, events and workspace before and after the delayed response.
+  Confirm that no subsequent task started during the observation. Only then allow the follow-up.
+
+Preserve the independent observations. The desktop checkpoint alone only establishes ordering.
+Recheck both terminal Runs, session continuity, the delayed marker's absence, and no overlapping writers.
+Record logical turn, process tree and VM stop guarantees separately.
+
 ## Check project access for the same Runs
 
 Use the submitting member for the terminal recheck below. Record each Run and its session, project, workspace, native identifiers, release, provider request and Attempt before revoking access. Confirm the submission and restore receipts refer to the same Run. Preserve the first check and the results after the permission change separately.

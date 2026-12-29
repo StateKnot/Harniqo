@@ -186,11 +186,12 @@ export function receiptDrill(env: NodeJS.ProcessEnv) {
 // Dedicated qualification site only. Do not mix these synthetic turns with
 // arbitrary instructions, account-denial checks or historical Run IDs.
 export function nativeDrill(env: NodeJS.ProcessEnv) {
+  const witness = env.HARNIQO_SMOKE_STOP_WITNESS;
   const hermes = env['HARNIQO_SMOKE_HERMES_DRILL'];
   const stop = env['HARNIQO_SMOKE_STOP_DRILL'];
   const approval = env['HARNIQO_SMOKE_APPROVAL_DRILL'];
   const modes = [hermes,stop,approval].filter(v=>v!==undefined);
-  if (!modes.length) return;
+  if (!modes.length && witness === undefined) return;
   const write = /^(opencode|openclaw)-((?:allow|deny)-[a-f0-9]{8})$/u.exec(approval ?? '');
   const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
   const transfer = /^octop-([a-f0-9]{8})-to-(.+)$/u.exec(stop ?? '');
@@ -203,6 +204,7 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
   const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
+    || (witness !== undefined && (witness !== '1' || match[1] !== 'cancel' || handoff))
     || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -210,7 +212,23 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const prompt = 'APPROVAL-' + harness + '-' + tag;
   const followup = 'APPROVAL-' + harness + '-again-' + match[2];
   return { harness, handoff, action: match[1], prompt, expected: 'done-' + prompt,
+    ...(witness && {witness:true}),
     ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
+}
+
+// Only the installed stop drill uses these two checkpoints. The private
+// driver checks the native writer independently before echoing each line.
+export async function waitForStopWitness(phase:'active'|'released', runId:string,
+  input:NodeJS.ReadableStream = process.stdin, output:NodeJS.WritableStream = process.stdout) {
+  const tag = phase + ' ' + runId;
+  const reader = createInterface({input,terminal:false});
+  try {
+    output.write('HARNIQO_STOP_WITNESS=' + tag + '\n');
+    const reply = await reader.question('', {signal:AbortSignal.timeout(60000)});
+    if (reply !== tag) throw new SmokeFailure('HARNESS_STOP_WITNESS_MISMATCH');
+  } finally {
+    reader.close();
+  }
 }
 
 type SwitchTurn = {deploymentId:string; prompt:string; expected:string};
@@ -748,7 +766,9 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     if (result.runId && uuid.test(result.runId)) {
       if (cancelFirst && result.status === 'ready_to_cancel') {
         const waitExplained = drill.harness === 'hermes';
+        if (drill.witness) await waitForStopWitness('active',result.runId);
         await cancelRunningTurn(window, result.runId, drill.prompt, waitExplained);
+        if (drill.witness) await waitForStopWitness('released',result.runId);
         runs.push({runId: result.runId, state: 'cancelled', waitExplained});
         continue;
       }
@@ -797,6 +817,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     throw dialogueError(result);
   }
   return { deploymentId: selected, runs, submittedRuns: submissions.count(),
+    ...(drill?.witness && {stopWitnessed:true}),
     ...(fixture && { inputPreviewSha256: fixture.sha256 }), ...(handoff && { inputPreviewSha256: orders.sha256 }) };
 }
 
