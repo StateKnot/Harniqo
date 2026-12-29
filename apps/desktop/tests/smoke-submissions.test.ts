@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 
@@ -177,6 +177,21 @@ test('Hermes drill is opt-in, constrained to synthetic prompts and a named deplo
     assert.throws(() => drill('cancel', {['HARNIQO_SMOKE_HARNESS_' + key]:'x'}), /CONFIGURATION_INVALID/);
   }
   assert.throws(() => drill('other'), /CONFIGURATION_INVALID/);
+});
+
+test('only a one-time allow requires a download for each native file drill', () => {
+  const env = {HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()};
+  for (const h of ['hermes','openclaw','opencode']) {
+    const drill = (action:string) => nativeDrill(h === 'hermes'
+      ? {...env,HARNIQO_SMOKE_HERMES_DRILL:action+'-fa123456'}
+      : {...env,HARNIQO_SMOKE_APPROVAL_DRILL:h+'-'+action+'-fa123456'});
+    const content = Buffer.from('output-APPROVAL-'+h+'-allow-fa123456\n');
+    assert.deepEqual(drill('allow')?.output, {name:'result.txt',size:content.length,
+      mediaType:h === 'hermes' ? 'text/plain' : 'application/octet-stream',
+      sha256:createHash('sha256').update(content).digest('hex')});
+    assert.equal(drill('deny')?.output,undefined);
+    if (h === 'hermes') assert.equal(drill('revoke')?.output,undefined);
+  }
 });
 
 test('installed approval drills require one dedicated deployment and an isolated file case', () => {

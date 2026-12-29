@@ -163,6 +163,10 @@ Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
   enabled UI button. Keep the terminal transcript private. Check the ordered
   approval audit, actor and delivery independently. Expect zero artifacts
   on denial and one matching artifact on approval, even if both chats succeed.
+  For approval the probe opens the native Save dialog. Choose a new file
+  and compare its bytes with the original expected content and the receipt's
+  `savedOutputSha256`. Check that a member outside this project cannot
+  list the artifacts, download the file, or read a range of its bytes.
 - `revoke-<suffix>` uses the same file request. Arrange for the isolated
   fixture to revoke the test member's approval permission between the click
   and authorization. Confirm only a denial attempt. Require the access

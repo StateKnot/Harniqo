@@ -213,6 +213,7 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const followup = 'APPROVAL-' + harness + '-again-' + match[2];
   return { harness, handoff, action: match[1], prompt, expected: 'done-' + prompt,
     ...(witness && {witness:true}),
+    ...(match[1] === 'allow' && {output:approvalOutput(prompt)}),
     ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
 }
 
@@ -785,11 +786,10 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
           return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),published:0};
         }
         const completed = await readHistoryRun(window, result.runId, reply, false);
-        if (drill.harness !== 'hermes') {
-          const output = approvalOutput(input);
-          await saveRestoredArtifact(window,result.runId,output);
+        if (drill.output) {
+          await saveRestoredArtifact(window,result.runId,drill.output);
           return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),
-            savedOutputSha256:output.sha256};
+            savedOutputSha256:drill.output.sha256};
         }
         return { deploymentId: selected, pending, completed, submittedRuns: submissions.count(),
           ...(revoked ? { attemptedDecision: choice, accessDenied: true, staleActionsRemoved: true } : { decision: choice }) };
