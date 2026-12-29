@@ -22,32 +22,37 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Picker check failed at line $LINENO" >&2' ERR
 
-for mode in matched wrong-trial wrong-rule grade-release cancelled; do
+for mode in matched wrong-trial wrong-rule grade-release batch cancelled; do
     echo "Installed report picker: $mode" >&2
     home=$work/$mode
     mkdir -p "$home/.profile-data"
-    jq -e --arg mode "$mode" '.cases[] | select(.id=="redacted-experiment-audit").instance |
-        if $mode=="grade-release" then
-          .report.ledger[0].grading.items[0] += {billing:"released",amount:null,previous_amount:null,
-            settlement_id:null,model:null,environment:null} |
-          (.report.totals.grading,.report.ledger[0].grading) += {settled:0,corrected:0,released:1,
-            amount:null,model:null,environment:null,combined_amount:.report.totals.billing.amount}
-        else . end' "$fixtures" > "$home/report.json"
-    jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
-        if $mode=="wrong-trial" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
-        "$fixtures" > "$home/trace.json"
-    # Bind a public archive to the exact-text trial, without loading private data.
-    jq -e --arg mode "$mode" --slurpfile audit "$home/report.json" '
-        $audit[0] as $a | $a.manifest.tasks[0] as $t | $a.report.execution[0] as $run |
-        .cases[] | select(.id=="verification-archive-judge").instance | del(.judge) |
-        .experiment_id=$a.manifest.draft.experiment_id | .manifest_sha256=$a.manifest_sha256 |
-        .trial_id=$a.report.items[0].trial_id | .run_id=$run.run_id | .agent_attempt_id=$run.attempt_id |
-        .input_sha256=$t.input_sha256 | .verifier=$t.verifier | .verifier_revision_id=$t.version_id |
-        .program_sha256=$t.version_sha256 | .rule_sha256=$t.verifier_sha256 |
-        .verification=($run.verification + {reason:"matched"}) | .score=1 |
-        if $mode=="wrong-rule" then .rule_sha256=("b"*64) else . end' "$fixtures" > "$home/score.json"
+    if [[ "$mode" = batch ]]; then
+        home=$(node apps/desktop/scripts/prepare-audit-test.mjs "$home")
+        mkdir "$home/.profile-data"
+    else
+        jq -e --arg mode "$mode" '.cases[] | select(.id=="redacted-experiment-audit").instance |
+            if $mode=="grade-release" then
+              .report.ledger[0].grading.items[0] += {billing:"released",amount:null,previous_amount:null,
+                settlement_id:null,model:null,environment:null} |
+              (.report.totals.grading,.report.ledger[0].grading) += {settled:0,corrected:0,released:1,
+                amount:null,model:null,environment:null,combined_amount:.report.totals.billing.amount}
+            else . end' "$fixtures" > "$home/report.json"
+        jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
+            if $mode=="wrong-trial" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
+            "$fixtures" > "$home/trace.json"
+        # Bind a public archive to the exact-text trial, without loading private data.
+        jq -e --arg mode "$mode" --slurpfile audit "$home/report.json" '
+            $audit[0] as $a | $a.manifest.tasks[0] as $t | $a.report.execution[0] as $run |
+            .cases[] | select(.id=="verification-archive-judge").instance | del(.judge) |
+            .experiment_id=$a.manifest.draft.experiment_id | .manifest_sha256=$a.manifest_sha256 |
+            .trial_id=$a.report.items[0].trial_id | .run_id=$run.run_id | .agent_attempt_id=$run.attempt_id |
+            .input_sha256=$t.input_sha256 | .verifier=$t.verifier | .verifier_revision_id=$t.version_id |
+            .program_sha256=$t.version_sha256 | .rule_sha256=$t.verifier_sha256 |
+            .verification=($run.verification + {reason:"matched"}) | .score=1 |
+            if $mode=="wrong-rule" then .rule_sha256=("b"*64) else . end' "$fixtures" > "$home/score.json"
+    fi
     # Clear inherited smoke options, login state and XDG directory overrides.
-    # Alt+Home always opens this case's three files, in either selection order.
+    # Alt+Home always opens this case's public files.
     env -i PATH="$PATH" HOME="$home" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
         LANG=C.UTF-8 GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 \
         HARNIQO_SMOKE=1 HARNIQO_SMOKE_EXPECT_PACKAGED=1 HARNIQO_SMOKE_PROFILE="$home/.profile-data" \
@@ -71,7 +76,7 @@ for mode in matched wrong-trial wrong-rule grade-release cancelled; do
         xdotool key alt+Home
         # Enter can activate Cancel under Xvfb even when the pane has focus.
         # Use the visible labels. The app verifies the real dialog response.
-        timeout 13 /usr/bin/python3 -B apps/desktop/scripts/ubuntu-picker.py "$chooser" "$pid"
+        timeout 13 /usr/bin/python3 -B apps/desktop/scripts/ubuntu-picker.py "$chooser" "$pid" "$mode"
     fi
     wait "$pid" || {
         grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
@@ -88,5 +93,5 @@ for mode in matched wrong-trial wrong-rule grade-release cancelled; do
           else {source:.sourceCommit,selection:$mode,observed:.probe.localPicker} end' > "$work/$mode.json"
 done
 # Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
-jq -es 'if length==5 then . else error("Missing picker receipt") end' \
-    "$work/matched.json" "$work/wrong-trial.json" "$work/wrong-rule.json" "$work/grade-release.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json
+jq -es 'if length==6 then . else error("Missing picker receipt") end' \
+    "$work/matched.json" "$work/wrong-trial.json" "$work/wrong-rule.json" "$work/grade-release.json" "$work/batch.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json

@@ -1949,6 +1949,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   }
   const initialReport=reportFixture(manifest);
   const reportTrial=initialReport.items[0]!.trial_id;
+  let denyAfterGrade=false;
   const evidencePaths=[revision,initialReport.progress.items[0]!.verification!.id];
   manifest.tasks[0]!.version_id=otherSession;
   manifest.tasks[0]!.version_sha256=hash('program');
@@ -2127,6 +2128,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       next_after:1,has_more:false});
     if(evidencePaths.some(id=>p===path+'/'+manifest.draft.experiment_id+'/evidence/'+id)) {
       if(refuse) return Response.json({},{status:403});
+      if(denyAfterGrade) refuse=true;
       const document=JSON.stringify(download);
       return Response.json({document,sha256:broken?'0'.repeat(64):hash(document)});
     }
@@ -2495,6 +2497,45 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.throws(()=>readFileSync(audit),{code:'ENOENT'});
     wrongGrade='';
     assert.deepEqual(await client.experiment({...exchange,ledger:true},async()=>audit),{ok:true,exported:true});
+    const batch={...exchange,ledger:true,withEvidence:true};
+    const parent=async(name:string,directory?:boolean)=>{
+      assert.ok(directory&&name.startsWith('harniqo-audit-'));
+      return files;
+    };
+    const before=readdirSync(files);
+    assert.deepEqual(await client.experiment(batch,async()=>undefined),{ok:true,exported:false});
+    assert.equal((await client.experiment({...batch,ledger:false},parent)).ok,false);
+    assert.equal((await client.experiment({...batch,asOf:'stale'},parent)).ok,false);
+    assert.deepEqual(await client.experiment(batch,async()=>audit),{ok:false,error:'folder_save_failed'});
+    const original=download;
+    for(download of [{...original,trial_id:reported.items[1]!.trial_id},
+      {...original,stop:{...reportArchive.stop,method:'libvirt_absent_without_dispatch'}}]) {
+      assert.equal((await client.experiment(batch,parent)).ok,false);
+    }
+    download=original;
+    broken=true;
+    assert.equal((await client.experiment(batch,parent)).ok,false);
+    broken=false;
+    denyAfterGrade=true;
+    assert.deepEqual(await client.experiment(batch,parent),{ok:false,error:'access_denied'});
+    denyAfterGrade=false;
+    refuse=false;
+    assert.deepEqual(readdirSync(files),before,'never publish a partial set or leave staging files');
+    const exportedSet=await client.experiment(batch,parent);
+    assert.ok(exportedSet.ok&&'exported' in exportedSet&&exportedSet.exported);
+    const [folder]=readdirSync(files).filter(n=>!before.includes(n));
+    assert.ok(folder&&folder.startsWith('harniqo-'));
+    const group=resolve(files,folder);
+    const gradeName='harniqo-verification-'+reportArchive.verification.id+'.json';
+    const reportName='harniqo-audit-'+exchange.id+'.json';
+    assert.deepEqual(readdirSync(group).sort(),[reportName,gradeName]);
+    assert.deepEqual(readFileSync(resolve(group,reportName)),readFileSync(audit));
+    assert.deepEqual(readFileSync(resolve(group,gradeName)),readFileSync(proof));
+    const roundTrip=await (await import('@harniqo/client/experiment-reader')).readLocalReport(
+      readdirSync(group).map(n=>resolve(group,n)));
+    assert.equal(roundTrip.rows.length,180);
+    assert.equal(roundTrip.rows[0]!.evidence?.sha256,digest);
+    assert.equal(roundTrip.rows.filter(row=>row.evidence).length,1);
     const ledger=JSON.parse(readFileSync(audit,'utf8')).report.ledger;
     assert.equal(ledger.length,6);
     assert.deepEqual(ledger[5],usageFixture(manifest,150));

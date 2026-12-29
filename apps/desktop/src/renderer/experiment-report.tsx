@@ -26,25 +26,39 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
   const trial=row&&report.progress.items[row.ordinal-1];
   if(row && (!trial?.run_id || !['succeeded','failed','cancelled'].includes(trial.state))) return null;
   const label=row?'脱敏轨迹':'清单与报告';
-  async function save(audit=false) {
-    setBusy(true);notify('');fail('');
+  const finished=['finished','cancelled'].includes(report.progress.state);
+  const records=row?[]:report.progress.items.flatMap(t=>[t.verification,t.judge]).filter(v=>v!==undefined);
+  const count=records.length;
+  const pending=records.some(v=>v.state==='pending'||v.state==='running');
+  async function save(audit=false,withEvidence=false) {
+    setBusy(true);notify(withEvidence?'正在核对账单和 '+count+' 份评分原件…':'');fail('');
     const source={projectId:opts.projectId,id:report.progress.experiment_id,sha256:report.progress.sha256,asOf:report.usage.as_of};
     try {
       const result=await window.harniqo.experiment(row&&trial?.run_id
         ?{action:'exportTrace',...source,ordinal:row.ordinal,runId:trial.run_id}
-        :{action:'exportExperiment',...source,...(audit&&{ledger:true})});
+        :{action:'exportExperiment',...source,...(audit&&{ledger:true}),...(withEvidence&&{withEvidence:true})});
+      notify('');
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {
           opts.denied(result.error==='access_denied'?'已失去导出权限，文件未保存。':'登录已失效，文件未保存。请重新登录。');
           return;
         }
-        fail(result.error==='business_unavailable'?'未能连接平台核对导出权限，文件未保存。连接恢复后请重新导出。':
+        fail(withEvidence&&['download_integrity_failed','invalid_workbench_response','history_not_found'].includes(result.error)?
+          '未能核对全部评分原件，未保存。请刷新报告并核对各项评分证据。':
+          withEvidence&&result.error==='file_limit_exceeded'?'报告或评分原件合计超过各自的 64 MiB 限制，请分别导出。':
+          withEvidence&&result.error==='folder_save_failed'?'无法保存文件夹，请检查目录权限和可用空间。':
+          result.error==='business_unavailable'?'未能连接平台核对导出权限，文件未保存。连接恢复后请重新导出。':
           result.error==='file_limit_exceeded'?'超出单文件 64 MiB 或单条轨迹 25 万个事件的限制，未保存。':
           result.error==='invalid_workbench_input'||result.error==='cursor_expired'?'报告或轨迹已变化，请刷新实验报告。':
           result.error==='history_not_found'?'实验或运行已不可读取，未保存。':opts.errorMessage(result.error));
-      } else if('exported' in result) notify(result.exported?(audit?'对账报告':label)+'已保存。':'已取消保存。');
-      else throw Error();
-    } catch {fail('保存失败，请重试。');}
+      } else if('exported' in result) {
+        if(!result.exported) notify('已取消保存。');
+        else if(!withEvidence) notify((audit?'对账报告':label)+'已保存。');
+        else if(result.folder&&result.archives===count)
+          notify('已保存对账报告和 '+count+' 份评分原件。使用「打开本地实验报告」，全选文件夹 '+result.folder+' 中的 JSON 文件即可离线查看。');
+        else throw Error();
+      } else throw Error();
+    } catch {notify('');fail('保存失败，请重试。');}
     finally {setBusy(false);}
   }
   return <div>
@@ -52,9 +66,13 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
       '保存当前快照的全部试验和费用汇总，筛选不会缩小范围。文件含内部标识和摘要，省略名称、地址和原文。'}</p>
     <button type="button" disabled={busy} onClick={()=>void save()}>{busy?'正在导出…':'导出'+label}</button>
     {!row&&<>
-      <button type="button" disabled={busy||!['finished','cancelled'].includes(report.progress.state)}
-        onClick={()=>void save(true)}>导出对账报告</button>
+      <button type="button" disabled={busy||!finished} onClick={()=>void save(true)}>导出对账报告</button>
       <p>对账报告仅在执行结束或取消后提供，另含全部执行及评分账单、用量、价目版本与结算标识，请妥善保存。</p>
+      {finished&&count>0&&<>
+        <button type="button" disabled={busy||pending} onClick={()=>void save(true,true)}>导出对账报告和评分原件</button>
+        {pending?<p>仍有评分未完成，请稍后刷新报告再导出原件。</p>:
+          <p>在所选位置新建一个文件夹，保存对账报告和 {count} 份评分原件，含主评分和已有的附加评审。原件含项目编号和评审模型名，请选择受控目录。</p>}
+      </>}
     </>}
     {message&&<p role="status">{message}</p>}
     {error&&<p role="alert">{error}</p>}

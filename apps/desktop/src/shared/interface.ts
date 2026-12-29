@@ -40,7 +40,7 @@ export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 export type ExperimentAction =
   | {action:'candidateCosts';projectId:string;id:string;sha256:string;asOf:string}
   | {action:'reference';projectId:string;currentId:string;id:string;sha256:string}
-  | {action:'exportExperiment';ledger?:boolean;projectId:string;id:string;sha256:string;asOf:string}
+  | {action:'exportExperiment';ledger?:boolean;withEvidence?:boolean;projectId:string;id:string;sha256:string;asOf:string}
   | {action:'exportTrace';projectId:string;id:string;sha256:string;asOf:string;ordinal:number;runId:string}
   | {action:'report';projectId:string;id:string}
   | {action:'trialRun';projectId:string;id:string;ordinal:number;runId:string;reportAsOf:string}
@@ -62,7 +62,7 @@ export type ExperimentResult =
   | {run:HarnessRun}
   | {report:import('@harniqo/client/runtime').ExperimentReport}
   | {evidence:import('@harniqo/client/runtime').VerificationEvidence;sha256:string}
-  | {exported:boolean}
+  | {exported:boolean;folder?:string;archives?:number}
   | {reviews:import('@harniqo/client/runtime').TrialReviewPage}
   | {review:import('@harniqo/client/runtime').TrialReview}
   | {usage:import('@harniqo/client/runtime').ExperimentUsage}

@@ -1,4 +1,4 @@
-"""Select the three public examples and click Open on an isolated Xvfb display."""
+"""Select public examples and click Open on an isolated Xvfb display."""
 import csv
 import io
 import os
@@ -17,7 +17,7 @@ if (os.environ.get("GITHUB_ACTIONS") != "true" or
         os.environ.get("HARNIQO_RUNNER_ENVIRONMENT") != "github-hosted" or
         os.environ.get("RUNNER_OS") != "Linux"):
     sys.exit("Requires the disposable Ubuntu job")
-window, pid = sys.argv[1:]
+window, pid, case = sys.argv[1:]
 if mouse("getwindowpid", window) != pid or not mouse("getwindowname", window).startswith("打开一份实验报告"):
     sys.exit("Expected the installed report chooser")
 
@@ -38,6 +38,8 @@ def locate():
                                       input=buf.getvalue(), timeout=3, stderr=subprocess.DEVNULL)
         for r in csv.DictReader(io.StringIO(out.decode()), delimiter="\t", quoting=csv.QUOTE_NONE):
             word = (r["text"] or "").strip().lower()
+            if case == "batch" and ("harni" in word or "verifi" in word or "audit-" in word):
+                word = "report"
             for name in ("report", "score", "trace", "open"):
                 if word == name or (name != "open" and word.startswith(name+".")):
                     controls.setdefault(name, (str((2*int(r["left"])+int(r["width"]))//4),
@@ -55,15 +57,21 @@ def click(name):
 
 time.sleep(0.7)
 controls = locate()
-if not {"report", "score", "trace"}.issubset(controls):
+needed = {"report"} if case == "batch" else {"report", "score", "trace"}
+if not needed.issubset(controls):
     sys.exit("GTK fixture names not visible, found: "+",".join(sorted(controls)))
 click("report")
-mouse("keydown", "Control_L")
-try:
-    click("score")
-    click("trace")
-finally:
-    mouse("keyup", "Control_L")
+if case == "batch":
+    if mouse("getwindowfocus") != window:
+        sys.exit("The file picker lost focus")
+    mouse("key", "ctrl+a")
+else:
+    mouse("keydown", "Control_L")
+    try:
+        click("score")
+        click("trace")
+    finally:
+        mouse("keyup", "Control_L")
 time.sleep(0.2)
 if "open" not in controls:
     controls = locate()

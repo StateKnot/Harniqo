@@ -3777,7 +3777,7 @@ async function configureDatasets() {
   let reportRequests=0;
   let costRequests=0;
   let reportError:'business_unavailable'|'history_not_found'|undefined;
-  let exportError:'business_unavailable'|'access_denied'|undefined;
+  let exportError:'business_unavailable'|'access_denied'|'download_integrity_failed'|undefined;
   let awaitingGrade=false;
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
@@ -3905,6 +3905,8 @@ async function configureDatasets() {
       }
       if(action.action==='exportExperiment'||action.action==='exportTrace') {
         if(exportError) return {ok:false,error:exportError};
+        if(action.action==='exportExperiment'&&action.withEvidence&&action.ledger)
+          return {ok:true,exported:true,folder:'harniqo-checked',archives:2};
         const report=reportFixture(experiment.manifest);
         return {ok:true,exported:action.id===report.progress.experiment_id && action.sha256===report.progress.sha256 &&
           action.asOf===report.usage.as_of && (action.action==='exportExperiment'||
@@ -4623,6 +4625,11 @@ async function configureDatasets() {
   click('收起历史对比');
   click('导出对账报告');
   await until('audit exported',()=>textIncludes('对账报告已保存。'));
+  click('导出对账报告和评分原件');
+  await until('archive folder exported',()=>textIncludes('已保存对账报告和 2 份评分原件')&&textIncludes('harniqo-checked'));
+  exportError='download_integrity_failed';
+  click('导出对账报告和评分原件');
+  await until('no stale success for incomplete set',()=>textIncludes('未能核对全部评分原件')&&!textIncludes('harniqo-checked'));
   exportError='business_unavailable';
   click('导出清单与报告');
   await until('failed save is distinct from success and retry is available',()=>
@@ -4823,7 +4830,8 @@ async function configureDatasets() {
   grading.value='grading';grading.dispatchEvent(new Event('change',{bubbles:true}));
   await until('pending grading only',()=>enabled('查看试验 1')&&!enabled('查看试验 2'));
   click('查看试验 1');
-  await until('awaiting first score',()=>textIncludes('主评分 · 等待评分'));
+  await until('awaiting first score',()=>textIncludes('主评分 · 等待评分')&&
+    !enabled('导出对账报告和评分原件')&&textIncludes('仍有评分未完成'));
   awaitingGrade=false;
   click('刷新实验报告');
   await until('scored trial leaves filter',()=>textIncludes('试验 1 已不符合当前筛选')&&

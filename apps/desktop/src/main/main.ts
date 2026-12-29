@@ -639,7 +639,13 @@ async function configureAssets(): Promise<void> {
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     assertDesktopRequest(event,args,window.webContents,window.webContents.mainFrame,1);
     const owner=window;
-    return workbench?.experiment(args[0],async name=>{
+    return workbench?.experiment(args[0],async (name,directory)=>{
+      if(directory) {
+        const result=await dialog.showOpenDialog(owner,{
+          title:'选择对账报告和全部评分原件的保存位置',buttonLabel:'在此新建文件夹',
+          properties:['openDirectory','createDirectory']});
+        return result.canceled||owner.isDestroyed()?undefined:result.filePaths[0];
+      }
       // A packaged export drill still requires the native save sheet. Suggest
       // its private profile so it doesn't leave reports in the user's Downloads.
       const file=suggestedDownload(name);

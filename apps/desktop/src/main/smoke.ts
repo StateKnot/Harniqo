@@ -355,9 +355,15 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
 
 // Only retain whether the native dialog returned the three public fixture
 // names. In particular, a single wrong file must not pass the rejection case.
-let pickerSelection: 'set'|'cancelled'|'unexpected'|undefined;
+let pickerSelection: 'set'|'batch'|'cancelled'|'unexpected'|undefined;
 export function observeReportSelection({canceled,filePaths}: Electron.OpenDialogReturnValue) {
   if(process.env.HARNIQO_SMOKE_LOCAL_PICKER!=='1') return;
+  if(!canceled&&filePaths.length===181) {
+    const names=new Set(filePaths.map(file=>basename(file)));
+    pickerSelection=names.size===181&&[...names].filter(n=>n.startsWith('harniqo-audit-')).length===1&&
+      [...names].filter(n=>n.startsWith('harniqo-verification-')).length===180?'batch':'unexpected';
+    return;
+  }
   pickerSelection=canceled && !filePaths.length?'cancelled':
     !canceled && filePaths.length===3 && filePaths.map(p=>basename(p)).sort().join('/')==='report.json/score.json/trace.json'
       ?'set':'unexpected';
@@ -390,6 +396,33 @@ async function inspectLocalPicker(window:BrowserWindow) {
         if(cancelled && !error) return 'cancelled';
         continue;
       }
+      if(!cancelled&&!error&&report.textContent.includes('已配对主评分证据 180 份，附加评审证据 0 份')) {
+        if(!report.textContent.includes('20 项任务 × 3 个候选 × 3 次重复')) return;
+        const next=[...report.querySelectorAll('button')].find(b=>b.textContent==='下一页');
+        for(let page=1;page<=8;page++) {
+          if(!next||next.disabled) return;
+          next.click();
+          while(performance.now()<deadline&&!report.textContent.includes('第 '+(page*20+1)+'–')) {
+            await new Promise(resolve=>setTimeout(resolve,25));
+          }
+        }
+        const grade=report.querySelector('button[aria-label="试验 180 的评分证据"]');
+        const cost=report.querySelector('button[aria-label="试验 180 的费用明细"]');
+        if(!grade||!cost||!next.disabled) return;
+        grade.click();
+        cost.click();
+        while(performance.now()<deadline) {
+          await new Promise(resolve=>setTimeout(resolve,30));
+          const evidence=report.querySelector('.local-evidence');
+          const bill=report.querySelector('table[aria-label="试验 180 的执行与评分账单"]');
+          if(!evidence||!bill) continue;
+          const id=evidence.querySelector('code')?.textContent;
+          if(id&&bill.textContent.includes('评分 ID · '+id)&&evidence.textContent.includes('主评分证据 · 通过 · 1 分')&&
+             evidence.textContent.includes('回复 SHA-256 · '+'f'.repeat(64))) return 'batch';
+          return;
+        }
+        return;
+      }
       const trace=report.querySelector('button[aria-label="试验 1 的脱敏轨迹"]');
       if(cancelled || error || !trace || !report.textContent.includes('文本精确匹配 · 通过 · 1 分')) return;
       const grade=report.querySelector('button[aria-label="试验 1 的评分证据"]');
@@ -415,8 +448,8 @@ async function inspectLocalPicker(window:BrowserWindow) {
       }
     }
   })()`,true);
-  if(pickerSelection!==(result==='cancelled'?'cancelled':'set')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
-  if(!['matched','cancelled','rejected','grade-release'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
+  if(pickerSelection!==(result==='cancelled'||result==='batch'?result:'set')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
+  if(!['matched','cancelled','rejected','grade-release','batch'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
   return result;
 }
 
