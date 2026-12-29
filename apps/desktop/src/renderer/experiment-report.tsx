@@ -12,7 +12,7 @@ import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
 import {reviewable,type OpenReview} from './trial-reviews';
 import {CandidateBilling,Summary,TrialBill} from './experiment-usage';
 
-type Props={plan:ExperimentManifest;projectId:string;denied:()=>void;errorMessage:(code:string)=>string;
+type Props={plan:ExperimentManifest;projectId:string;denied:(notice?:string)=>void;errorMessage:(code:string)=>string;
   progress:Progress|undefined;
   openReview:(ordinal:number,origin:HTMLButtonElement)=>void;
   states:Record<string,string>;reasons:Map<string,string>;gradeReasons:Map<string,string>};
@@ -50,8 +50,12 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
         ?{action:'exportTrace',...source,ordinal:row.ordinal,runId:trial.run_id}
         :{action:'exportExperiment',...source,...(audit&&{ledger:true})});
       if(!result.ok) {
-        if(result.error==='access_denied'||result.error==='sign_in_required') {opts.denied();return;}
-        fail(result.error==='file_limit_exceeded'?'超出单文件 64 MiB 或单条轨迹 25 万个事件的限制，未保存。':
+        if(result.error==='access_denied'||result.error==='sign_in_required') {
+          opts.denied(result.error==='access_denied'?'已失去导出权限，文件未保存。':'登录已失效，文件未保存。请重新登录。');
+          return;
+        }
+        fail(result.error==='business_unavailable'?'未能连接平台核对导出权限，文件未保存。连接恢复后请重新导出。':
+          result.error==='file_limit_exceeded'?'超出单文件 64 MiB 或单条轨迹 25 万个事件的限制，未保存。':
           result.error==='invalid_workbench_input'||result.error==='cursor_expired'?'报告或轨迹已变化，请刷新实验报告。':
           result.error==='history_not_found'?'实验或运行已不可读取，未保存。':opts.errorMessage(result.error));
       } else if('exported' in result) notify(result.exported?(audit?'对账报告':label)+'已保存。':'已取消保存。');

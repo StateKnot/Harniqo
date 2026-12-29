@@ -45,7 +45,7 @@ function Version({item}:{item:DatasetPreview|DatasetVersion}) {
   </>;
 }
 
-function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:EvaluationProject;refresh:()=>void}&Props) {
+function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:EvaluationProject;refresh:(notice?:string)=>void}&Props) {
   const projectId=project.project_id;
   const [page,setPage]=useState<DatasetPage>();
   const [detail,setDetail]=useState<DatasetDetail>();
@@ -173,9 +173,14 @@ function ProjectPicker({errorMessage,targets=[]}:Props) {
   const [directory,setDirectory]=useState<EvaluationProjects>();
   const [selected,setSelected]=useState('');
   const [issue,setIssue]=useState('');
+  const [notice,setNotice]=useState('');
+  const [revision,setRevision]=useState(0);
   const project=directory?.items.find(p=>p.project_id===selected);
-  async function load(cursor:string|null) {
-    setDirectory(undefined);setIssue('');
+  async function load(cursor:string|null,reason='') {
+    // A fast refresh can be batched with the reset and still return the same
+    // project. Never reuse its previous report after an access change.
+    setRevision(value=>value+1);
+    setDirectory(undefined);setIssue('');setNotice(reason);
     try {
       const result=await window.harniqo.dataset({action:'projects',cursor});
       if(!result.ok) setIssue(errorMessage(result.error));
@@ -187,12 +192,13 @@ function ProjectPicker({errorMessage,targets=[]}:Props) {
   useEffect(()=>{void load(null);},[]);
   return <>
     {issue && <p role="alert">{issue}</p>}
-    {directory && (directory.items.length?<label>评测项目<select value={selected} onChange={e=>setSelected(e.currentTarget.value)}>
+    {notice&&<p role="alert">{notice}</p>}
+    {directory && (directory.items.length?<label>评测项目<select value={selected} onChange={e=>{setNotice('');setSelected(e.currentTarget.value);}}>
       {directory.items.map(p=><option key={p.project_id} value={p.project_id}>{p.project_id} · {p.can_publish?'可发布':p.can_submit?'可运行':'只读'}</option>)}
     </select></label>:<p>暂无可读取的项目。</p>)}
     <button type="button" disabled={!directory&&!issue} onClick={()=>void load(null)}>刷新项目与权限</button>
     {directory?.next_cursor && <button type="button" onClick={()=>void load(directory.next_cursor)}>下一页项目</button>}
-    {project && <ProjectDatasets targets={targets} key={selected} project={project} errorMessage={errorMessage} refresh={()=>void load(null)}/>}
+    {project && <ProjectDatasets targets={targets} key={revision+':'+selected} project={project} errorMessage={errorMessage} refresh={notice=>void load(null,notice)}/>}
   </>;
 }
 export function Datasets(props:Props) {

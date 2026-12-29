@@ -14,7 +14,7 @@ import { UsagePanel } from './experiment-usage';
 import type { FaultPoint,ExperimentCommand,ExperimentProgress,DatasetVersion,ExperimentDraft,ExperimentManifest,ExperimentPage,TrialIssue } from '@harniqo/client/runtime';
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
-type Props={projectId:string;errorMessage:(code:string)=>string;denied:()=>void};
+type Props={projectId:string;errorMessage:(code:string)=>string;denied:(notice?:string)=>void};
 const labels:Record<TrialIssue,string>={
   configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'文件读写能力不足',
   approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',

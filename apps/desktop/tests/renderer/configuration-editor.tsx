@@ -3649,6 +3649,7 @@ async function configureDatasets() {
   let reportRequests=0;
   let costRequests=0;
   let reportError:'business_unavailable'|'history_not_found'|undefined;
+  let exportError:'business_unavailable'|'access_denied'|undefined;
   let awaitingGrade=false;
   let interruptReport:()=>void=()=>{throw Error('report not requested');};
   const failedJudge=crypto.randomUUID();
@@ -3775,6 +3776,7 @@ async function configureDatasets() {
         ]};
       }
       if(action.action==='exportExperiment'||action.action==='exportTrace') {
+        if(exportError) return {ok:false,error:exportError};
         const report=reportFixture(experiment.manifest);
         return {ok:true,exported:action.id===report.progress.experiment_id && action.sha256===report.progress.sha256 &&
           action.asOf===report.usage.as_of && (action.action==='exportExperiment'||
@@ -4486,6 +4488,11 @@ async function configureDatasets() {
   click('收起历史对比');
   click('导出对账报告');
   await until('audit exported',()=>textIncludes('对账报告已保存。'));
+  exportError='business_unavailable';
+  click('导出清单与报告');
+  await until('failed save is distinct from success and retry is available',()=>
+    textIncludes('未能连接平台核对导出权限，文件未保存。')&&enabled('导出清单与报告')&&!textIncludes('对账报告已保存。'));
+  exportError=undefined;
   click('导出清单与报告');
   await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
   click('查看试验 1');
@@ -4788,6 +4795,18 @@ async function configureDatasets() {
     !!root.querySelector('.datasets select') && !root.querySelector('.report-detail')
     && !textIncludes('报告样本回复') && !textIncludes('当前费用') && !textIncludes('已保存实验清单'));
   Object.assign(api,{readHarnessRunEvents:originalEvents});
+  click('查看项目实验');
+  await until('project experiments after access refresh',()=>!!root.querySelector('.datasets .comparison-history button:nth-child(2)'));
+  openOriginal();
+  await until('reopen before export withdrawal',()=>enabled('查看实验报告'));
+  click('查看实验报告');
+  await until('ready to export before withdrawal',()=>enabled('导出清单与报告'));
+  exportError='access_denied';
+  click('导出清单与报告');
+  await until('export withdrawal clears private results and explains the missing file',()=>
+    !!root.querySelector('.datasets select')&&textIncludes('已失去导出权限，文件未保存。')&&
+    !textIncludes('已保存实验清单')&&!textIncludes('导出清单与报告'));
+  exportError=undefined;
   const project=root.querySelector<HTMLSelectElement>('.datasets select')!;
   project.value=other;
   project.dispatchEvent(new Event('change',{bubbles:true}));
