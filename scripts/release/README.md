@@ -51,7 +51,9 @@ node scripts/qualification/comparison-cases.mjs check
 | `adapter_sha256` | 同版本适配器指纹，对照清单和实际构建输入 |
 | `model`、`served_model` | 请求的模型 ID 和来自供应商的实际服务模型记录，二者需精确一致。只见请求或配置时保留未知 |
 | `configuration_sha256` | 私有记录中冻结的有效配置文件原始字节摘要，覆盖端点身份、模型参数、工具、记忆、权限和资源策略。使用凭据版本引用，禁止写入密钥 |
-| `platform_configuration_sha256` | M5-06 另需对应平台发布版本的配置摘要。登记原生结果前，独立核对实际运行配置与平台版本，记录该版本在 ComparisonCandidate 中的 `configuration_sha256`。不能用有效配置文件的字节摘要代填。同组每份原生报告都须记录同一平台摘要，否则该组不能用于正式对比核对。旧报告仍按原范围评估版本支持。 |
+| `platform_configuration_sha256` | M5-06 和 M6-08 另需对应平台发布版本的配置摘要。登记原生结果前，独立核对实际运行配置与平台版本，记录该版本在 ComparisonCandidate 中的 `configuration_sha256`。不能用有效配置文件的字节摘要代填。同组每份原生报告都须记录同一平台摘要，否则该组不能用于正式对比核对。旧报告仍按原范围评估版本支持。 |
+
+正式单任务比较与批测还须在每份 `model_configuration` 用例中记录[冻结条件及逐次上游记录](../../deploy/workbench/runtime-catalog.md#model-execution-for-comparison-and-batch-qualification)。区分平台参数标识和解析默认值后的实际参数。缺少上游证明时保留历史范围，不用网关组名、响应标签、请求配置或默认值标识代填。核对服务商原件、实际端点映射、调用次数、参数表示及各次追踪后再审核矩阵。平台参数标识与端点必须和保存的候选一致。私有矩阵的 `execution` 摘要不写入发布说明。
 
 在可信管理端运行以下命令。目录、数据库角色和报告文件权限沿用登记要求。用已部署的代码版本，并独立核对 `COMMIT`。报告目录、原始记录、配置和运行时标识限私有保存。
 

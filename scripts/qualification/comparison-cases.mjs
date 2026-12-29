@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { validComparisonDraft,validComparison,validComparisonReport,validComparisonRun } from '../../packages/client/runtime.ts';
 import { manifestHash } from '../../apps/control-plane/workbench-store/execution-manifest.ts';
 import { privateDirectory,privateJson } from '../../deploy/workbench/managed-host.mjs';
-import { reviewedSupport,supportedCandidate } from './candidate-support.mjs';
+import { ExecutionMismatch,reviewedSupport,supportedCandidate } from './candidate-support.mjs';
 
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -136,7 +136,8 @@ if(formal||match) {
       console.log(JSON.stringify({mode,task:name,source,snapshot_sha256:plan.snapshot_sha256,
         support_sha256:expected,harnesses:plan.candidates.map(c=>c.harness),structured_checks_only:true}));
     }
-  } catch {
+  } catch(error) {
+    if(error instanceof ExecutionMismatch) step+=' ('+error.message+')';
     console.error('Comparison check failed at '+step+'.');
     process.exitCode=1;
   }

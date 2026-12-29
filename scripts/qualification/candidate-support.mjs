@@ -17,11 +17,21 @@ export async function reviewedSupport(directory,expected) {
 const identity=['harness','harness_release_id','adapter_release_id','harness_version','adapter_version',
   'image_digest','integration_mode','profile','stage','stop_guarantee','model'];
 
+// Only fixed labels may reach the CLI. Never print a private plan or assertion.
+export class ExecutionMismatch extends Error {}
+
 export function supportedCandidate(c,combinations) {
   const matches=combinations.filter(({row})=>row.id===c.release_id &&
     row.platform_configuration_sha256===c.configuration_sha256 && identity.every(k=>row[k]===c[k]));
   assert.ok(matches.length===1);
-  const {verified}=matches[0];
+  const {verified,row:{execution}}=matches[0];
+  if(!execution || ![execution.endpoint_sha256,execution.parameters_sha256,execution.effective_parameters_sha256]
+    .every(v=>typeof v==='string' && /^[a-f0-9]{64}$/u.test(v)))
+    throw new ExecutionMismatch('missing model execution evidence');
+  if(createHash('sha256').update(c.endpoint_ref).digest('hex')!==execution.endpoint_sha256)
+    throw new ExecutionMismatch('endpoint mismatch');
+  if(c.parameters_sha256!==execution.parameters_sha256)
+    throw new ExecutionMismatch('parameter pin mismatch');
   if(c.memory_policy==='workspace') assert.ok(verified.includes('workspace_memory'));
   if(c.mcp?.length) assert.ok(verified.includes('mcp_tools'));
   return (hasInputs,requiresApproval,verifier)=>{

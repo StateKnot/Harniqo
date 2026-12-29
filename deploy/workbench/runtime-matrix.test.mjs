@@ -279,7 +279,58 @@ test('separate configurations, stale builds, unknown models and unconfirmed serv
   assert.deepEqual((await f.run()).qualified,[]);
 });
 
-async function pinnedMatrix(source) {
+function observeModel(report,endpoint_ref) {
+  const effective_parameters_sha256=hash('resolved parameters');
+  const calls=['first','second'].map(id=>({endpoint_ref,served_model:report.support.model,
+    effective_parameters_sha256,trace_sha256:hash(endpoint_ref+id)}));
+  const execution={endpoint_ref,parameters_sha256:hash('args'),effective_parameters_sha256,calls};
+  report.cases.find(c=>c.name==='model_configuration').execution=execution;
+  return execution;
+}
+
+test('all native model cases must agree with the frozen endpoint, resolved parameters and every served model',async()=>{
+  const f=nativeFixture(),endpoint=randomUUID();
+  const first=structuredClone(f.report);
+  first.support.platform_configuration_sha256=hash('published');
+  const x=observeModel(first,endpoint);
+  const second={...structuredClone(f.report),id:randomUUID(),support:first.support};
+  const row=async()=>{
+    f.save([first,second]);
+    const result=await f.run();
+    assert.ok(!JSON.stringify(result).includes(endpoint));
+    return result.releases[0];
+  };
+  const legacy=await row();
+  assert.ok(legacy.eligible);
+  assert.equal(legacy.execution,undefined);
+  const y=observeModel(second,endpoint);
+  assert.deepEqual((await row()).execution,{endpoint_sha256:hash(endpoint),parameters_sha256:x.parameters_sha256,
+    effective_parameters_sha256:x.effective_parameters_sha256});
+  const split=structuredClone(second);
+  split.cases=split.cases.filter(c=>c.name!=='model_configuration');
+  f.save([first,split]);
+  assert.equal((await f.run()).releases[0].execution.endpoint_sha256,hash(endpoint));
+  const original=structuredClone(y);
+  for(const update of [
+    v=>v.calls=[],
+    v=>v.calls[1].served_model='other',
+    v=>v.calls[1].endpoint_ref=randomUUID(),
+    v=>v.calls[1].effective_parameters_sha256=v.parameters_sha256,
+    v=>v.calls[1].trace_sha256=v.calls[0].trace_sha256,
+    v=>v.calls[1].trace_sha256='bad',
+    v=>v.parameters_sha256=hash('other'),
+    v=>{v.endpoint_ref=randomUUID();for(const c of v.calls) c.endpoint_ref=v.endpoint_ref;},
+    v=>{v.effective_parameters_sha256=hash('other');for(const c of v.calls) c.effective_parameters_sha256=v.effective_parameters_sha256;},
+  ]) {
+    Object.assign(y,structuredClone(original));
+    update(y);
+    const invalid=await row();
+    assert.equal(invalid.eligible,false);
+    assert.equal(invalid.execution,undefined);
+  }
+});
+
+async function pinnedMatrix(source,endpoints=new Map()) {
   const {default:pins}=await import('./runtime-support.json',{with:{type:'json'}});
   const f=fixture();
   for (const harness of ['hermes','hermes','opencode','openclaw']) {
@@ -290,6 +341,8 @@ async function pinnedMatrix(source) {
     for (const name of ['harness_version','adapter_version','image_digest']) doc[name]=r.subject[name]=pin[name];
     r.support={source,model:'qwen3.8-flash',served_model:'qwen3.8-flash',configuration_sha256:hash('model'),
       adapter_sha256:pin.adapter_sha256,platform_configuration_sha256:hash(doc.id)};
+    endpoints.set(doc.id,randomUUID());
+    observeModel(r,endpoints.get(doc.id));
     const text=JSON.stringify(r);
     doc.evidence[0].report_sha256=hash(text);
     f.files.set(id,text);
@@ -306,6 +359,7 @@ test('release notes require three distinct pinned integrations and publish only 
   assert.match(text,/qwen3\.8-flash/);
   assert.ok(text.includes(hash('model')));
   assert.ok(!text.includes(result.releases[0].platform_configuration_sha256));
+  for(const value of Object.values(result.releases[0].execution)) assert.ok(!text.includes(value));
   assert.doesNotMatch(text,/example.invalid|trace_sha256|harness_release_id/);
   assert.throws(()=>releaseNotes(result,'c'.repeat(40)),/SOURCE/);
   const changed=structuredClone(result);
@@ -320,14 +374,15 @@ async function comparisonFiles(t,name='approval') {
   t.after(()=>rmSync(directory,{recursive:true,force:true}));
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const source=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
-  const support=await pinnedMatrix(source);
+  const endpoints=new Map();
+  const support=await pinnedMatrix(source,endpoints);
   const candidates=support.releases.slice(1).map(row=>{
     const pin={};
     for(const key of ['harness','harness_version','adapter_version','harness_release_id','adapter_release_id',
       'integration_mode','image_digest','model','profile','stage','stop_guarantee']) pin[key]=row[key];
     return {...pin,name:'private-fixture',release_id:row.id,configuration_sha256:row.platform_configuration_sha256,
       session_id:randomUUID(),deployment_id:randomUUID(),configuration_revision_id:randomUUID(),deployment_revision_id:randomUUID(),
-      execution_target_id:randomUUID(),endpoint_ref:randomUUID(),limits:{vcpus:1,memory_mib:1024,disk_mib:4096,
+      execution_target_id:randomUUID(),endpoint_ref:endpoints.get(row.id),limits:{vcpus:1,memory_mib:1024,disk_mib:4096,
         wall_time_seconds:60,max_output_bytes:2000},tool_policy:{write_output:'approval',read_inputs:true,clarify:false},
       skills:[],mcp:null,memory_policy:'disabled',rate_version:null,environment_sha256:hash('env'),
       parameters_sha256:hash('args'),network_sha256:hash('net'),approval_enabled:true,required_capabilities:[],
@@ -390,15 +445,23 @@ test('scale preflight binds the saved 180 positions to reviewed native combinati
   assert.equal(JSON.parse(ok.stdout).manifest_sha256,m.sha256);
   assert.equal(JSON.parse(ok.stdout).eligible,180);
   assert.equal(run(hash('unreviewed')).status,1);
+  const row=support.releases[2],proof=row.execution;
+  delete row.execution;
+  assert.match(run().stderr,/candidate 2 .*missing model execution evidence/);
+  row.execution=proof;
   m.tasks[0].input_sha256=hash('changed');
   assert.equal(run(undefined,false).status,1);
   const original=m.candidates[1].pin;
-  for(const change of [{stage:'preview'},{model:'other'},{configuration_sha256:hash('model')},{memory_policy:'workspace'},
+  for(const change of [{parameters_sha256:hash('changed')},{endpoint_ref:randomUUID()},
+    {stage:'preview'},{model:'other'},{configuration_sha256:hash('model')},{memory_policy:'workspace'},
     {image_digest:'sha256:'+hash('other')},{disabled_by_policy:['files']},{approval_enabled:false}]) {
     m.candidates[1].pin={...original,...change};
     const rejected=run();
     assert.equal(rejected.status,1);
     assert.match(rejected.stderr,/candidate 2/);
+    if(change.endpoint_ref) assert.match(rejected.stderr,/endpoint mismatch/);
+    if(change.parameters_sha256) assert.match(rejected.stderr,/parameter pin mismatch/);
+    assert.ok(!(rejected.stderr+rejected.stdout).includes(m.candidates[1].pin.endpoint_ref));
   }
   m.candidates[1].pin=original;
   m.trials[1].repetition=1;
@@ -435,11 +498,21 @@ test('comparison preflight requires the reviewed build and exactly the selected 
   assert.equal(ok.status,0,ok.stderr);
   assert.equal(run('preflight',hash('other')).status,1);
   const peer=plan.candidates[1];
-  for(const change of [{integration_mode:'delegated_composition'},{model:'other'},{release_id:randomUUID()},
+  const proof=support.releases[2].execution;
+  const actual=proof.effective_parameters_sha256;
+  delete proof.effective_parameters_sha256;
+  assert.match(run().stderr,/candidate 2 .*missing model execution evidence/);
+  proof.effective_parameters_sha256=actual;
+  for(const change of [{parameters_sha256:hash('changed')},{endpoint_ref:randomUUID()},
+    {integration_mode:'delegated_composition'},{model:'other'},{release_id:randomUUID()},
     {configuration_sha256:hash('model')},{adapter_release_id:randomUUID()},{approval_enabled:false},
     {disabled_by_policy:['files']},{tool_policy:{...peer.tool_policy,write_output:'disabled'}}]) {
     plan.candidates[1]={...peer,...change};
-    assert.equal(run().status,1,JSON.stringify(change));
+    const rejected=run();
+    assert.equal(rejected.status,1,JSON.stringify(change));
+    if(change.endpoint_ref) assert.match(rejected.stderr,/candidate 2 .*endpoint mismatch/);
+    if(change.parameters_sha256) assert.match(rejected.stderr,/candidate 2 .*parameter pin mismatch/);
+    assert.ok(!(rejected.stderr+rejected.stdout).includes(plan.candidates[1].endpoint_ref));
   }
   plan.candidates[1]=peer;
   const original=support.source;

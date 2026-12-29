@@ -6,7 +6,7 @@ import {manifestHash} from '../../../apps/control-plane/workbench-store/executio
 import {planTrials} from '../../../apps/control-plane/workbench-store/experiments.ts';
 import {exchangeManifest,validExperiment} from '../../../packages/client/runtime.ts';
 import {reconcilePlanBudget} from '../../../packages/client/experiment-ledger.mjs';
-import {reviewedSupport,supportedCandidate} from '../candidate-support.mjs';
+import {ExecutionMismatch,reviewedSupport,supportedCandidate} from '../candidate-support.mjs';
 
 // Check the saved, still idle experiment against the reviewed combinations.
 // No model requests, reservations or changes to ordinary project admission.
@@ -60,8 +60,9 @@ export async function preflight(directory,expected) {
     // since the private manifest digest cannot be recomputed from a redacted file.
     const manifest=exchangeManifest(saved.manifest,value=>createHash('sha256').update(value).digest('hex'));
     return {receipt,manifest};
-  } catch {
+  } catch(error) {
     // Do not include assertions, model names, dataset contents or file paths in CLI errors.
+    if(error instanceof ExecutionMismatch) step+=' ('+error.message+')';
     throw Error('Scale preflight failed at '+step+'.');
   }
 }

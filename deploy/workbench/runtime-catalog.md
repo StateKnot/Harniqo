@@ -139,6 +139,21 @@ The catalog matrix alone does not establish compatibility with a particular mode
 
 For [formal comparison checks](../../examples/evaluation/comparison/README.md), record `support.platform_configuration_sha256` in each native observation before registration. Verify the installed effective configuration against the frozen platform revision independently. This additional digest identifies the platform option, while `support.configuration_sha256` identifies the private effective configuration file. A missing or inconsistent link leaves that model/configuration group unavailable for this check.
 
+### Model execution for comparison and batch qualification
+
+Before registering a report for M5-06 or M6-08, record the following in `execution` on its `model_configuration` case. The case trace covers the complete request list and its correspondence with provider records. Include every invocation in that case, including tool continuations and retries. Keep all source records private.
+
+| Field | Evidence |
+| --- | --- |
+| `endpoint_ref` | Frozen platform endpoint UUID, independently mapped to the approved endpoint |
+| `parameters_sha256` | Frozen platform candidate pin, including its scoped runtime-default identifier when used |
+| `effective_parameters_sha256` | SHA-256 of the expected inference settings with provider and runtime defaults resolved, using the same canonical bytes on both sides |
+| `calls` | Nonempty array of upstream observations. Each has `served_model`, `endpoint_ref`, `effective_parameters_sha256` from the independently reviewed serving record and a distinct `trace_sha256` for that call. |
+
+Use lowercase hexadecimal SHA-256. Never derive an observed value from the plan, a route alias or the echoed response label. An opaque runtime-default pin cannot establish the effective settings. Review the set of calls, provider mapping and canonicalization against the original records. The matrix checks internal consistency and cannot authenticate the provider or discover omissions from a submitted trace.
+
+Conflicting observations invalidate the group. A legacy model case without `execution` retains version-only scope even alongside newer cases. Fault-only reports need no synthetic calls. For a linked group the private matrix emits only three execution digests, including SHA-256 of the exact UTF-8 endpoint UUID. Both formal preflights compare the frozen endpoint and parameter pin with that reviewed group. These controls do not change ordinary desktop admission.
+
 ## Single-task comparison profiles (M5-01)
 
 Managed deployments use the current published revision. The service derives conservative environment and network identifiers from the execution target and host pins. Runtime defaults are scoped to the adapter and image. When these differ, use an explicit configuration comparison.

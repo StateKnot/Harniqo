@@ -14,9 +14,9 @@ node scripts/qualification/comparison-cases.mjs match file "$private/comparison.
 
 ## 核对三种正式集成
 
-每次对比使用独立私有目录（绝对真实路径、0700，文件 0600）。先按[版本支持](../../../scripts/release/README.md#版本支持)核对原生报告中的两种配置摘要。将同一源码提交生成、经独立审核的私有矩阵原件存为 `support.json`，从审核记录取得其原始字节 SHA-256。不要从待验目录自行生成预期值。
+每次对比使用独立私有目录（绝对真实路径、0700，文件 0600）。先按[版本支持](../../../scripts/release/README.md#版本支持)核对原生报告中的两种配置摘要和逐次上游模型、端点及生效参数。将同一源码提交生成、经独立审核的私有矩阵原件存为 `support.json`，从审核记录取得其原始字节 SHA-256。不要从待验目录自行生成预期值。
 
-1. 桌面保存对比后，启动前将项目下 `GET /comparisons/{id}` 的响应存为 `comparison.json`。运行 `preflight`，逐个核对选中的三个稳定原生版本、镜像、适配器、模型、平台配置和任务所需能力。委派预览或仅有其他组合的合格记录无法通过。
+1. 桌面保存对比后，启动前将项目下 `GET /comparisons/{id}` 的响应存为 `comparison.json`。运行 `preflight`，逐个核对选中的三个稳定原生版本、镜像、适配器、模型、端点、参数标识、平台配置和任务所需能力。委派预览或仅有其他组合的合格记录无法通过。
 2. 运行结束并选择候选后，把桌面导出保存为 `report.json`。按原 `plan.candidates` 顺序，将项目下 `GET /comparisons/{id}/runs/{run_id}` 的最新完整详情依次存为 `run-1.json`、`run-2.json`、`run-3.json`。运行 `verify`，复核上一步及各自的会话、工作区、尝试、实际模型、输入、输出和产物摘要。缺少实际模型、未开始执行或产物列表截断时无法据此确认三方实跑。启动前取消等故障用例仍可单独用 `match` 核对导出身份。
 
 ```sh

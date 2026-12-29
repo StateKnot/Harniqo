@@ -1,4 +1,6 @@
 // Summarize only the active catalog. Reading evidence cannot promote a release.
+import {createHash} from 'node:crypto';
+import {contractValidator} from '../../packages/contracts/validation.ts';
 import schema from '../../packages/contracts/schemas/contract.schema.json' with {type:'json'};
 import { core, verifyRelease } from './runtime-catalog.mjs';
 
@@ -7,6 +9,8 @@ const faultCases=['authorization_denied','wrong_model_rejected','foreign_session
   'disconnect_no_duplicate','restart_reconciled','fault_isolated'];
 const approvalCases=['approval_denied','approval_expired','approval_revoked','approval_replay_denied'];
 const native=new Set(['hermes','openclaw','opencode','octop']);
+const identifier=contractValidator('Identifier');
+const digest=value=>typeof value==='string' && /^[a-f0-9]{64}$/u.test(value);
 
 function requiredFaults(doc) {
   return [...faultCases,...(doc.features.tool_approval.status==='supported'?approvalCases:['approval_required_blocked']),
@@ -20,11 +24,40 @@ function observations(report) {
   const result=new Set();
   for (const entry of report.cases) {
     if (!entry || typeof entry.name!=='string' || !entry.name.trim() || result.has(entry.name)
-        || entry.result!=='passed' || typeof entry.trace_sha256!=='string' || !/^[a-f0-9]{64}$/u.test(entry.trace_sha256))
+        || entry.result!=='passed' || !digest(entry.trace_sha256))
       return null;
     result.add(entry.name);
   }
   return result;
+}
+
+// A platform parameter pin may identify runtime defaults. Compare the resolved
+// values with each upstream observation separately, never with that opaque pin.
+function modelExecution(reports) {
+  let binding,missing=false;
+  for (const report of reports.values()) {
+    const observation=report.cases.find(c=>c.name==='model_configuration');
+    if (!observation) continue;
+    if (!Object.hasOwn(observation,'execution')) {
+      missing=true;
+      continue;
+    }
+    const x=observation.execution;
+    if (!x || !identifier(x.endpoint_ref) || !digest(x.parameters_sha256) ||
+        !digest(x.effective_parameters_sha256) || !Array.isArray(x.calls) || !x.calls.length) return null;
+    const seen=new Set();
+    for (const call of x.calls) {
+      if (!call || !digest(call.trace_sha256) || seen.has(call.trace_sha256) ||
+          call.served_model!==report.support.model || call.endpoint_ref!==x.endpoint_ref ||
+          call.effective_parameters_sha256!==x.effective_parameters_sha256) return null;
+      seen.add(call.trace_sha256);
+    }
+    const endpoint_sha256=createHash('sha256').update(x.endpoint_ref).digest('hex');
+    if (binding && (binding.endpoint_sha256!==endpoint_sha256 || binding.parameters_sha256!==x.parameters_sha256 ||
+        binding.effective_parameters_sha256!==x.effective_parameters_sha256)) return null;
+    binding={endpoint_sha256,parameters_sha256:x.parameters_sha256,effective_parameters_sha256:x.effective_parameters_sha256};
+  }
+  return missing?undefined:binding;
 }
 
 function assess({manifest:doc,blocked},reports,evidence) {
@@ -88,7 +121,7 @@ async function evaluate(row,readReport,target) {
     const binding=report.support;
     if (!pin || !binding || binding.source!==target.source || binding.adapter_sha256!==pin.adapter_sha256
       || !pin.models.includes(binding.model)
-      || typeof binding.configuration_sha256!=='string' || !/^[a-f0-9]{64}$/u.test(binding.configuration_sha256)) continue;
+      || !digest(binding.configuration_sha256)) continue;
     const key=JSON.stringify([binding.model,binding.configuration_sha256]);
     if (!groups.has(key)) groups.set(key,new Map());
     groups.get(key).set(id,report);
@@ -96,14 +129,19 @@ async function evaluate(row,readReport,target) {
   if (!groups.size) return [assess(row,new Map(),pin?'missing_model_evidence':'unpinned_release')];
   return [...groups].map(([key,reports])=>{
     const [model,configuration_sha256]=JSON.parse(key);
-    const assessment=assessNative(row,reports);
+    let assessment=assessNative(row,reports);
+    // Historical reports retain their version scope. Contradictory observations
+    // invalidate this group even if a different report has a valid observation.
+    const execution=assessment.eligible?modelExecution(reports):undefined;
+    if (execution===null) assessment=assess(row,new Map(),'unavailable_or_invalid');
     // A private effective configuration and a published platform option have
     // different digests. Never infer the second from the first or from a subset.
     const published=new Set([...reports.values()].map(r=>r.support.platform_configuration_sha256));
-    const [digest]=published;
-    const linked=assessment.eligible && published.size===1 && typeof digest==='string' && /^[a-f0-9]{64}$/u.test(digest);
+    const [platform_configuration_sha256]=published;
+    const linked=assessment.eligible && published.size===1 && digest(platform_configuration_sha256);
     return {...assessment,model,configuration_sha256,adapter_sha256:pin.adapter_sha256,
-      ...(linked?{platform_configuration_sha256:digest}:{}),
+      ...(linked?{platform_configuration_sha256}:{}),
+      ...(linked && execution?{execution}:{}),
       report_sha256:doc.evidence.filter(e=>reports.has(e.id)).map(e=>e.report_sha256).sort()};
   });
 }
