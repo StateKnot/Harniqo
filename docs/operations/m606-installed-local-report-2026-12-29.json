@@ -1,0 +1,140 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": {
+    "M6-06": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "cases_partial": [
+    "AC-19",
+    "AC-21"
+  ],
+  "phase": "集中验收",
+  "qualification_passed": false,
+  "source": "6bde3d2ce37a3e9c14df14d4b1e2f97a32a08f79",
+  "previous": "m607-installed-save-2026-12-29.json",
+  "scope": "安装版离线复读和结果展示。输入来自先前的真实订单实验。保留原始执行与评分归属，不重复计入试验数量。",
+  "desktop": {
+    "version": "0.1.0",
+    "sourceCommit": "6bde3d2ce37a3e9c14df14d4b1e2f97a32a08f79",
+    "sourceInputHash": "f22e4545324db17e01330301d048dc70f5927245f61feed83ba0c3791201954f",
+    "sourceDirty": false,
+    "platform": "darwin",
+    "arch": "arm64",
+    "asar_sha256": "3099e7eda1aca99559b32951a0d0a16e1eeb02a41e37e0c12f2f0b8a1e39b2b8",
+    "installation": "隔离目录中的 macOS 本地签名 .app，ASAR 与打包源一致。独立用户配置，日常安装与常驻服务未变。"
+  },
+  "source_experiment": {
+    "desktop": "bbe2fcc154159b4b569c083be258ecb6ea32b60f",
+    "server": "fc37170ebea07433c8bab6bde01ff8ec8479f614",
+    "purpose": "exploratory",
+    "stage": "preview",
+    "manifest_sha256": "aa4c3d209f9d3806937a104a2c06d1067e531741ac18e6ad3ac1a50210cddef4",
+    "prior_trials": 3,
+    "new_trials": 0,
+    "new_model_calls": 0,
+    "new_grading_jobs": 0,
+    "baseline_credit": 0
+  },
+  "checks": [
+    "安装副本启动自检通过。未登录，原生文件选择框分别打开原对账报告和普通报告的逐字节副本，核对账单有无、首末统计、交付、用量与清单摘要。两次均显示 3 / 3，三候选各 1 / 1，三项精确匹配通过、交付已核验。输入文件与既有记录 SHA-256 一致。命令行另核对所附第 3 项的 12 条轨迹事件。",
+    "打开候选计划条件，模型 1 组、参数 2 组、环境 3 组。Hermes 和 OpenClaw 参数同组，OpenCode 另一组。三项主评分编号互异。界面顺序对应下列毫秒值。独立评分及用量均为原实验数据。",
+    "仅改动副本最终交付数，从 3 改为 2。安装版拒绝展示，未保留旧成绩。随后打开原普通报告成功。",
+    "原生路径框快捷键未成功。改用系统文件列表及选中行核对，复验后关闭临时应用，按文件摘要回收临时副本。使用界面文本记录和画面目检，未归档新截图。"
+  ],
+  "rows": [
+    {
+      "harness": "hermes",
+      "execution_ms": 18176,
+      "grading_ms": 43935,
+      "primary": "passed",
+      "delivery": "verified"
+    },
+    {
+      "harness": "openclaw",
+      "execution_ms": 15214,
+      "grading_ms": 44524,
+      "primary": "passed",
+      "delivery": "verified"
+    },
+    {
+      "harness": "opencode",
+      "execution_ms": 10972,
+      "grading_ms": 44202,
+      "primary": "passed",
+      "delivery": "verified"
+    }
+  ],
+  "offline": {
+    "inputs": [
+      {
+        "kind": "audit",
+        "sha256": "17722998d34620c603421c8ddd4ed5c052113ed9b1aec4048c6e1175f757728e",
+        "purpose": "exploratory",
+        "first": {
+          "planned": 3,
+          "valid": 3,
+          "passed": 3,
+          "delivered": 3,
+          "repeated": 0,
+          "mixed": 0
+        },
+        "final": {
+          "planned": 3,
+          "valid": 3,
+          "passed": 3,
+          "delivered": 3,
+          "repeated": 0,
+          "mixed": 0
+        },
+        "events": 12,
+        "pruned_through": 0
+      },
+      {
+        "kind": "experiment",
+        "sha256": "95f9424b9db9f2aab84671909841216691fc12ce054ad47b1e34c51b553b6660",
+        "purpose": "exploratory",
+        "first": {
+          "planned": 3,
+          "valid": 3,
+          "passed": 3,
+          "delivered": 3,
+          "repeated": 0,
+          "mixed": 0
+        },
+        "final": {
+          "planned": 3,
+          "valid": 3,
+          "passed": 3,
+          "delivered": 3,
+          "repeated": 0,
+          "mixed": 0
+        },
+        "events": 12,
+        "pruned_through": 0
+      }
+    ],
+    "negative_sha256": "a347267256c1fc02ad632669831d172821a92e791c32e4d49180c624247ff88a",
+    "trace_sha256": "fd19caad60f0371930324f3e8601ea983df7070c3de96b759d10a720bdc4c9e3"
+  },
+  "regressions": [
+    "新增回归先复现计划条件缺失。修正测试对计划表与条件表的区分，并将离线入口移至工作台下方，解决 800×568 下发送按钮超出首屏的问题。",
+    "Node 24.22.1，主进程、渲染器、测试类型检查通过。桌面 245 项及 Electron 界面通过。离线规模验收脚本 6 项通过，其中 180 项样本为受控测试。Vite 仍提示构建块超过 500 kB。"
+  ],
+  "limitations": [
+    "离线文件核对内部一致性，不能认证来源或证明供应商实际模型、有效参数和最终结算。未在 Windows 和 Linux 实机复验本地文件选择。",
+    "本轮指定服务器连接超时，备用连接在握手前关闭。尚未重新检查原临时资源。正式候选、180 项自然基线、独立可靠性实验和固定版本重跑仍待验。"
+  ],
+  "private_sha256": {
+    "conditions-red.log": "6b5a4042df35e80d5972e8ffc8959c0704cdf81e74195d0620128c422852ab6d",
+    "desktop-2.log": "04d5d411ccc04bda566cc8cd04300e9d2cf0b7a9f12eb416b5f03ed076ab6745",
+    "desktop-3.log": "08f3b2163a4b2994aa556ba3766f220737568c26cfeb9f8b7c27498cceab3862",
+    "desktop-4.log": "100cda9edfb4f8e848609464f15f58c5ff99bfc2689d9a24b8a3d7e4a3824bc3",
+    "desktop-5.log": "72ba17664318df439c567979af709aa59246643f61c90f2f77c2be4dd88f4149",
+    "scale.log": "a9e85b04372bfa475551fd59285851dd6e3f6fa6b102f80a65deb0cb41a395fd",
+    "installed-check.json": "9f1d34b11fc9f47eb4fd7fda84537b38b982eeef86aef027942cf7ee2fd6288e",
+    "installed/smoke.log": "20cb62c6c9149f469d1acbf73dce94b1f0c649e2b3fd6d4b08092231dd2f5cf2",
+    "installed/build-info.json": "29d884f5c6f8727eceb8322076891c9395ca672096885115f09b4e801e90f48e",
+    "installed/space-mac.json": "b7b2a53e021a1bc64541c3473a050b0a3a7b6950ebac7b789860360ff256ca6f"
+  }
+}
