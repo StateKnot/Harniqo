@@ -189,6 +189,18 @@ below stop before submission. The remaining drills submit real Runs.
   and submits the follow-up once. Allow time for the native session lease
   to expire. Verify a single session, one stop and no reply on the cancelled Run.
 
+For the AC-15 model mismatch check, use a dedicated controlled provider,
+the smoke login, the explicit deployment ID and
+`HARNIQO_SMOKE_MODEL_DRILL=<hermes|openclaw|opencode>-<suffix>` with a fresh
+eight-digit lowercase hex suffix. Return `confirmed-<harness>-<suffix>` under
+the configured model for `MODEL-<harness>-match-<suffix>`. For the second
+turn, `MODEL-<harness>-mismatch-<suffix>`, report a different model in the
+stream with `withheld-<harness>-<suffix>` as its content. Require two Run IDs,
+a visible model-specific failure and no substituted reply, including during
+streaming. Verify provider records, the same native session, terminal events,
+empty failed output and reopened diagnosis separately. A scripted match does
+not establish the model used for a live request.
+
 For M4-07 file approval, use a disposable project with a dedicated file-enabled
 deployment, the smoke login, its explicit deployment ID, and
 `HARNIQO_SMOKE_APPROVAL_DRILL=<opencode|openclaw>-<allow|deny|expire|revoke>-<suffix>`.

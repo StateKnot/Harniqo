@@ -190,29 +190,33 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const hermes = env['HARNIQO_SMOKE_HERMES_DRILL'];
   const stop = env['HARNIQO_SMOKE_STOP_DRILL'];
   const approval = env['HARNIQO_SMOKE_APPROVAL_DRILL'];
-  const modes = [hermes,stop,approval].filter(v=>v!==undefined);
+  const model = env.HARNIQO_SMOKE_MODEL_DRILL;
+  const modes = [hermes,stop,approval,model].filter(v=>v!==undefined);
   if (!modes.length && witness === undefined) return;
+  const pair = /^(hermes|opencode|openclaw)-([a-f0-9]{8})$/u.exec(model ?? '');
   const write = /^(opencode|openclaw)-((?:allow|deny|expire|revoke)-[a-f0-9]{8})$/u.exec(approval ?? '');
   const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
   const transfer = /^octop-([a-f0-9]{8})-to-(.+)$/u.exec(stop ?? '');
   const handoff = transfer?.[2];
-  if (modes.length !== 1 || (approval !== undefined && !write) || (stop !== undefined && !native && !handoff)) {
+  if (modes.length !== 1 || (model !== undefined && !pair) || (approval !== undefined && !write)
+      || (stop !== undefined && !native && !handoff)) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  const harness = transfer ? 'octop' : native?.[1] ?? write?.[1] ?? 'hermes';
-  const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : write?.[2] ?? hermes ?? '';
+  const harness = transfer ? 'octop' : pair?.[1] ?? native?.[1] ?? write?.[1] ?? 'hermes';
+  const tag = pair ? 'model-'+pair[2] : transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : write?.[2] ?? hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
-  const match = /^(cancel|deny|allow|revoke|expire|require-task|require-project)-([a-f0-9]{8})$/u.exec(tag);
+  const match = /^(cancel|deny|allow|revoke|expire|require-task|require-project|model)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
-    || (match[1] === 'expire' && !write)
+    || (match[1] === 'expire' && !write) || (match[1] === 'model' && !pair)
     || (witness !== undefined && (witness !== '1' || match[1] !== 'cancel' || handoff))
     || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  const prompt = 'APPROVAL-' + harness + '-' + tag;
+  const prompt = pair ? 'MODEL-'+harness+'-match-'+pair[2] : 'APPROVAL-' + harness + '-' + tag;
   const followup = 'APPROVAL-' + harness + '-again-' + match[2];
-  return { harness, handoff, action: match[1], prompt, expected: 'done-' + prompt,
+  return { harness, handoff, action: match[1], prompt, expected: pair ? 'confirmed-'+model : 'done-' + prompt,
+    ...(pair && {followup:'MODEL-'+harness+'-mismatch-'+pair[2],followupExpected:'withheld-'+model}),
     ...(witness && {witness:true}),
     ...(match[1] === 'allow' && {output:approvalOutput(prompt)}),
     ...(match[1] === 'cancel' && { followup, followupExpected: 'done-' + followup }) };
@@ -318,6 +322,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_APPROVAL_DRILL'] !== undefined
+    || process.env.HARNIQO_SMOKE_MODEL_DRILL !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_APPROVAL'] !== undefined
@@ -686,6 +691,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   if (switches !== undefined) itinerary.push(...switchTurns(switches, selected, catalog.deployments));
   if (handoff) itinerary.push({deploymentId:handoff,prompt:handoffSummary+'\n\n'+followupPrompt,expected:'East=55,West=60'});
   const runs: ({ runId: string; state: 'failed'; continuationRefused: true }
+    | {runId:string; state:'failed'; diagnostic:'model_mismatch'; replyWithheld:true}
     | { runId: string; state: 'succeeded'; replyMatched: true; deploymentId?: string }
     | { runId: string; state: 'cancelled'; waitExplained: boolean })[] = [];
   let current: string | undefined;
@@ -700,7 +706,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       submissions.requireUpload(orders);
       await pickInput(window,orders);
     }
-    const decision = drill && drill.action !== 'cancel';
+    const decision = drill && drill.action !== 'cancel' && drill.action !== 'model';
+    const mismatch = drill?.action === 'model' && !!previousRunId;
     const resume = !handoff && drill?.action === 'cancel' && !!previousRunId;
     submissions.allowTurn();
     const result = await window.webContents.executeJavaScript(`(async () => {
@@ -724,6 +731,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       while (button.disabled && performance.now() < readyDeadline) await new Promise(resolve => setTimeout(resolve, 50));
       if (button.disabled || !button.isConnected || !text.isConnected || text.value !== ${JSON.stringify(input)}
         || document.querySelector('#harness-deployment')?.value !== ${JSON.stringify(target)}) return { status: 'form_unavailable' };
+      ${mismatch ? `return (${observeModelRefusal.toString()})(text.form, knownRuns, ${JSON.stringify(input)}, ${JSON.stringify(reply)});` : ''}
       text.form.requestSubmit();
       const deadline = performance.now() + ${resume ? 410000 : fixture ? 150000 : 95000};
       let observedRunId;
@@ -773,6 +781,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       return { status: 'timeout', runId: observedRunId, runState: observedRunState };
     })()`, true) as { status: string; runId?: string; runState?: string; replyMatched?: boolean };
     if (result.runId && uuid.test(result.runId)) {
+      if (mismatch) {
+        if (result.status !== 'model_refused') throw dialogueError(result);
+        runs.push({runId:result.runId,state:'failed',diagnostic:'model_mismatch',replyWithheld:true});
+        continue;
+      }
       if (cancelFirst && result.status === 'ready_to_cancel') {
         const waitExplained = drill.harness === 'hermes';
         if (drill.witness) await waitForStopWitness('active',result.runId);
@@ -833,6 +846,44 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   return { deploymentId: selected, runs, submittedRuns: submissions.count(),
     ...(drill?.witness && {stopWitnessed:true}),
     ...(fixture && { inputPreviewSha256: fixture.sha256 }), ...(handoff && { inputPreviewSha256: orders.sha256 }) };
+}
+
+// Runs in the packaged renderer. Watch the entire second turn, including
+// transient output that may have been cleared by the time the Run fails.
+export async function observeModelRefusal(form: HTMLFormElement, known: Set<string>, prompt:string, marker:string) {
+  let exposed = false;
+  const inspect = (records: MutationRecord[]) => {
+    if (document.body.textContent?.includes(marker) || records.some(r => r.oldValue?.includes(marker)
+      || Array.from(r.addedNodes).some(node=>node.textContent?.includes(marker)))) exposed = true;
+  };
+  const observer = new MutationObserver(inspect);
+  observer.observe(document.body,{subtree:true,childList:true,characterData:true,characterDataOldValue:true});
+  let runId:string|undefined;
+  try {
+    form.requestSubmit();
+    const end = performance.now()+120000;
+    while (performance.now()<end) {
+      const section = document.querySelector<HTMLElement>('.workbench-run[data-run-id]');
+      const id = section?.dataset.runId;
+      if (section && id && !known.has(id)) {
+        if (runId && runId!==id) throw new Error('MODEL_TURN_CHANGED');
+        runId = id;
+        const state = section.dataset.runState;
+        if (state==='succeeded' || state==='cancelled' || exposed || section.querySelector('.workbench-reply')) {
+          return {status:'unexpected_result',runId,runState:state};
+        }
+        const notice = section.querySelector('[aria-label="运行诊断与恢复"] p');
+        if (state==='failed' && section.dataset.runReadState==='loaded'
+          && section.querySelector('.workbench-turn p')?.textContent===prompt && notice?.checkVisibility()
+          && notice.textContent?.includes('模型、提供方与部署配置不符，已拦截回复')) {
+          inspect(observer.takeRecords());
+          return {status:exposed?'unexpected_result':'model_refused',runId,runState:state};
+        }
+      }
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    return {status:'timeout',runId};
+  } finally { observer.disconnect(); }
 }
 
 async function verifyNoOutput(window: BrowserWindow, runId: string, state: 'failed'|'succeeded'|'cancelled') {
@@ -990,7 +1041,7 @@ async function reserveHandoff(window: BrowserWindow, id:string, target:string, p
 type DialogueResult = { status: string; runId?: string; runState?: string; replyMatched?: boolean };
 
 function dialogueError(result: DialogueResult): Error {
-  const status = ['form_unavailable', 'succeeded', 'failed', 'cancelled', 'status_unavailable',
+  const status = ['form_unavailable', 'succeeded', 'failed', 'cancelled', 'status_unavailable', 'unexpected_result',
     'submission_unconfirmed', 'history_item_missing', 'timeout'].includes(result.status) ? result.status : 'invalid_response';
   const runId = result.runId && uuid.test(result.runId) ? result.runId : 'unavailable';
   const runState = HARNESS_RUN_STATES.find(state => state === result.runState) ?? 'unavailable';

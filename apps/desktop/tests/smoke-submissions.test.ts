@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
+import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, observeModelRefusal, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
 import { createHash, randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
@@ -207,6 +207,58 @@ test('only a one-time allow requires a download for each native file drill', () 
     assert.equal(drill('revoke')?.output,undefined);
     if (h === 'hermes') assert.throws(()=>drill('expire'),/CONFIGURATION_INVALID/);
     else assert.equal(drill('expire')?.output,undefined);
+  }
+});
+
+test('model checks pin two distinct turns to a single native deployment without approval or file actions', () => {
+  const target = {HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()};
+  for (const h of ['hermes','openclaw','opencode']) {
+    const env = {...target,HARNIQO_SMOKE_MODEL_DRILL:h+'-ab12ef34'};
+    const drill = nativeDrill(env);
+    assert.equal(drill?.action,'model');
+    assert.equal(drill?.harness,h);
+    assert.equal(drill?.prompt,'MODEL-'+h+'-match-ab12ef34');
+    assert.equal(drill?.expected,'confirmed-'+h+'-ab12ef34');
+    assert.equal(drill?.followup,'MODEL-'+h+'-mismatch-ab12ef34');
+    assert.equal(drill?.followupExpected,'withheld-'+h+'-ab12ef34');
+    assert.equal(drill?.output,undefined);
+    for (const extra of [{HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:undefined},
+      {HARNIQO_SMOKE_HARNESS_EXPECT_REPLY:'substitution'},{HARNIQO_SMOKE_HARNESS_SWITCH:'other'},
+      {HARNIQO_SMOKE_HERMES_DRILL:'deny-ab12ef34'},{HARNIQO_SMOKE_STOP_WITNESS:'1'},
+      {HARNIQO_SMOKE_APPROVAL_DRILL:'openclaw-allow-ab12ef34'},{HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED:'1'}]) {
+      assert.throws(()=>nativeDrill({...env,...extra}),/CONFIGURATION_INVALID/);
+    }
+  }
+  for (const value of ['', 'octop-ab12ef34','opencode-typo','hermes-ab12ef34-extra']) {
+    assert.throws(()=>nativeDrill({...target,HARNIQO_SMOKE_MODEL_DRILL:value}),/CONFIGURATION_INVALID/);
+  }
+});
+
+test('a model refusal needs the matching visible diagnosis with no transient or final answer', async () => {
+  for (const scenario of ['refusal','transient','reply','success','hidden','other failure','old task','other prompt']) {
+    let submitted=0,closed=false;
+    const section={
+      dataset:{runId:'next',runState:scenario==='success'?'succeeded':'failed',runReadState:'loaded'},
+      querySelector:(selector:string)=>{
+        if (selector==='.workbench-reply') return scenario==='reply'?{}:null;
+        if (selector==='.workbench-turn p') return {textContent:scenario==='other prompt'?'other':'change'};
+        return {checkVisibility:()=>scenario!=='hidden',textContent:scenario==='other failure'?'执行失败':'模型、提供方与部署配置不符，已拦截回复'};
+      },
+    };
+    let clock=0;
+    const result=await runInNewContext('('+observeModelRefusal.toString()+')(form,known,"change","withheld")',{
+      form:{requestSubmit:()=>{submitted++;}},known:new Set(scenario==='old task'?['next']:[]),
+      document:{body:{textContent:''},querySelector:()=>section},
+      performance:{now:()=>clock+=70000},setTimeout:(resolve:()=>void)=>resolve(),
+      MutationObserver:class {
+        observe(){}
+        takeRecords(){return scenario==='transient'?[{oldValue:'withheld',addedNodes:[]}]:[];}
+        disconnect(){closed=true;}
+      },
+    });
+    assert.equal(result.status==='model_refused',scenario==='refusal',scenario);
+    assert.equal(submitted,1);
+    assert.ok(closed);
   }
 });
 

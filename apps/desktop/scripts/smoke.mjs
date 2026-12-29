@@ -59,7 +59,8 @@ try {
   const timeout = process.env.HARNIQO_SMOKE_COMPARISON_DRILL ? 560000
   : process.env.HARNIQO_SMOKE_HERMES_DRILL?.startsWith('cancel-') ? 560000
     : process.env.HARNIQO_SMOKE_HARNESS_INPUT ? 320000
-    : process.env.HARNIQO_SMOKE_HERMES_DRILL || process.env.HARNIQO_SMOKE_STOP_DRILL || process.env.HARNIQO_SMOKE_APPROVAL_DRILL ? 330000
+    : process.env.HARNIQO_SMOKE_HERMES_DRILL || process.env.HARNIQO_SMOKE_STOP_DRILL
+      || process.env.HARNIQO_SMOKE_APPROVAL_DRILL || process.env.HARNIQO_SMOKE_MODEL_DRILL ? 330000
     : process.env.HARNIQO_SMOKE_HARNESS_SWITCH ? 400000
     : harness ? (process.env.HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT !== undefined ? 280000 : 160000) : 35000;
   const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeout);
