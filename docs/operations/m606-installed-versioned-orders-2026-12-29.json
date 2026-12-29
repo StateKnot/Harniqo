@@ -1,0 +1,398 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M6-04",
+    "M6-05",
+    "M6-06",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-15",
+    "AC-19",
+    "AC-20",
+    "AC-21",
+    "AC-22"
+  ],
+  "scope": "集中验收子项。独立故障用例与真实订单探索实验分别运行。",
+  "previous": "m608-installed-cache-usage-2026-12-29.json",
+  "source": "74f5888cd8e91e07b12ad8e45d0a2f0fc8fb5037",
+  "desktop": {
+    "commit": "74f5888cd8e91e07b12ad8e45d0a2f0fc8fb5037",
+    "source_input_sha256": "67bdf715df6136b12a873de2b585486ea6a6b2eace59c09f019327c18cc1f772",
+    "asar_sha256": "fd00914b4679878cae7b336df22787c0d28e8a3dcf9cf8a1ac39273f5633acd9",
+    "version": "0.1.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "environment": "macOS arm64 工程版 .app 独立安装，核对 ASAR 后启动。HTTP 平台发现、浏览器登录、回环转发至指定 Ubuntu x86_64 临时 HTTPS 工作台。安装版通过内置验收流程操作界面。当前日常安装和常驻服务没有更新。",
+  "catalog": "以实际镜像、版本与适配器摘要生成预览声明。使用 runtime import 和 link-legacy，不调用 registerFixture。故障样本和订单实验使用同一物理版本组合及不同声明摘要。后者引用原始故障记录、已验证的原生输入与写入审批预检。核对三份运行时声明、Manifest、实际会话及 Attempt。新会话与文件预检只用于探索实验。正式能力及缺项分别列于各候选。",
+  "interruption": {
+    "provider": "受控响应，无外部模型调用。每次返回 100 输入和 5 输出 token。",
+    "submissions": 6,
+    "attempts": 6,
+    "distinct_native_runs": 6,
+    "results": 6,
+    "checks": "已派发后中断单个连接器并用原状态重启。每对的另一条指令在中断期间受理并完成。中断任务均从 running 经 reconciling 转为 succeeded。六条指令的安装版目标、Run、原生执行、连续事件、计数和回复逐项匹配。peer 时间从中断起算，restored_finished_ms 从重启起算。该用例不验证新建指令回执丢失。",
+    "native_cases": [
+      "usage",
+      "disconnect_no_duplicate",
+      "restart_reconciled",
+      "fault_isolated"
+    ],
+    "faults_sha256": "69e1b20e5b894e0692635b38079ab8b684aca0c21237bee3b368b21b8873895a",
+    "pairs": [
+      {
+        "adapter": "0.1.0",
+        "downtime_ms": 42185,
+        "events": [
+          8,
+          8
+        ],
+        "healthy": "hermes",
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "interrupted": "openclaw",
+        "peer_finished_ms": 18177,
+        "peer_started_ms": 2108,
+        "release_sha256": "b3de1bf8ed158ee320c5636eb378534228b291a4a1a6310483c99ae29af936fa",
+        "restored_finished_ms": 3743,
+        "trace_sha256": "0e8312a851e744f56a0fdd9b52eeca3fd97a68caccf19fbda1497a8d8a3d33da",
+        "version": "2026.10.8"
+      },
+      {
+        "adapter": "0.1.0",
+        "downtime_ms": 42208,
+        "events": [
+          9,
+          8
+        ],
+        "healthy": "opencode",
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "interrupted": "hermes",
+        "peer_finished_ms": 14618,
+        "peer_started_ms": 2809,
+        "release_sha256": "8a376675c25497c1fb68a90080b572180c73e10470e74381b4733126bf25e718",
+        "restored_finished_ms": 4509,
+        "trace_sha256": "b204d44e4b5b55421b79b5c0cd41286dd0eeead538723ec2d159f4d6f122ba24",
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc"
+      },
+      {
+        "adapter": "0.1.0",
+        "downtime_ms": 42102,
+        "events": [
+          9,
+          8
+        ],
+        "healthy": "openclaw",
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "interrupted": "opencode",
+        "peer_finished_ms": 27677,
+        "peer_started_ms": 3372,
+        "release_sha256": "3007d2af7d7993d67e006a0708193314d73f1b398e833ac3f4628220e29cf929",
+        "restored_finished_ms": 3491,
+        "trace_sha256": "41d589747e3f0e6086de9b2b3edca0848005b004453b92ccc66a15ac0dec02c4",
+        "version": "1.19.5"
+      }
+    ],
+    "receipts_sha256": "7d3cd90fb487005ff2aa60d49cd6c01083791e13797d786bce70bfb3e7a20f6a"
+  },
+  "experiment": {
+    "experiment_id_sha256": "83bc90175e91561826094ecc3fb9841b5a00d4ae3cb9797852b092008b67708d",
+    "manifest_sha256": "7957e7c8347d65582f1b3e9cb87d42e6b04727ecd6410fc39b284d0af937091d",
+    "task_version_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "verifier_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "input_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "purpose": "exploratory",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "concurrency_limit": 3,
+    "max_runs": 3,
+    "auto_retry": false,
+    "commands": 1,
+    "trials": 3,
+    "attempts": 3,
+    "retries": 0,
+    "checks": "安装版发布任务集并发起实验。三个独立工作区使用三条原生会话，工具返回记录覆盖附件全部行。逐次核对网关请求编号和用量、三份原生回执、Harbor 0.30.0 交接、输入输出摘要与运行标识。"
+  },
+  "upstream": {
+    "group": "qwen3.8-flash-group",
+    "requests": 10,
+    "http_200": 10,
+    "fallbacks": 0,
+    "retries": 0,
+    "physical_model_verified": false
+  },
+  "grading": {
+    "kind": "exact_text",
+    "passed": 3,
+    "failed": 0,
+    "errors": 0,
+    "missing": 0,
+    "checks": "三台不同的无网 KVM 逐项评分，核对评分 ID 与 Trial、Attempt、输出及归档。验证停机签名、租约和虚拟机已释放。"
+  },
+  "display": {
+    "path": [
+      "批量评测 · 任务集与实验",
+      "查看项目实验",
+      "查看实验报告"
+    ],
+    "headers": [
+      "有效评分成功率",
+      "全部计划交付率",
+      "有效评分覆盖率"
+    ],
+    "first": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "final": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "checks": "安装版展开每项指令与回复、各候选费用、执行及评分明细。全新配置重新登录后重开同一实验。两次的实验 ID、清单、回复、交付状态、评分 ID、用量、价格版本和金额相同。复查无新增任务。"
+  },
+  "trials": [
+    {
+      "cache_read_reported": [
+        0,
+        2048,
+        3072
+      ],
+      "environment_estimate": "0.025067",
+      "environment_ms": 25067,
+      "events": 14,
+      "execution_ms": 14473,
+      "grading_ms": 44776,
+      "harness": "hermes",
+      "input_tokens": 9517,
+      "model_estimate": "0.020519",
+      "output_tokens": 297,
+      "price_sha256": "8035631be6f31ed7af254499feafe69da024d7ceb21e222f7d37f7ef7b337e70",
+      "reasoning_reported": [
+        12,
+        18,
+        83
+      ],
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "26cd72b1b471727b1292498d394ec2cfe7619138326ffbf8d67d48469cfa6ded",
+      "total_tokens": 9814,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "input_per_million": "2",
+      "output_per_million": "5",
+      "environment_per_second": "0.001",
+      "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+      "adapter_version": "0.1.0",
+      "catalog": "checked",
+      "eligible": false,
+      "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
+      "image_digest": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_required_blocked"
+      ],
+      "model_support": "missing_model_evidence",
+      "release_sha256": "031fb89c0ba5cef708c48b20b98a32b7a1ab3faeaa55c13caf8ad7129f812704",
+      "stage": "preview",
+      "unverified_claims": [
+        "new_session",
+        "files"
+      ]
+    },
+    {
+      "cache_read_reported": [
+        0,
+        2048,
+        3328,
+        3328
+      ],
+      "environment_estimate": "0.034338",
+      "environment_ms": 34338,
+      "events": 15,
+      "execution_ms": 16332,
+      "grading_ms": 44469,
+      "harness": "openclaw",
+      "input_tokens": 14979,
+      "model_estimate": "0.047715",
+      "output_tokens": 463,
+      "price_sha256": "ac27f59082ff84dda24250b42d733e6a2516ef1f54f3c7c975bc3aa5d54de9dd",
+      "reasoning_reported": [
+        14,
+        110,
+        43,
+        30
+      ],
+      "requests": 4,
+      "score": 1,
+      "score_id_sha256": "2fa5c6f2c4f853d9d715ab7f71bcf4d16684183182da88201ad7c5774a5893ea",
+      "total_tokens": 15442,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "input_per_million": "3",
+      "output_per_million": "6",
+      "environment_per_second": "0.001",
+      "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+      "adapter_version": "0.1.0",
+      "catalog": "checked",
+      "eligible": false,
+      "harness_version": "2026.10.8",
+      "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_denied",
+        "approval_expired",
+        "approval_revoked",
+        "approval_replay_denied"
+      ],
+      "model_support": "missing_model_evidence",
+      "release_sha256": "beb51896f96765cc78765f8d140bc0ee5fd3b18daf4616a0635d090def526d62",
+      "stage": "preview",
+      "unverified_claims": [
+        "new_session",
+        "tool_approval",
+        "files"
+      ]
+    },
+    {
+      "cache_read_reported": [
+        0,
+        3328,
+        4096
+      ],
+      "environment_estimate": "0.019993",
+      "environment_ms": 19993,
+      "events": 12,
+      "execution_ms": 10950,
+      "grading_ms": 44363,
+      "harness": "opencode",
+      "input_tokens": 13221,
+      "model_estimate": "0.05504",
+      "output_tokens": 308,
+      "price_sha256": "699ed72ad60028b20166cd5df8d04b8bb0f03406044a082ac5668af641e10a41",
+      "reasoning_reported": [
+        56,
+        14,
+        58
+      ],
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "46848763dcfaeadc8b1df66a5b451e7884d44455602ae4f225ab7213ad04426a",
+      "total_tokens": 13529,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "input_per_million": "4",
+      "output_per_million": "7",
+      "environment_per_second": "0.001",
+      "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+      "adapter_version": "0.1.0",
+      "catalog": "checked",
+      "eligible": false,
+      "harness_version": "1.19.5",
+      "image_digest": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_denied",
+        "approval_expired",
+        "approval_revoked",
+        "approval_replay_denied"
+      ],
+      "model_support": "missing_model_evidence",
+      "release_sha256": "5feb5a2d67031a73e2f2442a6ab1237b329698244170ee73d379c5d982e86fea",
+      "stage": "preview",
+      "unverified_claims": [
+        "new_session",
+        "tool_approval",
+        "files"
+      ]
+    }
+  ],
+  "usage": {
+    "attempts": 3,
+    "duration_known": 3,
+    "environment_ms": "79398",
+    "input_tokens": "37717",
+    "inputs_known": 3,
+    "output_tokens": "1068",
+    "outputs_known": 3,
+    "retries": 0,
+    "tokens_known": 3,
+    "total_tokens": "38785"
+  },
+  "estimates": {
+    "currency": "CNY",
+    "environment": "0.079398",
+    "environments": 3,
+    "model": "0.123274",
+    "models": 3
+  },
+  "settlement": null,
+  "pricing": "受控测试价卡，按候选分别核对模型输入、输出和执行环境时长。暂无真实结算。评分费用未结算。",
+  "private_evidence_sha256": {
+    "archives.tsv": "830379d098cff4f89cdc5ce3270a80fa861caad8d1255f43ca9c9c426ed67cf5",
+    "bound.jsonl": "9c0277f0992c4d24ff56466ecddb8f6659178d542959ab7db6d2842f8f7e7186",
+    "cards.json": "28c1fdd618c71c990e75d3859653c54c0df2937d376055848dcf543f5a225bb1",
+    "counts.tsv": "b69ac21f659335fd5c61c33e096b9813108f149001cad042feb0f126179a3372",
+    "exchanges.tsv": "c7f51de8cf6061a89227506c5c90e68cdaf4e701527c143f1b12e26a074dc887",
+    "grades.tsv": "bcb4658ed96e97ac19e205147e90cd7a616ff1c0acbacef2a2bca82e6a509d09",
+    "jobs.tsv": "e8b9f9b90c2157e3699c526b7a104b16d4d10cad76b061dd305e7c6938141f3d",
+    "meter.tsv": "c154254c3e667c6f2071436b527fe84882753300c2416350685b68b2503b845b",
+    "plan.tsv": "9e184958813fcab774e6179457223182b570bdadd6b0ec2d0d514efd8ae536b1",
+    "report.json": "a9066739ebb8e35a83ff0fd1d77ea1fdfe9b584344beab8a920e7a4d9bc637d7",
+    "requests.jsonl": "6dc09f551aac0bd24335615aac6543df8af6969b2e4afba61d7fbc32bc94126d",
+    "stream-usage.jsonl": "ce9c4baa844186125e29d7c71e0dda1719629b21851ee36093b62756ceb2ef9d",
+    "tool.jsonl": "ab64e0d4207ff6dd0f99e5c15f0e15091929b250f4b58c3ae43471145e99dd35",
+    "submit_receipt": "13b81b8fec5c59d51a4721ba70d42f7f6912508ce85611a72f3f1d0023b5f715",
+    "read_receipt": "2ed8a33d706a4f85865e9b5e2b4c9dda9c15a769bcf038662c635cfb27e9d5c7",
+    "matrix.json": "e0378d197c90fa0247532120f5687dc5f72223ebcc0151481adb66e1edcbe18c",
+    "native.json": "a673f554ec4b956790e01dda329675d5a31a7b2686639d815ccd04c5a9effc3e",
+    "summary.json": "544463465943d2f557aa7232eaf827a9cd5b45442716ea77fbd83c8e0c5758e6",
+    "support.json": "7902f4988bb46c935c48af4e57c4ded5b3c3bc1b1d2ead76060e857fc0f91100",
+    "pins_verification": "18ac58578b7a3ed71319988616eeea015850e265ffcbadf44af9823c87ff7ae4",
+    "desktop_verification": "8b0c2d3b19ba4900f24c83f44a3ac339a0db22a246069c9d6bc5ccf08e6a9707",
+    "fault_verification": "cadf0cc178773eaa4aea93ff39519fe1b2502e5eaece771bd0bb9e4cbb2a72de"
+  },
+  "cleanup": "已回收两套临时工作台、转发、三份评分实例写层及专用基础镜像副本、Mac 验收安装与构建目录。保留私有回执及评分证据。",
+  "qualification_passed": false,
+  "remaining": [
+    "三个预览候选仍缺 AC-15 正式核心证据与剩余故障用例。服务端报告模型组，矩阵保留 missing_model_evidence。",
+    "未做同清单重跑、评分器错误注入、正式 180 项基线或独立可靠性实验。六条连接器故障指令未计为正式可靠性实验。",
+    "未覆盖真实结算、Windows 与 Linux 安装版。"
+  ]
+}
