@@ -75,7 +75,25 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     };
     await prepare(source.target,'octop');
     await prepare(second,'opencode');
+    const {publishRateCard}=await import(new URL('../../../deploy/workbench/rate-card.mjs',import.meta.url).href);
+    const priceScope=[organizationId,project,second.deployment,second.b.deploymentRevisionId,second.sid];
+    const priceCard={price_version:randomUUID(),previous_version:null,currency:'CNY',
+      input_per_million:'1.25',output_per_million:'2',environment_per_second:null};
+    const publishPrice=(card:object,scope=priceScope,action='publish-pinned')=>
+      publishRateCard(db,[action,...scope,'/card'],async()=>JSON.stringify(card));
+    for(const index of [0,1,2,3,4]) {
+      const wrong=[...priceScope];
+      wrong[index]=index===4?source.target.sid:randomUUID();
+      await assert.rejects(publishPrice(priceCard,wrong),/DEPLOYMENT_REVISION_NOT_FOUND/);
+    }
+    await assert.rejects(publishPrice(priceCard,priceScope.slice(0,4),'publish'),/DEPLOYMENT_REVISION_NOT_FOUND/);
+    const priceReceipt=await publishPrice(priceCard);
+    assert.equal(priceReceipt.profileSessionId,second.sid);
+    assert.deepEqual(await publishPrice(priceCard),priceReceipt);
+    await assert.rejects(publishPrice({...priceCard,input_per_million:'3'}),/RATE_CARD_VERSION_CONFLICT/);
+    await assert.rejects(publishPrice({...priceCard,price_version:randomUUID()}),/RATE_CARD_HEAD_CHANGED/);
     const fixed=await send(draft,200);
+    assert.deepEqual(fixed.candidates.map(c=>c.rate_version),[null,priceCard.price_version]);
     assert.ok(fixed.differences.includes('model') && fixed.blockers.includes('conditions'));
     const create=(plan:ComparisonPlan,key=randomUUID())=>http(path,bearer,{draft:plan.draft,snapshot_sha256:plan.snapshot_sha256},key);
     assert.equal((await create(fixed)).status,422);
@@ -375,8 +393,8 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal((await detail(bearer)).served_model,'model-b');
     await db.query(`UPDATE harniqo.attempt_model_usage SET served_model='different'
       WHERE attempt_id=$1 AND precision='unknown'`,[attempt]);
-    // Pre-bound deployments have no managed rate card. Exercise the exact production pricing
-    // function with a typed price and the recorded allocation and usage, without publishing one.
+    // Check price identity and duration independently of the real, model-only pinned card.
+    assert.equal((await analysis()).metrics[1]!.model_cost.precision,'unknown');
     const price=async(model:string)=>(await db.query(`SELECT trim_scale(x.model)::text AS model,
       trim_scale(x.environment)::text AS environment FROM harniqo.attempt_model_usage u
       JOIN harniqo.attempt_environment_usage e USING(attempt_id)
@@ -411,7 +429,8 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     }
     console.info(JSON.stringify({scope:'D06 failed comparison',attemptMatched:true,artifactCount:failedDetail.artifacts.length,
       inputTokens:observed.input_tokens,outputTokens:observed.output_tokens}));
-    assert.equal(observed.model_cost.precision,'unknown');
+    const frozenEstimate={precision:'estimated',currency:'CNY',price_version:priceCard.price_version,amount:'0.000175'};
+    assert.deepEqual(observed.model_cost,frozenEstimate);
     const checkDatasetMember=await verifyDatasets(env,project);
     const checkExperimentMember=await verifyExperiments(env,db,project,draft.session_ids,provision.get(source.target.sid)!);
     let chosenPreset:ComparisonPreset;
@@ -673,6 +692,13 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
     assert.equal((await http(reviews,other)).status,403);
     assert.deepEqual(await price('model-b'),{model:'0.000175',environment:'0.08'});
     assert.deepEqual(await price('different'),{model:null,environment:'0.08'});
+    const withdrawal={price_version:randomUUID(),previous_version:priceCard.price_version,currency:null,
+      input_per_million:null,output_per_million:null,environment_per_second:null};
+    assert.equal((await publishPrice(withdrawal,priceScope,'withdraw-pinned')).enabled,false);
+    assert.deepEqual((await db.query('SELECT price_version,currency FROM harniqo.rate_head($1,$2,$3,$4,$5)',priceScope)).rows,
+      [{price_version:withdrawal.price_version,currency:null}]);
+    const snapshot=(await db.query('SELECT price_version FROM harniqo.run_rate_snapshots WHERE run_id=$1',[next.run_id])).rows;
+    assert.deepEqual(snapshot,[{price_version:priceCard.price_version}]);
     // Delayed charges belong to the original candidates even after cancellation or failure.
     const terms=randomUUID();
     await db.query(`INSERT INTO harniqo.project_spend_revisions(organization_id,project_id,budget_policy_id,revision_id,
