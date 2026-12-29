@@ -46,6 +46,10 @@ for mode in matched rejected cancelled; do
     [[ "$chooser" =~ ^[0-9]+$ ]]
     echo "Installed GTK chooser visible for $mode" >&2
     timeout 3 xdotool windowfocus --sync "$chooser"
+    # Mapping the window precedes GTK loading its model and React observing
+    # the pending dialog. Let both settle before sending even Escape.
+    sleep 0.4
+    test "$(xdotool getwindowfocus)" = "$chooser"
     if [[ "$mode" = cancelled ]]; then
         xdotool key Escape
     else
@@ -53,7 +57,9 @@ for mode in matched rejected cancelled; do
         # GTK enumerates the new directory asynchronously.
         sleep 1
         test "$(xdotool getwindowfocus)" = "$chooser"
-        xdotool key ctrl+a
+        # Select the range explicitly in a folder containing just these files.
+        test "$(find "$home" -mindepth 1 -maxdepth 1 ! -name '.*' -printf '%f\n' | sort)" = "$(printf 'report.json\ntrace.json')"
+        xdotool key --delay 100 Home shift+End
         xdotool key Return
     fi
     wait "$pid" || {
@@ -63,9 +69,12 @@ for mode in matched rejected cancelled; do
     pid=
     sed -n 's/^HARNIQO_SMOKE_RESULT=//p' "$work/receipt" |
         jq -es --arg source "$GITHUB_SHA" --arg mode "$mode" '
-          if length==1 and (.[0] | .status=="passed" and .sourceCommit==$source and .sourceDirty==false and
-            .runtime.isPackaged and .runtime.packageFormat=="deb" and .probe.userActionRequired and .probe.localPicker==$mode)
-          then {source:$source,selection:$mode} else error("Unexpected installed picker result") end' > "$work/$mode.json"
+          if length!=1 then error("Expected a single smoke receipt") else .[0] end |
+          if .status!="passed" or .sourceCommit!=$source or .sourceDirty!=false then error("Build identity mismatch")
+          elif .runtime.isPackaged!=true or .runtime.packageFormat!="deb" then error("Not the installed deb")
+          elif .probe.userActionRequired!=true then error("Missing user action check")
+          elif .probe.localPicker!=$mode then error("Expected \($mode), observed \(.probe.localPicker)")
+          else {source:.sourceCommit,selection:.probe.localPicker} end' > "$work/$mode.json"
 done
 # Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
 jq -es 'if length==3 then . else error("Missing picker receipt") end' \
