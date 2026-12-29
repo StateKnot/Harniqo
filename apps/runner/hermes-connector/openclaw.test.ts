@@ -82,6 +82,32 @@ test('OpenClaw keeps one device and session across turns, scopes deltas and veri
   assert.equal(g.calls.filter(call=>call==='sessions.create').length,1);
 });
 
+test('OpenClaw keeps input and output only for complete additive usage on every assistant step',async t=>{
+  const {open,gateway:g}=fixture(t);
+  const client=open();
+  await client.attach(session);
+  const step={input:23,output:4,totalTokens:27,cacheRead:0,cacheWrite:0};
+  for (const [earlier,expected] of [
+    [step,{input:39,output:11,total:50}],
+    [{totalTokens:27},{total:50}],
+    [{...step,input:22},{total:50}],
+    [{...step,input:23.5,output:3.5},{total:50}],
+    [{...step,cacheRead:3},{total:50}],
+    [{...step,cacheWrite:1},{total:50}],
+    [{...step,output:0,input:27},{total:50}],
+    [{...step,totalTokens:0},undefined],
+  ] as const) {
+    await client.start(input());
+    g.messages.push({role:'assistant',provider:'harniqo',model,content:[],stopReason:'toolUse',usage:earlier});
+    g.finish('done');
+    g.messages.at(-1)!.usage={...step,input:16,output:7,totalTokens:23};
+    g.chat('final',1);
+    const result=await client.inspect(g.runId,session);
+    assert.equal(result.status,'completed');
+    assert.deepEqual(result.tokens,expected);
+  }
+});
+
 test('resume requires the last recorded turn even when Gateway reuses the same physical session',async t=>{
   const {open,gateway:g}=fixture(t);
   const first=open(), command=input();

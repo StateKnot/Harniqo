@@ -138,6 +138,7 @@ async function writeOutput(decision) {
   const outcome=await terminal(id);
   if(decision==='allow') {
     assert.equal(outcome.status,'completed',outcome.diagnostic);
+    assert.deepEqual(outcome.tokens,{input:46,output:8,total:54});
     assert.equal(await readFile(filePath,'utf8'),content);
   } else {
     assert.equal(outcome.status,'failed');
@@ -199,6 +200,7 @@ async function exercise() {
   const initial=await terminal(id);
   assert.equal(initial.status,'completed',initial.diagnostic);
   assert.equal(initial.output,firstReply);
+  assert.deepEqual(initial.tokens,{input:23,output:4,total:27});
   assert.equal(posts,1);
   assert.equal(requests.length,1);
   const events=await Array.fromAsync(adapter.followEvents(id,null,signal));
@@ -219,6 +221,7 @@ async function exercise() {
   const result=await terminal(next.nativeRunId);
   assert.equal(result.status,'completed');
   assert.equal(result.output,secondReply);
+  assert.deepEqual(result.tokens,{input:23,output:4,total:27});
   assert.equal(requests.length,2);
   const transcript=JSON.stringify(requests[1].messages);
   for(const part of [firstText,firstReply,secondText]) assert.ok(transcript.includes(part));

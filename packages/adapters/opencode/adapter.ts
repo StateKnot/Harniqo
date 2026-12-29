@@ -86,13 +86,22 @@ function replyDigest(replies:Message[]) {
 }
 
 function metering(assistants:Json[]) {
-  let total=0;
+  let total=0,input=0,output=0;
   for (const info of assistants) {
-    const count=object(info.tokens??{}).total;
+    const {total:count,input:i,output:o,reasoning,cache}=object(info.tokens??{});
     if (typeof count!=='number' || !Number.isSafeInteger(count) || count<=0 || !Number.isSafeInteger(total+count)) return {};
     total+=count;
+    // Reasoning and cache counters are distinct native categories. Never
+    // infer their billing class or fill an absent split from the total.
+    if (typeof i==='number' && Number.isSafeInteger(i) && i>0
+      && typeof o==='number' && Number.isSafeInteger(o) && o>0
+      && i+o===count && reasoning===0 && cache && typeof cache==='object'
+      && 'read' in cache && cache.read===0 && 'write' in cache && cache.write===0) {
+      input+=i;
+      output+=o;
+    }
   }
-  return {tokens:{total}};
+  return {tokens:total>0 && input+output===total ? {input,output,total} : {total}};
 }
 
 export class OpenCodeAdapter {

@@ -165,7 +165,7 @@ try {
   const first=command('/stop');
   reply='first '+randomUUID();
   const {nativeRunId:id}=await adapter.start(first);
-  await inspect(id);
+  assert.deepEqual((await inspect(id)).tokens,{input:23,output:4,total:27});
   assert.equal(requests.length,1);
   assert.ok(JSON.stringify(requests[0].messages).includes(first.text));
   const device=adapter.deviceId;
@@ -181,7 +181,7 @@ try {
   const previous=reply;
   reply='second '+randomUUID();
   const next=await adapter.start(command(first.text));
-  await inspect(next.nativeRunId);
+  assert.deepEqual((await inspect(next.nativeRunId)).tokens,{input:23,output:4,total:27});
   assert.equal(requests.length,2);
   assert.ok(JSON.stringify(requests[1].messages).includes(previous));
   console.log('continued');
@@ -207,7 +207,7 @@ try {
     assert.deepEqual(await readdir(dir),[]);
     assert.equal(pending.approval.filename,'result.txt');
     await adapter.respondApproval(run,session,pending.approval,decision,Date.now()+20000,signal);
-    await inspect(run);
+    assert.deepEqual((await inspect(run)).tokens,{input:46,output:8,total:54});
     if (decision==='deny') assert.deepEqual(await readdir(dir),[]);
     else assert.equal(await readFile(dir+'/result.txt','utf8'),content);
     await assert.rejects(adapter.respondApproval(run,session,pending.approval,'allow',Date.now()+10000,signal));

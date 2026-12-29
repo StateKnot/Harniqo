@@ -201,6 +201,36 @@ test('resume verifies every retained turn and refuses missing, replaced or forei
   assert.equal(await open().hasNativeSession(server.id,signal),true);
 });
 
+test('OpenCode retains complete per-turn splits across pages and restart without pricing ambiguous steps',async t=>{
+  const {server,api,open,signal,input}=await fixture(t);
+  await api.createSession(signal);
+  const client=open();
+  server.pageSize=1;
+  const step={input:23,output:4,total:27,cache:{read:0,write:0},reasoning:0};
+  const ids:string[]=[];
+  for (const [earlier,expected] of [
+    [step,{input:39,output:11,total:50}],
+    [{total:27},{total:50}],
+    [{...step,output:3},{total:50}],
+    [{...step,output:-1,input:28},{total:50}],
+    [{...step,cache:{read:4,write:0}},{total:50}],
+    [{...step,reasoning:2},{total:50}],
+    [{...step,cache:null},{total:50}],
+    [{...step,total:Number.MAX_SAFE_INTEGER},undefined],
+  ] as const) {
+    const {nativeRunId:id}=await client.start({...input,idempotencyKey:randomUUID()});
+    ids.push(id);
+    server.finish('',27);
+    Object.assign(server.messages.at(-1)!.info,{finish:'tool-calls',tokens:earlier});
+    server.finish('done',23);
+    server.messages.at(-1)!.info.tokens={...step,input:16,output:7,total:23};
+    const result=await client.inspect(id,server.id,signal);
+    assert.equal(result.status,'completed');
+    assert.deepEqual(result.tokens,expected);
+  }
+  assert.deepEqual((await open().inspect(ids[0]!,server.id,signal)).tokens,{input:39,output:11,total:50});
+});
+
 test('a single turn longer than the native page still yields one complete receipt',async t=>{
   const {server,api,open,signal,input}=await fixture(t);
   await api.createSession(signal);

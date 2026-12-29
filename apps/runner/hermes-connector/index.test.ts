@@ -303,10 +303,11 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         source.chat('delta',1,{deltaText:'已整理'});
         source.chat('final',2);
         source.active=false;
-        source.messages.push({role:'assistant',provider:'harniqo',model,content:'已整理',usage:{totalTokens:5}});
+        source.messages.push({role:'assistant',provider:'harniqo',model,content:'已整理',
+          usage:{totalTokens:5,input:3,output:2,cacheRead:0,cacheWrite:0}});
         const observed=await execution.hermes.inspect(nativeRunId,gatewaySession,signal);
         assert.ok(observed.status==='completed');
-        assert.equal(observed.tokens?.total,5);
+        assert.deepEqual(observed.tokens,{input:3,output:2,total:5});
         assert.equal(await execution.hermes.readReply(observed,signal),'已整理');
         assert.equal((await execution.readNativeEvents(nativeRunId,null,signal)).events[0]?.text,'已整理');
         if (protectedOutputs) {

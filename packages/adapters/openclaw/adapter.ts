@@ -129,14 +129,23 @@ function completed(history:History, model:string, promptHash:string,id:string,li
   if (!output.trim() || !output.isWellFormed() || output.includes('\0') || Buffer.byteLength(output)>256*1024) {
     throw Error('invalid_gateway_reply');
   }
-  let total=0;
+  let total=0,input=0,generated=0;
   for (const reply of match.turn) {
     if (reply.role!=='assistant') continue;
-    const n=reply.usage && object(reply.usage).totalTokens;
+    const {totalTokens:n,input:i,output:o,cacheRead,cacheWrite}=object(reply.usage??{});
     if (typeof n!=='number' || !Number.isSafeInteger(n) || n<=0 || !Number.isSafeInteger(total+n)) return {model,output};
     total+=n;
+    // Gateway may zero-fill missing counters. Cache traffic has no separate
+    // rate on a two-price card. Only fully additive steps can be priced.
+    if (typeof i==='number' && Number.isSafeInteger(i) && i>0
+      && typeof o==='number' && Number.isSafeInteger(o) && o>0
+      && i+o===n && cacheRead===0 && cacheWrite===0) {
+      input+=i;
+      generated+=o;
+    }
   }
-  return {model,output,tokens:{total}};
+  const tokens=input+generated===total ? {input,output:generated,total} : {total};
+  return {model,output,tokens};
 }
 
 // An omitted optional receipt is different from a conflicting response.
