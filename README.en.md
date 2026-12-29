@@ -1,9 +1,12 @@
 <p align="center">
-  <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo sends one orders task to Hermes, OpenClaw and OpenCode. All three answers pass independent grading.">
+  <a href="https://stateknot.github.io/Harniqo/?lang=en">
+    <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo sends one orders task to Hermes, OpenClaw and OpenCode. All three answers pass independent grading.">
+  </a>
 </p>
 
 <p align="center"><strong>Run agents on your own servers. Compare their work from one desktop.</strong></p>
 <p align="center">
+  <a href="https://stateknot.github.io/Harniqo/?lang=en"><strong>Website</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#one-task-three-runs">Example run</a> ·
   <a href="#self-hosting">Self-hosting</a> ·
