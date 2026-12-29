@@ -4,7 +4,7 @@ Before updating an existing site, check the [component version window and databa
 
 Upgrade the desktop and API together for migration 139. Older clients can reject the new comparison measurement field. Archived exports without a total remain readable.
 
-Apply migrations in order through `139-comparison-total-tokens.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `140-pinned-profile-rates.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
@@ -219,6 +219,17 @@ node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
 ```
 
 Use a three-letter uppercase currency and decimal strings with up to nine integer digits. Model prices allow six fractional digits per million input or output tokens. Environment prices allow nine fractional digits per second of exclusive workspace allocation. Set either the model pair or the environment rate to JSON `null` if unknown. For withdrawal, use `rate-card withdraw` with the same arguments, a new version, the current previous version, and null currency and rates. Keep the withdrawal receipt for the next publication.
+
+For a pre-bound deployment with an operator-pinned comparison profile, use the same six-field file and name its original session explicitly. Apply migration 140 and upgrade the bootstrap tool first. The migration adds a scoped target index and a stored column on the rate table. Schedule it with submissions drained and sufficient space for a table rewrite. Existing managed cards retain their revision constraints and existing Run snapshots keep their prices.
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" rate-card publish-pinned \
+  "$ORG_ID" "$PROJECT_ID" "$DEPLOYMENT_ID" "$DEPLOYMENT_REVISION_ID" "$ROOT_SESSION_ID" "$private/prices.json"
+```
+
+Use the root session from `runtime pin-comparison`. The command checks the active release and the exact configuration. Comparison and experiment workers inherit that root's rates at admission. Each root has a separate price history. Pass the latest price version for that root as `previous_version`. Use `withdraw-pinned` with the same arguments and withdrawal file format to stop pricing future Runs. Recheck existing plans after changing prices. A version mismatch can block a pending trial.
+
+OpenClaw and OpenCode expose separate input and output counts only when every assistant step in the turn reports positive integer counts that reconcile to its total, with zero separately tracked cache and reasoning counts. Otherwise a complete native total is still shown without assigning a model price. A missing step total leaves the turn's usage unknown. Earlier total-only records are unchanged.
 
 The desktop marks these amounts as estimates. It uses the actual served model only when it matches the published model and both counters are available. An inconsistent reported total leaves the model cost unknown. Environment estimates require confirmed release and a measured interval. Provider discounts, delayed adjustments and actual invoices are outside this estimate. Publishing rates does not enforce a monetary limit.
 

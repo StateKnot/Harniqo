@@ -142,6 +142,7 @@ export async function loadWorkbench(
         AND to_regprocedure('harniqo.experiment_tasks(uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.experiment_budget(uuid,integer)') IS NOT NULL
         AND to_regprocedure('harniqo.experiment_estimate(uuid,uuid,integer,integer,integer,integer)') IS NOT NULL
+        AND to_regprocedure('harniqo.rate_head(uuid,uuid,uuid,uuid,uuid)') IS NOT NULL
         AND to_regclass('harniqo.dataset_versions') IS NOT NULL
         AND to_regclass('harniqo.dataset_publications') IS NOT NULL
         AND to_regclass('harniqo.dataset_material') IS NOT NULL

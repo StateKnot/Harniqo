@@ -94,7 +94,9 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
       pin:{...m.candidates[0]!.pin!,session_id:third,deployment_id:m.candidates[2]!.deployment_id}};
     const full=planTrials(draft,m.tasks,[m.candidates[0]!,m.candidates[1]!,compatible]);
     assert.equal(full.eligible,180);
-    assert.ok(m.candidates.every(c=>c.estimate===null));
+    // Only the second pinned root has a model price. Its 60 eligible runs
+    // must not price its neighbour or invent a rate for the environment.
+    assert.deepEqual(m.candidates.map(c=>c.estimate),[null,{currency:'CNY',model:'0.099',environment:null},null]);
     assert.ok((await read<ExperimentManifest>(preview({max_spend:'1'}))).blockers.includes('unpriced_budget'));
     const rate=(await db.query(`SELECT harniqo.experiment_quote(jsonb_populate_record(NULL::harniqo.deployment_rate_cards,
       jsonb_build_object('currency','CNY','input_per_million',1.25,'output_per_million',2,'environment_per_second',0.02)),
