@@ -49,12 +49,38 @@ export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
     ...(output && { output: { name: output[1]!, sha256: output[2]! } }) };
 }
 
+export function ackDrill(env: NodeJS.ProcessEnv) {
+  const phase = env.HARNIQO_SMOKE_ACK_DRILL;
+  if (phase === undefined) return;
+  const allowed = phase === 'submit' ? ['EXIT_AFTER_ACCEPT','PROMPT'] : ['RESTORE_RUN_ID','EXPECT_REPLY'];
+  if (env.HARNIQO_SMOKE !== '1' || !uuid.test(env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID ?? '')
+    || (phase !== 'submit' && phase !== 'read')
+    || (phase === 'submit' ? env.HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT !== '1'
+        || !/^Return only the code ACK(?:HE|CL|CO)[a-f0-9]{10}$/u.test(env.HARNIQO_SMOKE_HARNESS_PROMPT ?? '')
+      : !uuid.test(env.HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID ?? '')
+        || !/^ACK(?:HE|CL|CO)[a-f0-9]{10}$/u.test(env.HARNIQO_SMOKE_HARNESS_EXPECT_REPLY ?? ''))
+    || env.HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED !== undefined
+    || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_') &&
+      (k.endsWith('_DRILL') && k !== 'HARNIQO_SMOKE_ACK_DRILL'
+        || k.startsWith('HARNIQO_SMOKE_HARNESS_') && !['DEPLOYMENT_ID',...allowed].includes(k.slice('HARNIQO_SMOKE_HARNESS_'.length))))) {
+    throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  return phase;
+}
+
 // Only the isolated smoke process uses this transport. Allow one start per
 // explicit turn, and no replay or rerun while reopening history.
 export class SmokeSubmissions {
   private fixture: InputFixture | undefined;
   private inputPrepared = false;
-  constructor(fixture?: InputFixture) { this.fixture = fixture; }
+  constructor(fixture?: InputFixture, private readonly ack?: 'submit' | 'read') { this.fixture = fixture; }
+  private lost?: { lookup: string; key: string; run: string; command: string; recovered: boolean };
+
+  confirmRecovery(runId: string) {
+    this.count();
+    if (!this.lost?.recovered || this.lost.run !== runId) throw new SmokeFailure('HARNESS_RECEIPT_MISMATCH');
+    return this.lost.command;
+  }
   private allowed = 0;
   private attempts = 0;
   private blocked = false;
@@ -98,12 +124,37 @@ export class SmokeSubmissions {
           this.count();
         }
       }
+      if (this.ack === 'submit') {
+        const url = request?.url ?? String(input);
+        const start = method === 'POST' && /\/sessions\/[^/]+\/runs$/u.test(url);
+        if (start || url.endsWith('/run-submissions:lookup')) {
+          const key = new Headers(init?.headers ?? request?.headers).get('idempotency-key');
+          const lost = this.lost;
+          if (!key || !uuid.test(key) || (!start && (method !== 'GET' || !lost || lost.recovered
+            || key !== lost.key || url !== lost.lookup))) throw new SmokeFailure('HARNESS_RECEIPT_MISMATCH');
+          const response = await transport(input, init);
+          if (response.status !== (start ? 202 : 200)) throw new SmokeFailure('HARNESS_RECEIPT_MISMATCH');
+          const receipt = await (start ? response : response.clone()).json();
+          if (receipt.initial_state !== 'accepted' || !uuid.test(receipt.run_id) || !uuid.test(receipt.command_id)) {
+            throw new SmokeFailure('HARNESS_RECEIPT_MISMATCH');
+          }
+          if (start) {
+            this.lost = {lookup:url.slice(0,-4)+'run-submissions:lookup', key, run:receipt.run_id, command:receipt.command_id, recovered:false};
+            // A real 202 was received. Withhold it only from the workbench under test.
+            throw new TypeError('Simulated lost acknowledgement');
+          }
+          if (!lost || receipt.run_id !== lost.run || receipt.command_id !== lost.command) throw new SmokeFailure('HARNESS_RECEIPT_MISMATCH');
+          lost.recovered = true;
+          return response;
+        }
+      }
       return transport(input, init);
     };
   }
 }
 
-const submissions = new SmokeSubmissions(process.env['HARNIQO_SMOKE'] === '1' ? inputDrill(process.env) : undefined);
+const submissions = new SmokeSubmissions(process.env['HARNIQO_SMOKE'] === '1' ? inputDrill(process.env) : undefined,
+  process.env.HARNIQO_SMOKE === '1' ? ackDrill(process.env) : undefined);
 export function bindSmokeSession(active: Session, transport: typeof fetch) {
   smokeSession = active;
   // The isolated receipt site uses the same temporary CA as the browser login.
@@ -405,6 +456,7 @@ async function inspectBrowserSignIn(window: BrowserWindow, origin: string) {
 }
 
 async function inspectHarnessWorkbench(window: BrowserWindow) {
+  const ack = ackDrill(process.env);
   const receipt = receiptDrill(process.env);
   const fixture = inputDrill(process.env);
   const comparison = comparisonDrill(process.env);
@@ -570,7 +622,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
     }
     await openHistory(window, selected);
-    const restoredRuns = [await readHistoryRun(window, restoredId, expected, false)];
+    const restoredRuns = [await readHistoryRun(window, restoredId, expected, false, ack === 'read')];
+    const timeline = ack === 'read' ? await inspectTimeline(window, restoredId) : undefined;
     if (fixture) await verifyInputPreview(window, restoredId, fixture);
     if (fixture?.output) await saveRestoredArtifact(window, restoredId, fixture.output);
     if (olderId && olderExpected) {
@@ -578,6 +631,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       restoredRuns.push(await readHistoryRun(window, olderId, olderExpected, !exerciseReconnect));
     }
     return { deploymentId: selected, restoredRuns, latestRestoredAutomatically: true, submittedRuns: submissions.count(),
+      ...(timeline && {timeline, reopenedRunning:true}),
       ...(fixture && { inputPreviewSha256: fixture.sha256 }),
       ...(fixture?.output && { savedOutputSha256: fixture.output.sha256 }),
       ...(exerciseReconnect ? { reconnected: true, snapshotRequestInterrupted: true } : {}),
@@ -648,6 +702,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       let observedRunId;
       let observedRunState;
       let started;
+      let retried = false;
       while (performance.now() < deadline) {
         const section = document.querySelector('[data-run-state]');
         const runId = section?.dataset.runId;
@@ -664,7 +719,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
               return {status:'ready_to_cancel', runId};
             }
           }
-          if (${exitAfterAccept} && ['accepted', 'queued', 'provisioning', 'running'].includes(state)) {
+          if (${ack === 'submit'} && retried && state === 'running'
+            && section.querySelector('.workbench-turn p')?.textContent === ${JSON.stringify(input)}) {
+            return { status:'accepted_in_flight',runId,runState:state };
+          }
+          if (${exitAfterAccept && !ack} && ['accepted', 'queued', 'provisioning', 'running'].includes(state)) {
             return { status: 'accepted_in_flight', runId, runState: state };
           }
           if (state === 'succeeded') {
@@ -672,7 +731,14 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
           }
           if (state === 'failed' || state === 'cancelled') return { status: state, runId, runState: state };
         }
-        if (document.querySelector('.workbench > .probe-error') || document.querySelector('.workbench > .workbench-notice')) {
+        const notice = document.querySelector('.workbench > .workbench-notice');
+        if (${ack === 'submit'} && !retried && notice?.querySelector('.probe-error')?.textContent.startsWith('尚未确认服务器是否受理。')) {
+          const retry = [...notice.querySelectorAll('button:enabled')].find(b=>b.textContent==='按原编号重试下发');
+          if (retry && document.querySelector('#harness-deployment')?.value === ${JSON.stringify(target)}) {
+            retried = true;
+            retry.click();
+          }
+        } else if (document.querySelector('.workbench > .probe-error') || notice) {
           return { status: 'submission_unconfirmed', runId: observedRunId, runState: observedRunState };
         }
         await new Promise(resolve => setTimeout(resolve, 50));
@@ -710,6 +776,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       }
       if (drill && (cancelFirst || decision)) throw dialogueError(result);
       if (exitAfterAccept && result.status === 'accepted_in_flight') {
+        if (ack === 'submit') return {deploymentId:selected,exitAfterAccept:true,runId:result.runId,state:result.runState,
+          recoveredCommandId:submissions.confirmRecovery(result.runId),submittedRuns:submissions.count()};
         return { deploymentId: selected, exitAfterAccept: true, runId: result.runId, state: result.runState };
       }
       if (handoff && !receiving) {
@@ -1090,18 +1158,49 @@ async function interruptHistoryRead(window: BrowserWindow, runId: string): Promi
   }
 }
 
-async function readHistoryRun(window: BrowserWindow, runId: string, expected: string, select = true) {
+export async function inspectTimeline(window: BrowserWindow, runId: string) {
+  if (!uuid.test(runId)) throw new SmokeFailure('HARNESS_TIMELINE_MISMATCH');
+  const result = await window.webContents.executeJavaScript(`(async () => {
+    const timeline = document.querySelector('[data-run-id="${runId}"] .run-timeline');
+    timeline?.querySelector('summary')?.click();
+    const deadline = performance.now() + 15000;
+    let pages = 0, events = 0, previous = 0;
+    while (timeline && performance.now() < deadline) {
+      if (timeline.querySelector('[role=alert]')) return;
+      const rows = [...timeline.querySelectorAll('.run-events > li > strong')].map(el=>Number(el.textContent.slice(1)));
+      if (!rows.length || rows[0] === previous) {
+        await new Promise(resolve=>setTimeout(resolve,50));
+        continue;
+      }
+      if (!Number.isSafeInteger(rows[0]) || rows[0] < 1 || rows.some((n,i)=>n !== rows[0]+i)
+        || (previous && rows.at(-1) !== previous-1)) return;
+      pages++;
+      events += rows.length;
+      previous = rows[0];
+      const older = [...timeline.querySelectorAll('button:enabled')].find(b=>b.textContent==='较早事件');
+      if (!older) return previous === 1 && pages > 1 ? {pages,events} : undefined;
+      older.click();
+    }
+  })()`,true) as {pages:number;events:number} | undefined;
+  if (!result) throw new SmokeFailure('HARNESS_TIMELINE_MISMATCH');
+  return result;
+}
+
+async function readHistoryRun(window: BrowserWindow, runId: string, expected: string, select = true, requireRunning = false) {
   const result = await window.webContents.executeJavaScript(`(async () => {
     const row = document.querySelector('button[data-history-run-id="${runId}"]');
     if (!row) return { status: 'history_item_missing' };
     if (${select}) row.click();
     const deadline = performance.now() + 95000;
     let runState;
+    let sawRunning = false;
     while (performance.now() < deadline) {
       const detail = document.querySelector('[data-run-state][data-run-id="${runId}"]');
       if (detail) {
         runState = detail.dataset.runState;
+        if (runState === 'running') sawRunning = true;
         if (runState === 'succeeded') {
+          if (${requireRunning} && !sawRunning) return {status:'missed_running',runState};
           return { status: runState, runState, replyMatched: detail.querySelector('.workbench-reply p')?.textContent === ${JSON.stringify(expected)} };
         }
         if (runState === 'failed' || runState === 'cancelled') return { status: runState, runState };

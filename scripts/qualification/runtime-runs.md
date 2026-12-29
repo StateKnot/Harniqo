@@ -22,6 +22,23 @@ Run the same checks on each candidate, preview and Octop full service using the 
 
 For each supported optional capability include an independent case of that name. Verify original session continuity for native_resume, exact checkpoint and writer identity for checkpoint_resume, answer attribution for clarification, digest and permission checks for files, isolated child state for branching, provider counters and precision for usage, cross-session retention and cross-member isolation for workspace_memory, and exact tool grants and revocation for mcp_tools. Verify unsupported and unknown capabilities are blocked when required. Record Octop full service, underlying Harness and delegated combinations separately under [the Octop procedure](../../deploy/workbench/octop.md). Keep the delegation's extra calls, transformations and outer and inner usage separate. Document blocked candidates and previews even when no Run can start.
 
+## Installed acknowledgement and timeline check
+
+Use two fresh private profiles of the same packaged build on a dedicated test deployment.
+Use the same submitting member and `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` in both.
+Use a unique marker consisting of `ACK`, the target code (`HE`, `CL`, or `CO`) and ten random lowercase hexadecimal digits.
+Keep the response pending long enough for the second sign-in.
+
+1. Set `HARNIQO_SMOKE_ACK_DRILL=submit`, `HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT=1` and
+   `HARNIQO_SMOKE_HARNESS_PROMPT=Return only the code <marker>`. The smoke transport consumes a real 202
+   before the workbench sees it. The UI retries the original command. Its receipt lookup must match
+   the original session, key, Run and command. A second POST fails the check. Preserve the receipt at running.
+2. Relaunch immediately with `HARNIQO_SMOKE_ACK_DRILL=read`, `HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID=<run>`
+   and `HARNIQO_SMOKE_HARNESS_EXPECT_REPLY=<marker>` instead of the submit options.
+   Require running after login, the exact final reply, zero submissions and at least two timeline pages back to event 1.
+3. Match the UI event count with the terminal read below and independently verify one command, Attempt,
+   native invocation and provider request per marker. A controlled provider tests recovery only.
+
 ## Check project access for the same Runs
 
 Use the submitting member for the terminal recheck below. Record each Run and its session, project, workspace, native identifiers, release, provider request and Attempt before revoking access. Confirm the submission and restore receipts refer to the same Run. Preserve the first check and the results after the permission change separately.

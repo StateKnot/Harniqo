@@ -1,8 +1,54 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comparisonDrill, inputDrill, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
+import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, openHistory, receiptDrill, SmokeSubmissions, switchTurns } from '../src/main/smoke';
 import { randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
+
+test('a lost acceptance can only be recovered by looking up the original command on the same session', async () => {
+  const env = { HARNIQO_SMOKE: '1', HARNIQO_SMOKE_ACK_DRILL: 'submit',
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(), HARNIQO_SMOKE_HARNESS_EXIT_AFTER_ACCEPT: '1',
+    HARNIQO_SMOKE_HARNESS_PROMPT: 'Return only the code ACKHE0123456789' };
+  assert.equal(ackDrill({}), undefined);
+  assert.throws(() => ackDrill({...env, HARNIQO_SMOKE_HARNESS_PROMPT:'other'}), /CONFIGURATION_INVALID/);
+  const probe = new SmokeSubmissions(undefined, ackDrill(env));
+  const session = 'https://example.test/sessions/' + randomUUID();
+  const headers = { 'idempotency-key': randomUUID() };
+  const receipt = { run_id: randomUUID(), command_id: randomUUID(), initial_state:'accepted' };
+  const calls: string[] = [];
+  const send = probe.observe(async (input, init) => {
+    calls.push(String(input));
+    return Response.json(receipt, {status: init?.method === 'POST' ? 202 : 200});
+  });
+  probe.allowTurn();
+  await assert.rejects(send(session+'/runs',{method:'POST',headers}), TypeError);
+  assert.throws(() => probe.confirmRecovery(receipt.run_id), /RECEIPT_MISMATCH/);
+  const lookup = session+'/run-submissions:lookup';
+  await assert.rejects(send(lookup,{headers:{'idempotency-key':randomUUID()}}), /RECEIPT_MISMATCH/);
+  await assert.rejects(send(lookup.replace('example.test','other.test'),{headers}), /RECEIPT_MISMATCH/);
+  assert.deepEqual(await (await send(lookup,{headers})).json(),receipt);
+  assert.equal(probe.confirmRecovery(receipt.run_id),receipt.command_id);
+  assert.equal(probe.count(),1);
+  await assert.rejects(send(session+'/runs',{method:'POST',headers}), /COUNT_MISMATCH/);
+  assert.deepEqual(calls,[session+'/runs',lookup]);
+});
+
+test('reopened timeline covers every event down to #1 without a gap between pages', async () => {
+  const run = randomUUID();
+  let first = [1,2,3,4];
+  let page: number[] = [];
+  const timeline = {
+    querySelector: (s:string) => s === 'summary' ? {click:()=>{page=[5,6];}} : null,
+    querySelectorAll: (s:string) => s.includes('button')
+      ? (page[0] === 5 ? [{textContent:'较早事件',click:()=>{page=first;}}] : [])
+      : page.map(seq=>({textContent:'#'+seq})),
+  };
+  const document = {querySelector:(s:string)=>s.includes(run) ? timeline : null};
+  const window = {webContents:{executeJavaScript:(code:string) =>
+    runInNewContext(code,{document,performance,setTimeout})}} as Parameters<typeof inspectTimeline>[0];
+  assert.deepEqual({...await inspectTimeline(window,run)}, {pages:2,events:6});
+  first = [1,2,3];
+  await assert.rejects(inspectTimeline(window,run), /TIMELINE_MISMATCH/);
+});
 
 test('receipt recovery is exclusive to the isolated site and cannot carry a custom command',()=>{
   const env={HARNIQO_SMOKE_RECEIPT_DRILL:'submit',NODE_EXTRA_CA_CERTS:'fixture.pem',
