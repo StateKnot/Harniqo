@@ -191,6 +191,14 @@ check zero published artifacts. OpenCode ends the rejected turn as failed,
 while OpenClaw continues with the tool error. Verify the decision audit,
 tool receipt and workspace separately.
 
+For native Save checks on macOS, launch the isolated installation with
+`--force-renderer-accessibility`. Inspect the **Harniqo** window's attached
+**保存运行产物** sheet after confirming the exact pending action. The separate
+panel window can have no accessible controls. Verify the folder and a fresh
+filename in the sheet before pressing **保存**. Require both the installed
+receipt and a byte-for-byte match on disk. A dialog timeout, a budget
+rejection or an expired approval cannot count as a successful download.
+
 For M4-07 on dedicated OpenCode or OpenClaw, set only the smoke login, the
 deployment ID and `HARNIQO_SMOKE_STOP_DRILL` (`opencode-<suffix>` or
 `openclaw-<suffix>`). Use the same controlled cancellation sequence, with

@@ -1,0 +1,248 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M2-07",
+    "M4-02",
+    "M4-03"
+  ],
+  "cases": [
+    "AC-10",
+    "AC-11",
+    "AC-15"
+  ],
+  "source": "8ced79be797bd3e7b42c431b6acc6cb91e6aa278",
+  "previous": "m407-installed-writer-stop-2026-12-29.json",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "46700b4db8d1c28d3f04bf6de7aeb8958fac32a9fb1a297181216197e7a0fbc0",
+    "commit": "8ced79be797bd3e7b42c431b6acc6cb91e6aa278",
+    "platform": "darwin",
+    "source_input_sha256": "86d09826d55e72c465b4e4c4dcf844e66499b1364d8ba1c7be91311a554b3af5",
+    "version": "0.1.0"
+  },
+  "scope": "固定三个真实原生版本与镜像。使用受控响应指定写入内容，真实连接器、审批、对象存储、安装版下载及权限。没有调用外部模型。保留正式准入和独立模型配置验收。",
+  "environment": "独立 macOS arm64 工程安装版，签名和 ASAR 已核对。HTTP 平台发现、浏览器登录、经回环转发至指定 Ubuntu amd64 隔离 HTTPS 工作台，使用独立 PostgreSQL、对象存储和原生容器。常驻环境不变。",
+  "installed": {
+    "authorized_saves": 3,
+    "denied_writes": 2,
+    "successful_smoke_receipts": 5,
+    "verified_terminal_runs": 6,
+    "verified_events": 70,
+    "accepted_commands": 6,
+    "native_attempts": 6,
+    "published": 3,
+    "checks": "安装版逐项确认运行与尝试编号、文件名、大小和摘要，逐次审核后决定。macOS 启用渲染器辅助功能，在 Harniqo 主窗口所附保存面板选择独立文件名。三个落盘文件与各自预期逐字节一致。完整内容和分段读取对照原始文件、ETag 与 Content-Range。"
+  },
+  "authorization": {
+    "browser_account": "同一验收账号在隔离项目撤权前后通过真实浏览器重新授权。撤权前复核六条运行历史、70 条连续事件、六个列表、三个全量和三个分段下载。撤权后六个列表、三个全量和三个分段下载均返回 403，未返回文件元数据或内容。",
+    "browser_after_revocation_denials": 12,
+    "secondary_accounts": "在临时项目中用 Fastify 注入测试身份，数据库解析成员，调用实际工作台路由与对象存储。非登录提供方联调。三个文件分别检查列表、完整内容及前四字节。",
+    "member_before": [
+      200,
+      200,
+      206
+    ],
+    "other_project": [
+      403,
+      403,
+      403
+    ],
+    "member_after_revocation": [
+      403,
+      403,
+      403
+    ],
+    "extra_commands": 0
+  },
+  "exceptions": [
+    "上轮两个保存面板超时未计通过。本轮三个目标的原生保存均已复验。",
+    "窗口探测超时使首条 Hermes 请求过期，安装版未通过该次流程。审计为 pending、expired，未产生文件，未计入审批能力。",
+    "OpenClaw、OpenCode 各一次明确拒绝，审计和交付回执均已核对。原生文件清单已封存且为空。OpenClaw 正常回复，OpenCode 结束为失败。",
+    "额外的 OpenClaw 过期请求触及本项目六次运行限额，得到 409 BUDGET_EXCEEDED，未创建运行。OpenCode 过期用例未在该项目发起。均不计通过。"
+  ],
+  "matrix": {
+    "scope": "仅本轮临时预览目录，核对上次登记版本、历史证据摘要与运行记录。三个候选加入 artifacts，OpenClaw 和 OpenCode 各加入 approval_denied。未扩大 files 或 tool_approval 证据范围。",
+    "qualified": false,
+    "rows": {
+      "hermes": {
+        "adapter": "0.1.0",
+        "byte_match": true,
+        "eligible": false,
+        "events": 24,
+        "evidence": "checked",
+        "file_bytes": 38,
+        "file_read": [
+          200,
+          200,
+          206
+        ],
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_required_blocked"
+        ],
+        "native_trace_sha256": "48af9186c3a411a576d45fab0e1aa17f21e4a50df300cabef35db6ea38846dfb",
+        "receipt_sha256": "ebf64948805db7657259d99cdb55b328130087cf16b562cfcf96e20582ecbc8b",
+        "release_sha256": "88d2a37d459f5411a2832ce28a0d08fb10ca7ff0fc4f650cd51036987ff01548",
+        "reviewed_release_sha256": "c866845466bc7db1612ddaddef6289d20405a2fe6bc4bd908d5e587c6b7e9879",
+        "saved": true,
+        "secondary_artifacts": 0,
+        "secondary_decision": "expired",
+        "secondary_installed_pass": false,
+        "secondary_result": "succeeded",
+        "sha256": "d2465823b0d861ca9dc6a1d194d45cee904c4e6b46241642d2f99b97dd4c5f3d",
+        "stage": "preview",
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc",
+        "withdrawn": [
+          403,
+          403,
+          403
+        ],
+        "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+        "model_support": "missing_model_evidence",
+        "stop_guarantee": "process_tree"
+      },
+      "openclaw": {
+        "adapter": "0.1.0",
+        "byte_match": true,
+        "eligible": false,
+        "events": 24,
+        "evidence": "checked",
+        "file_bytes": 40,
+        "file_read": [
+          200,
+          200,
+          206
+        ],
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "e4aa9ad2060e62bae797448ce3584ef744953609fb365b5e232c5075d8cdc361",
+        "receipt_sha256": "a94f4726747c6cbd40e2960de1fc3a827eed9e0d64b0bb4b58f779e458c2b50d",
+        "release_sha256": "5a234bb870bec96eadc218b755a50cd2b483893c8a31a3cb21fadfaa31de6986",
+        "reviewed_release_sha256": "478177b9f214eb7045bf8e74dfc30c7cc24289216537f67357fe8330cd794b2a",
+        "saved": true,
+        "secondary_artifacts": 0,
+        "secondary_decision": "denied",
+        "secondary_installed_pass": true,
+        "secondary_result": "succeeded",
+        "sha256": "a87423c5aba134f4d2ef42818bacdf6822250cf410998885a1543a8def1111c4",
+        "stage": "preview",
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "2026.10.8",
+        "withdrawn": [
+          403,
+          403,
+          403
+        ],
+        "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+        "model_support": "missing_model_evidence",
+        "stop_guarantee": "process_tree",
+        "denial_receipt_sha256": "69cd92bc0e893a3e83fdfdb5291d44afc561bffbd994e96dc921a042a7385478"
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "byte_match": true,
+        "eligible": false,
+        "events": 22,
+        "evidence": "checked",
+        "file_bytes": 40,
+        "file_read": [
+          200,
+          200,
+          206
+        ],
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "c094d11e41119447d9a2b62e9f4a5cc2e65a0fd7386fa6158f3e7fd5705e91d2",
+        "receipt_sha256": "cfd57076905b595d5b4321ce83bf64b8d57b7dddfe3635faa4daf736114f9a10",
+        "release_sha256": "94f3ec1de4eb6b95c31a05a1d6b8acb929fcc912e357b717beb7caadfc00cab1",
+        "reviewed_release_sha256": "5edfee3ce2e79df5a149b09c890d97df91f7027d2e6bbddf8414a7b6d958651a",
+        "saved": true,
+        "secondary_artifacts": 0,
+        "secondary_decision": "denied",
+        "secondary_installed_pass": true,
+        "secondary_result": "failed",
+        "sha256": "69766bbf1939c24a2d825ff73b1eaa1eb93308931ec4a260ff0a4d91d1dcc333",
+        "stage": "preview",
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "1.19.5",
+        "withdrawn": [
+          403,
+          403,
+          403
+        ],
+        "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+        "model_support": "missing_model_evidence",
+        "stop_guarantee": "process_tree",
+        "denial_receipt_sha256": "00ca6524fe87822b3c7037707b8a5c4dffa7f706469d564bb5bfe53b5e4d54b3"
+      }
+    }
+  },
+  "private_evidence_sha256": {
+    "acl.mjs": "b5d056f7417f040f369a59373a40921cbc63bf801673731e247dc98b37f3f614",
+    "admitted.json": "5c052efb7a9b0dbaf5862aa7a7d780edfca2cf92b08abbf4b3ef086f2b09f9b2",
+    "after.json": "c88e9fbf4790d96dd617c5198c497054013960a7f8585f009caf2fd3377e62a4",
+    "api.log": "aa9fea1ac6fde8761b66a8cb4d2e76833ebaad60b9c73c35574500c84786bc24",
+    "matrix.json": "a8db6bc711f15c9de9eec02dc3e60017a312cb626dbf958408f78e052aceb85a",
+    "members.json": "e8ac0c365be125762ffda078e9a550f913ae5d291ac23ea18fb2eae136e80fba",
+    "nfinal.py": "4eab019e91f00ec6b61a642904bfa252f837b7be24cf6811f0e1498e1005b0f4",
+    "nproof.py": "2214f1babf155e7196066d0b14e47967afe904030d9300b95e2bc726853f9e16",
+    "plan.json": "a21c272e0c166739438e75151c7b0c77a3759c6e3b2fb2c95ee59701e3425936",
+    "previous.json": "fb62fbd0e30000b15bd32071e22246f31eb79aa3d2b25684ea30e1408ef08f2a",
+    "proof.json": "ed148e15c4ba03270606af87b6966ecbbe25fcfe6d567222e8e312a10529a23d",
+    "provider.jsonl": "c61b95491236fa6f6e9065eebc89c32dc5e23a2fa20d6b30804030f75823fbc4",
+    "relay.py": "e28e22bd47857f03d23b1689cacf06fbce8cd1c9dbb03cdf17b21139d10d3c1e",
+    "remove-desktop.json": "1ebac626db3912511e110ad5adce1f68176bcc3f87a78edeacf82fa05a6ab5c5",
+    "remove.json": "02714ce39fa97b74188d6d7f3611c2e046a3437788f3f5ac7a6766f7f1e8b692",
+    "restore.json": "29e291050c53bdebdd30ee8e81f7559d4c23565389467033a5ac740248395c52",
+    "revoked.json": "2e26879fea7916015140051b1bcc573c39483bd2ab25be19812407c99d2dd3ae",
+    "site.py": "f7dbba74b27c768075d9ca546ed97ad21156259e3a12c9d6808f72576b220867",
+    "start.py": "f66dd63de716bc7b4066ef113adfe3fd356697d183d5e2c321ff6db05805bd1f",
+    "support.json": "9e5e38d4b5dd5563c6bfbd7550822199513c161cb2c37a0a4e2d36ad0b4b1373",
+    "target.id": "9084713018ea9d905224f600d8ec0a8b6fb8019a493931c18c7d1e6fd26b0814",
+    "summary.json": "12e9b038b96532f9dacfef99ebeff75d19c93d0bb7ab7d3c093f03220c1a696e",
+    "unconfirmed_expiry": "fcd19cf1ea3b875a336992a47b963a9c24d4adef6561699836328da71e6ef29e",
+    "budget_rejection": "786f81b03a2cd8de934025114847aa7131689bda5d36b076103029e3dd47ec06"
+  },
+  "cleanup": {
+    "temporary_sites_removed": 1,
+    "containers_removed": 5,
+    "networks_removed": 1,
+    "loopback_tunnel_closed": true,
+    "temporary_apps_removed": 1,
+    "temporary_builds_removed": 1,
+    "daily_app_updated": false,
+    "permanent_service_updated": false
+  }
+}
