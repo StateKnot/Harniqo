@@ -22,6 +22,14 @@ Run the same checks on each candidate, preview and Octop full service using the 
 
 For each supported optional capability include an independent case of that name. Verify original session continuity for native_resume, exact checkpoint and writer identity for checkpoint_resume, answer attribution for clarification, digest and permission checks for files, isolated child state for branching, provider counters and precision for usage, cross-session retention and cross-member isolation for workspace_memory, and exact tool grants and revocation for mcp_tools. Verify unsupported and unknown capabilities are blocked when required. Record Octop full service, underlying Harness and delegated combinations separately under [the Octop procedure](../../deploy/workbench/octop.md). Keep the delegation's extra calls, transformations and outer and inner usage separate. Document blocked candidates and previews even when no Run can start.
 
+## Check project access for the same Runs
+
+Use the submitting member for the terminal recheck below. Record each Run and its session, project, workspace, native identifiers, release, provider request and Attempt before revoking access. Confirm the submission and restore receipts refer to the same Run. Preserve the first check and the results after the permission change separately.
+
+For a shared project, use **任务中心 → 查看同一会话** with a second member who has only Viewer access. The task search for `session:<id>` must return the shared task with its original submitter. Verify its reply and events and confirm that the Viewer cannot submit. The deployment history route `GET .../sessions/{id}/runs` is scoped to the submitting principal. Its 404 for another member cannot establish that project sharing works or that access was revoked.
+
+Use a member who has access only to a different project for `foreign_session_denied`. For `authorization_denied`, first show that the test member can read the target, then remove the project grant. In both cases the shared search must return no matching tasks, and the project API must deny the snapshot, events, history and submission. Check the command, Attempt and provider records for extra work. Distinguish test identities used in the route suite from actual browser sign-ins. Keep live subscriptions, downloads and cross-organization checks in their respective acceptance cases.
+
 ## Recheck terminal Runs
 
 Before retiring a release or pruning events, use a private mode 0600 JSON plan with `origin`, a short-lived project member `bearer` and `runs`. Each entry contains `organizationId`, `projectId`, `sessionId`, `runId`, `releaseId`, `harness` and expected `state` of succeeded, failed or cancelled. Inspect dedicated test sessions while the Run is still among their last 50 entries. Use the exact origin without a trailing slash. Use HTTP only on an approved isolated network because it exposes the token to network observers.
