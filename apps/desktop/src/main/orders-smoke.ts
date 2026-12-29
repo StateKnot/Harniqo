@@ -6,7 +6,7 @@ import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
 type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE'
-  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE' | 'CANCEL_SAVE' | 'EXPORT' | 'AUDIT' | 'TRACE' | 'WITHDRAW';
+  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE' | 'CANCEL_SAVE' | 'EXPORT' | 'AUDIT' | 'TRACE' | 'WITHDRAW' | 'EMPTY_PROJECT';
 
 export function checkOrderRates(rows: string[][], names: string[]) {
   const expected = ['全部', ...names].flatMap((name, i) =>
@@ -41,6 +41,10 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   };
   const name = 'Harniqo orders';
   if (!panel.open) panel.querySelector('summary')!.click();
+  if (step === 'EMPTY_PROJECT') {
+    await click('查看项目实验');
+    return wait(() => panel.textContent?.includes('暂无已保存实验。') && !panel.textContent.includes(source!.id));
+  }
   if (step === 'OPEN') {
     await click('查看项目实验');
     const buttons = await wait(() => {
@@ -101,7 +105,7 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     .find(Boolean);
   if (!manifest) throw new Error();
   if (source) {
-    if (tag === 'orders-export' || tag === 'orders-withdraw' || step === 'PREFLIGHT' || (step === 'SCORES' && index === 1)) {
+    if (tag === 'orders-export' || tag === 'orders-withdraw' || tag === 'orders-reassign' || step === 'PREFLIGHT' || (step === 'SCORES' && index === 1)) {
       if (source.id !== experimentId || source.sha256 !== manifest) throw new Error();
     } else if (source.id === experimentId || source.sha256 === manifest
       || !summary.includes('重跑来源 · ' + source.id) || !summary.includes('原清单 SHA-256 · ' + source.sha256)) {
@@ -147,6 +151,8 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     return { experimentId, manifest, measures, names: pins.map(p => p.name), candidates: pins.map(p => p.harness) };
   }
   if (step === 'EXPORT' || step === 'CANCEL_SAVE' || step === 'AUDIT' || step === 'TRACE' || step === 'WITHDRAW') {
+    const selected = () => panel.querySelector<HTMLSelectElement>(':scope > label > select');
+    const original = selected()?.value;
     const trace = step === 'TRACE';
     const label = trace ? '脱敏轨迹' : step === 'AUDIT' ? '对账报告' : '清单与报告';
     const button = await wait(() => all(trace ? rows[index]! : panel, 'button:enabled')
@@ -160,7 +166,14 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
       const message = box.querySelector('[role=status]')?.textContent;
       if (step === 'WITHDRAW') {
         if (message === label + '已保存。') throw new Error();
-        return !box.isConnected && panel.textContent?.includes('暂无可读取的项目。') && !panel.textContent.includes(experimentId);
+        if (box.isConnected || panel.textContent?.includes(experimentId) ||
+            !panel.textContent?.includes('已失去导出权限，文件未保存。')) return false;
+        if (tag === 'orders-reassign') {
+          const current = selected();
+          return !!original && current?.options.length === 1 && current.value !== original &&
+            current.selectedOptions[0]?.textContent?.endsWith(' · 只读');
+        }
+        return panel.textContent.includes('暂无可读取的项目。');
       }
       if (box.querySelector('[role=alert]') || !box.isConnected) throw new Error();
       return message === expected;
@@ -293,8 +306,9 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
     if (row.failure) throw new SmokeFailure('HARNESS_ORDERS_USAGE_' + row.failure + '_' + i);
   }
   const dialogs: Step[] = [];
-  if (fixture.tag === 'orders-export' || fixture.tag === 'orders-withdraw') {
-    const actions: Step[] = fixture.tag === 'orders-withdraw' ? ['WITHDRAW'] : ['CANCEL_SAVE','EXPORT','AUDIT','TRACE'];
+  if (fixture.tag === 'orders-export' || fixture.tag === 'orders-withdraw' || fixture.tag === 'orders-reassign') {
+    const actions: Step[] = fixture.tag === 'orders-export' ? ['CANCEL_SAVE','EXPORT','AUDIT','TRACE'] : ['WITHDRAW'];
+    if (fixture.tag === 'orders-reassign') actions.push('EMPTY_PROJECT');
     window.showInactive();
     try {
       for (const action of actions) {

@@ -417,7 +417,7 @@ test('installed fixed rerun, comparison and native saves require an exact source
     HARNIQO_SMOKE_COMPARISON_DRILL: [tag, targets.openclaw, targets.opencode].join(':') + suffix,
   });
   const parent = ':' + source.id + ':' + source.sha256;
-  for (const tag of ['orders-rerun', 'orders-pair', 'orders-export', 'orders-withdraw']) {
+  for (const tag of ['orders-rerun', 'orders-pair', 'orders-export', 'orders-withdraw', 'orders-reassign']) {
     assert.deepEqual(parse(tag, parent), { tag, targets, source });
     for (const suffix of ['', ':' + source.id, ':bad:' + source.sha256, parent.slice(0, -1), parent + ':retry']) {
       assert.throws(() => parse(tag, suffix), /CONFIGURATION_INVALID/);

@@ -16,7 +16,7 @@ export function comparisonDrill(env: NodeJS.ProcessEnv) {
   const value = env.HARNIQO_SMOKE_COMPARISON_DRILL;
   if (value === undefined) return;
   const [tag, openclaw, opencode, ...ref] = value.split(':');
-  const linked = tag === 'orders-rerun' || tag === 'orders-pair' || tag === 'orders-export' || tag === 'orders-withdraw';
+  const linked = tag === 'orders-rerun' || tag === 'orders-pair' || tag === 'orders-export' || tag === 'orders-withdraw' || tag === 'orders-reassign';
   const source = linked && ref.length === 2 && uuid.test(ref[0]!) && /^[0-9a-f]{64}$/u.test(ref[1]!)
     ? { id: ref[0]!, sha256: ref[1]! } : undefined;
   const hermes = env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
