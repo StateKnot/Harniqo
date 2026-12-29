@@ -215,6 +215,7 @@ function ubuntuInstalled() {
     { source:smoke.sourceCommit, selection:'matched', observed:'matched' },
     { source:smoke.sourceCommit, selection:'wrong-trial', observed:'rejected' },
     { source:smoke.sourceCommit, selection:'wrong-rule', observed:'rejected' },
+    { source:smoke.sourceCommit, selection:'grade-release', observed:'grade-release' },
     { source:smoke.sourceCommit, selection:'cancelled', observed:'cancelled' },
   ]);
   const matrix = readDrill('matrix');

@@ -22,11 +22,17 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Picker check failed at line $LINENO" >&2' ERR
 
-for mode in matched wrong-trial wrong-rule cancelled; do
+for mode in matched wrong-trial wrong-rule grade-release cancelled; do
     echo "Installed report picker: $mode" >&2
     home=$work/$mode
     mkdir -p "$home/.profile-data"
-    jq -e '.cases[] | select(.id=="redacted-experiment-audit").instance' "$fixtures" > "$home/report.json"
+    jq -e --arg mode "$mode" '.cases[] | select(.id=="redacted-experiment-audit").instance |
+        if $mode=="grade-release" then
+          .report.ledger[0].grading.items[0] += {billing:"released",amount:null,previous_amount:null,
+            settlement_id:null,model:null,environment:null} |
+          (.report.totals.grading,.report.ledger[0].grading) += {settled:0,corrected:0,released:1,
+            amount:null,model:null,environment:null,combined_amount:.report.totals.billing.amount}
+        else . end' "$fixtures" > "$home/report.json"
     jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
         if $mode=="wrong-trial" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
         "$fixtures" > "$home/trace.json"
@@ -82,5 +88,5 @@ for mode in matched wrong-trial wrong-rule cancelled; do
           else {source:.sourceCommit,selection:$mode,observed:.probe.localPicker} end' > "$work/$mode.json"
 done
 # Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
-jq -es 'if length==4 then . else error("Missing picker receipt") end' \
-    "$work/matched.json" "$work/wrong-trial.json" "$work/wrong-rule.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json
+jq -es 'if length==5 then . else error("Missing picker receipt") end' \
+    "$work/matched.json" "$work/wrong-trial.json" "$work/wrong-rule.json" "$work/grade-release.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json

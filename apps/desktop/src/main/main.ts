@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session, shell } from 'electron';
 import { desktopUpdater, pendingUpdate } from './updates';
 import type { UpdatePolicy } from './update-format';
+import { TrialBillingConflict } from '@harniqo/client/experiment-ledger';
 import { readLocalReport } from '@harniqo/client/experiment-reader';
 import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL, READ_LOCAL_REPORT_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
@@ -628,7 +629,9 @@ async function configureAssets(): Promise<void> {
       if(smoke) observeReportSelection(result);
       if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
       return {ok:true,snapshot:await readLocalReport(result.filePaths)};
-    } catch {
+    } catch(error) {
+      if(error instanceof TrialBillingConflict)
+        return {ok:false,error:'invalid_trial_billing',ordinal:error.ordinal,reason:error.reason};
       return {ok:false,error:'invalid_local_report'};
     }
   });

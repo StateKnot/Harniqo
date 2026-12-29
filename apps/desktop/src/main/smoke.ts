@@ -384,6 +384,8 @@ async function inspectLocalPicker(window:BrowserWindow) {
       const cancelled=document.querySelector('.local-reader [role=status]')?.textContent==='已取消选择，未打开报告。';
       if(!report) {
         if(document.querySelector('dialog.local-report')) continue;
+        if(error && !cancelled && error.textContent.includes('试验 1 · 评分结果或用量与已释放的评分预留不符'))
+          return 'grade-release';
         if(error && !cancelled && error.textContent.includes('无法核对所选文件')) return 'rejected';
         if(cancelled && !error) return 'cancelled';
         continue;
@@ -414,7 +416,7 @@ async function inspectLocalPicker(window:BrowserWindow) {
     }
   })()`,true);
   if(pickerSelection!==(result==='cancelled'?'cancelled':'set')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
-  if(!['matched','cancelled','rejected'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
+  if(!['matched','cancelled','rejected','grade-release'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
   return result;
 }
 

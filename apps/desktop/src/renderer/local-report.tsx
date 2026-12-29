@@ -166,14 +166,24 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   </dialog>;
 }
 
+const billingIssues={
+  run_release:'已有执行尝试，账单却显示执行预留已释放',
+  grade_release:'评分结果或用量与已释放的评分预留不符',
+  grade_stop:'评分停机记录与费用状态不符',
+  judge_usage:'模型评审的输入或输出用量与账单不符',
+};
+
 export function LocalReportReader() {
   const [snapshot,show]=useState<LocalReport|null>(null);
-  const [state,setState]=useState<'idle'|'reading'|'cancelled'|'failed'>('idle');
+  const [state,setState]=useState<'idle'|'reading'|'cancelled'|'failed'|{issue:string}>('idle');
   async function open() {
-    setState('reading');
+    setState('reading');show(null);
     try {
       const result=await window.harniqo.readLocalReport();
-      if(!result.ok) {setState('failed');return;}
+      if(!result.ok) {
+        setState('ordinal' in result?{issue:'试验 '+result.ordinal+' · '+billingIssues[result.reason]}:'failed');
+        return;
+      }
       show(result.snapshot);
       setState(result.snapshot===null?'cancelled':'idle');
     } catch {setState('failed');}
@@ -182,6 +192,7 @@ export function LocalReportReader() {
     <button type="button" disabled={state==='reading'} onClick={open}>打开本地实验报告</button>
     <span role="status">{state==='reading'?'正在读取并核对报告…':
       state==='cancelled'?'已取消选择，未打开报告。':'选择一份实验报告或对账报告，可同时选择同一实验的评分证据和脱敏轨迹。无需登录，文件仅在本机读取。'}</span>
+    {typeof state==='object'&&<p role="alert">{state.issue}。请在原实验中核对该项的执行与评分账单，重新导出对账报告。</p>}
     {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，每项试验的轨迹、主评分和附加评审证据各限一份。报告、轨迹、评分证据每类最多 64 MiB，轨迹合计最多 25 万条事件。</p>}
     {snapshot&&<Snapshot report={snapshot} close={()=>show(null)}/>}
   </section>;

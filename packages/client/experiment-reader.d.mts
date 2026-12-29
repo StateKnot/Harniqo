@@ -32,6 +32,7 @@ export type LocalReport={
     grade:TrialVerification['state']|null;judge:TrialVerification['state']|null;
   })[];
 };
+export function inspectGradeFiles(doc:unknown,paths:ReadonlyMap<string,string>):Promise<number>;
 export function readLocalReport(paths:string|readonly string[]):Promise<LocalReport>;
 export function read(path:string):Promise<unknown>;
 export function inspect(doc:unknown,trace?:unknown):Pick<LocalReport,'purpose'> &

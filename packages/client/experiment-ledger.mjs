@@ -1,5 +1,14 @@
 import {isDeepStrictEqual} from 'node:util';
 
+// Only the validated position and a fixed reason cross the local file boundary.
+export class TrialBillingConflict extends Error {
+  constructor(ordinal,reason) {
+    super('Inconsistent experiment ledger');
+    this.ordinal=ordinal;
+    this.reason=reason;
+  }
+}
+
 function check(ok) {
   if(!ok) throw Error('Inconsistent experiment ledger');
 }
@@ -167,8 +176,16 @@ export function reconcileUsagePage(manifest,page) {
   unique(items.map(t=>t.run_id));
   unique(items.map(t=>t.settlement_id));
   unique(g.items.map(t=>t.settlement_id));
-  for(const t of items) reconcileCharge(t,spend?.per_run_hold);
+  for(const t of items) {
+    // The platform releases a Run hold only when no Attempt existed.
+    // Failed attempts and undispatched retries can still incur VM charges.
+    if(t.billing==='released'&&t.attempts.length) throw new TrialBillingConflict(t.ordinal,'run_release');
+    reconcileCharge(t,spend?.per_run_hold);
+  }
   for(const fee of g.items) {
+    if(fee.billing==='released'&&(fee.input_tokens!==null||fee.output_tokens!==null))
+      throw new TrialBillingConflict(fee.ordinal,'grade_release');
+    check((fee.input_tokens===null)===(fee.output_tokens===null));
     reconcileCharge(fee,spend?.per_verification_hold);
     if(fee.billing!=='reserved'&&fee.billing!=='released') check(fee.verification_id);
   }
@@ -190,6 +207,10 @@ export function reconcileTrial(manifest,row,status,bill,fees) {
     const grade=fee.judge&&task.verifier!=='judge'?status.judge:status.verification;
     check((!fee.judge||task.judge||task.verifier==='judge')&&(fee.judge||task.verifier!=='judge')&&
       (grade?.id??null)===fee.verification_id&&(fee.verification_id||fee.billing!=='settled'));
+    // A bound grading hold can only be released on a verified stop
+    // without dispatch, which cannot yield a pass or a task failure.
+    if(fee.billing==='released'&&grade&&grade.state!=='verifier_error')
+      throw new TrialBillingConflict(row.ordinal,'grade_release');
     seen.add(fee.judge);
   }
   const priced=status.run_id&&manifest.budget.spend?.per_verification_hold!=null;

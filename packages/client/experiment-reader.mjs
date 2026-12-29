@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {constants} from 'node:fs';
-import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
+import {TrialBillingConflict,reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
 import {verificationDocument,validVerificationArchive,validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesTrialGrading} from './runtime.ts';
 
 // Each selected file is read once. Never follow paths inside an export.
@@ -11,11 +11,11 @@ export async function read(path) {
   return (await readFile(path)).value;
 }
 
-async function readFile(path) {
+async function readFile(path,limit=maxBytes) {
   const file=await open(path,constants.O_RDONLY|constants.O_NONBLOCK);
   try {
     const stat=await file.stat();
-    if(!stat.isFile() || stat.size>maxBytes) throw Error();
+    if(!stat.isFile() || stat.size>limit) throw Error();
     // Pin the read to the selected file and its initial size, including if
     // another application is still writing a report.
     const bytes=Buffer.alloc(stat.size+1);
@@ -113,6 +113,17 @@ function matchEvidence({manifest:m,report:r,manifest_sha256},files) {
       (e.judge&&(e.judge.profile_id!==task.judge?.profile_id||e.judge.criteria!==task.judge.criteria||
         digest(e.judge.model)!==task.judge.model_sha256))||
       (outputs.has(e.ordinal)&&outputs.get(e.ordinal)!==e.output_sha256)) throw Error();
+    if(r.ledger) {
+      // inspect() has already bound one unique fee to each grading ID.
+      const fee=r.ledger[Math.floor((e.ordinal-1)/30)].grading.items.find(f=>f.verification_id===v.id);
+      if(!fee) throw Error();
+      const unused=e.stop.method==='libvirt_absent_without_dispatch';
+      if(fee.billing==='reserved'||(fee.billing!=='unpriced'&&unused!==(fee.billing==='released')))
+        throw new TrialBillingConflict(e.ordinal,'grade_stop');
+      if(e.judge&&(fee.input_tokens!==(e.judge.usage?.prompt_tokens??null)||
+          fee.output_tokens!==(e.judge.usage?.completion_tokens??null)))
+        throw new TrialBillingConflict(e.ordinal,'judge_usage');
+    }
     outputs.set(e.ordinal,e.output_sha256);
     grades.set(v.id,{sha256,verification:v,score:e.score,program_sha256:e.program_sha256,
       rule_sha256:e.rule_sha256,output_sha256:e.output_sha256,stop:e.stop.method,
@@ -121,12 +132,30 @@ function matchEvidence({manifest:m,report:r,manifest_sha256},files) {
   return grades;
 }
 
+// Use the archive contract's text bound before decoding a standalone sample.
+const maxGradeBytes=4*16384;
+function addGrade(batch,raw,expectedId) {
+  batch.bytes+=raw.length;
+  if(batch.bytes>maxBytes||batch.files.length>=8192||raw.length>maxGradeBytes) throw Error();
+  const document=raw.toString('utf8'),sha256=digest(raw);
+  const e=validVerificationArchive({document,sha256})&&verificationDocument(document);
+  if(!e||(expectedId!==undefined&&e.verification.id!==expectedId)) throw Error();
+  batch.files.push({e,sha256});
+}
+
+// The scale audit supplies files by the original desktop export name.
+export async function inspectGradeFiles(doc,paths) {
+  const batch={bytes:0,files:[]};
+  for(const [id,path] of paths) addGrade(batch,(await readFile(path,maxGradeBytes)).raw,id);
+  return matchEvidence(doc,batch.files).size;
+}
+
 // The picker may return files in any order. Each trial admits one trace,
 // one primary archive and (when planned) one additional Judge archive.
 async function selection(paths) {
   if(!paths.length||paths.length>1+3*4096) throw Error();
-  let doc,events=0,bytes=0,gradeBytes=0;
-  const traces=new Map(),files=[];
+  let doc,events=0,bytes=0;
+  const traces=new Map(),batch={bytes:0,files:[]};
   for(const path of paths) {
     const {value,size,raw}=await readFile(path);
     if(value?.format==='harniqo.exchange.v1') {
@@ -134,12 +163,7 @@ async function selection(paths) {
       inspect(value);
       doc=value;
     } else if(value?.format==='harniqo.verification.v1') {
-      gradeBytes+=size;
-      if(gradeBytes>maxBytes||files.length>=8192||size>4*16384) throw Error();
-      const document=raw.toString('utf8'),sha256=digest(raw);
-      const e=validVerificationArchive({document,sha256})&&verificationDocument(document);
-      if(!e) throw Error();
-      files.push({e,sha256});
+      addGrade(batch,raw);
     } else {
       if(value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
       events+=value.events.length;
@@ -150,7 +174,7 @@ async function selection(paths) {
   }
   if(!doc) throw Error();
   for(const trace of traces.values()) checkTrace(doc,trace);
-  return {doc,traces,grades:matchEvidence(doc,files)};
+  return {doc,traces,grades:matchEvidence(doc,batch.files)};
 }
 
 function timeline(trace) {

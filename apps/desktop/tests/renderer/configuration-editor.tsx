@@ -473,6 +473,13 @@ async function localLedger() {
   click('打开本地实验报告');
   await until('file mismatch replaces cancellation',()=>textIncludes('无法核对所选文件')&&!textIncludes('已取消选择')
     &&!root.querySelector('dialog'));
+  for(const [reason,label] of [['run_release','已有执行尝试'],['grade_release','评分结果或用量'],
+    ['grade_stop','评分停机记录'],['judge_usage','模型评审的输入或输出用量']] as const) {
+    Object.assign(api,{readLocalReport:async()=>({ok:false,error:'invalid_trial_billing',ordinal:180,reason})});
+    click('打开本地实验报告');
+    await until('last-page charge conflict: '+reason,()=>textIncludes('试验 180 · '+label)&&
+      !!root.querySelector('[role=alert]')&&!root.querySelector('dialog'));
+  }
   Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
   click('打开本地实验报告');
   await until('report replaces error',()=>!!root.querySelector('dialog.local-report[open]')&&!root.querySelector('[role=alert]'));

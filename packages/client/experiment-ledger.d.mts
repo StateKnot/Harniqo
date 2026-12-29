@@ -1,5 +1,10 @@
 import type { FaultObservation, ExperimentManifest, ExperimentProgress, ExperimentUsage, ExperimentTrialUsage, ReportTrial, VerificationCharge } from './runtime.ts';
 
+export class TrialBillingConflict extends Error {
+  readonly ordinal:number;
+  readonly reason:'run_release'|'grade_release'|'grade_stop'|'judge_usage';
+  constructor(ordinal:number,reason:TrialBillingConflict['reason']);
+}
 export function reconcilePlanBudget(manifest:ExperimentManifest):void;
 export function reconcileTrace(row:ReportTrial,status:ExperimentProgress['items'][number],
   trace:{last_seq:number;pruned_through:number;state:string;events:Array<{

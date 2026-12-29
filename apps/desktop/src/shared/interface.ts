@@ -134,7 +134,8 @@ export const CHECK_UPDATES_CHANNEL = 'harniqo:check-updates';
 
 export const READ_LOCAL_REPORT_CHANNEL='harniqo:read-local-report';
 export interface DesktopInterface {
-  readonly readLocalReport:()=>Promise<WorkspaceResult<{snapshot:import('@harniqo/client/experiment-reader').LocalReport|null}>>;
+  readonly readLocalReport:()=>Promise<WorkspaceResult<{snapshot:import('@harniqo/client/experiment-reader').LocalReport|null}>
+    | {ok:false;error:'invalid_trial_billing';ordinal:number;reason:import('@harniqo/client/experiment-ledger').TrialBillingConflict['reason']}>;
   readonly checkForUpdates: () => Promise<UpdateResult>;
   readonly runDiagnostic:(request:DiagnosticAction)=>Promise<WorkspaceResult<DiagnosticResult>>;
   readonly experiment:(action:ExperimentAction)=>Promise<WorkspaceResult<ExperimentResult>>;

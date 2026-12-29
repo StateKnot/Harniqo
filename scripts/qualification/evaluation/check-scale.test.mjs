@@ -55,10 +55,15 @@ test('a supplemental Judge bill cannot replace the primary grade, even at the sa
   const status=report.execution[0],page=report.ledger[0];
   const primary=page.grading.items[0];
   const judge={...primary,judge:true,verification_id:uuid(),settlement_id:uuid()};
+  const unused={...judge,billing:'released',amount:null,previous_amount:null,settlement_id:null,model:null,environment:null};
   const verify=fees=>reconcileTrial(manifest,report.items[0],status,page.items[0],fees);
   manifest.tasks[0].judge={profile_id:uuid()};
   status.judge={id:judge.verification_id,state:'failed'};
   verify([primary,judge]);
+  assert.throws(()=>verify([primary,unused]),e=>e.ordinal===1&&e.reason==='grade_release');
+  status.judge.state='verifier_error';
+  verify([primary,unused]);
+  status.judge.state='failed';
   assert.throws(()=>verify([primary]));
   assert.throws(()=>verify([{...primary,verification_id:judge.verification_id},
     {...judge,verification_id:primary.verification_id}]));
@@ -255,6 +260,36 @@ test('selected grade files bind to the correct execution and frozen rule, indepe
   const judged=await readLocalReport([second,await put('report',doc)]);
   assert.equal(judged.rows[0].evidence.score,0);
   assert.equal(judged.rows[0].judgeEvidence,undefined);
+
+  // The evidence and itemized bill originate from the same score result.
+  r.ledger=example('redacted-experiment-audit').report.ledger;
+  const fee=r.ledger[0].grading.items[0];
+  Object.assign(fee,{judge:true,verification_id:run.verification.id,input_tokens:21,output_tokens:0});
+  const billed=await put('billed',doc);
+  await assert.rejects(readLocalReport([billed,second]),e=>e.reason==='judge_usage');
+  judge.judge.usage={prompt_tokens:21,completion_tokens:0};
+  await readLocalReport([billed,await put('record',judge)]);
+  judge.judge.usage.prompt_tokens=22;
+  await assert.rejects(readLocalReport([billed,await put('record',judge)]),e=>e.reason==='judge_usage');
+  judge.judge.usage=null;
+  fee.input_tokens=fee.output_tokens=null;
+  run.verification.state='verifier_error';
+  judge.verification={...run.verification,reason:'VERIFIER_UNAVAILABLE'};
+  judge.score=null;
+  row.first=row.final='verifier_error';
+  r.summary=experimentSummary(r.items,{items:r.execution});
+  const failed=await put('failed',doc);
+  await readLocalReport([failed,await put('record',judge)]);
+  judge.stop.method='libvirt_absent_without_dispatch';
+  const stopped=await put('record',judge);
+  await assert.rejects(readLocalReport([failed,stopped]),e=>e.reason==='grade_stop');
+  Object.assign(fee,{billing:'released',settlement_id:null,model:null,environment:null,amount:null,previous_amount:null});
+  for(const page of [r.totals,...r.ledger]) Object.assign(page.grading,{settled:0,corrected:0,released:1,
+    model:null,environment:null,amount:null,combined_amount:page.billing.amount});
+  const released=await put('released',doc);
+  await readLocalReport([released,stopped]);
+  judge.stop.method='libvirt_absent_after_confirmed_start';
+  await assert.rejects(readLocalReport([released,await put('record',judge)]),e=>e.reason==='grade_stop');
 });
 
 function matrix(kind) {
@@ -325,6 +360,92 @@ async function generate(dir,name,manifest,parent) {
   await writeFile(join(dir,name),JSON.stringify(doc));
   return doc;
 }
+
+test('scale reconciliation rejects impossible charges even when all six pages balance',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-invoices-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const m=matrix('baseline'),original=await generate(dir,'baseline.json',m);
+  await generate(dir,'rerun.json',m,original);
+  await generate(dir,'reliability-1.json',matrix('reliability'));
+  assert.equal((await checkScale(dir)).baseline.final.delivered,180);
+  const released={billing:'released',amount:null,previous_amount:null,settlement_id:null,model:null,environment:null};
+  const cases=[
+    ['released pass',fee=>Object.assign(fee,released),
+      ({grading:g})=>Object.assign(g,{settled:179,corrected:179,released:1,amount:'5.37',environment:'5.37',combined_amount:'8.97'})],
+    ['released execution',(_,bill)=>{
+      Object.assign(bill,{billing:'released',settlement_id:null,amount:null,previous_amount:null});
+      Object.assign(bill.attempts[0],{model:null,environment:null});
+    },({billing:b,grading:g})=>{
+      Object.assign(b,{settled:179,corrected:179,released:1,amount:'3.58',environment:'3.58'});
+      g.combined_amount='8.98';
+    }],
+  ];
+  for(const [label,edit,totals] of cases) await t.test(label,async()=>{
+    const doc=structuredClone(original),r=doc.report;
+    edit(r.ledger[5].grading.items[29],r.ledger[5].items[29]);
+    for(const page of [r.totals,...r.ledger]) totals(page);
+    assert.ok(validExperimentExchange(doc));
+    const path=join(dir,'baseline.json');
+    await writeFile(path,JSON.stringify(doc));
+    await assert.rejects(checkScale(dir),/baseline.*180/);
+    await assert.rejects(readLocalReport(path),error=>error.ordinal===180&&
+      error.reason===(label==='released pass'?'grade_release':'run_release'));
+  });
+});
+
+test('release of unused reservations is distinct from a zero invoice or an unpriced run',()=>{
+  const {manifest,report:r}=example('redacted-experiment-audit');
+  const bill=r.ledger[0].items[0],fee=r.ledger[0].grading.items[0];
+  const unused={billing:'released',settlement_id:null,amount:null,previous_amount:null};
+  const verify=()=>reconcileUsagePage(manifest,r.ledger[0]);
+  Object.assign(fee,unused,{verification_id:null,model:null,environment:null});
+  Object.assign(bill,unused);
+  const [attempt]=bill.attempts;
+  Object.assign(attempt,{model:null,environment:null});
+  assert.throws(verify,e=>e.ordinal===1&&e.reason==='run_release');
+  bill.billing='unpriced';
+  verify();
+  bill.attempts=[];
+  bill.billing='released';
+  verify();
+  fee.judge=true;
+  Object.assign(fee,{input_tokens:0,output_tokens:0});
+  assert.throws(verify,e=>e.ordinal===1&&e.reason==='grade_release');
+});
+
+test('the scale audit accounts for exported grading samples across all reports',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-samples-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const m=matrix('baseline'),original=await generate(dir,'baseline.json',m);
+  await generate(dir,'rerun.json',m,original);
+  const fault=await generate(dir,'reliability-1.json',matrix('reliability'));
+  const receipt=(doc,i)=>{
+    const row=doc.report.items[i],run=doc.report.execution[i],task=doc.manifest.tasks[row.task-1];
+    const file=example('verification-archive-judge');
+    delete file.judge;
+    return {...file,ordinal:row.ordinal,candidate:row.candidate,repetition:row.repetition,task:row.task,
+      trial_id:row.trial_id,run_id:run.run_id,agent_attempt_id:run.attempt_id,manifest_sha256:doc.manifest_sha256,
+      experiment_id:doc.manifest.draft.experiment_id,input_sha256:task.input_sha256,verifier:task.verifier,
+      verifier_revision_id:task.version_id,rule_sha256:task.verifier_sha256,program_sha256:task.version_sha256,
+      verification:{...run.verification,reason:run.verification.state==='passed'?'matched':'VERIFIER_UNAVAILABLE'},
+      score:run.verification.state==='passed'?1:null};
+  };
+  const last=receipt(original,179),failed=receipt(fault,3);
+  const save=(value,id=value.verification.id)=>writeFile(join(dir,'harniqo-verification-'+id+'.json'),JSON.stringify(value));
+  await save(last);await save(failed);
+  const audit=await checkScale(dir);
+  assert.deepEqual(audit.baseline.grade_files,{matched:1,recorded:180});
+  assert.deepEqual(audit.rerun.grade_files,{matched:0,recorded:180});
+  assert.deepEqual(audit.reliability[0].grade_files,{matched:1,recorded:3});
+  assert.ok(!JSON.stringify(audit).includes(last.verification.id));
+  await save({...last,rule_sha256:hash('wrong')});
+  await assert.rejects(checkScale(dir),/baseline scoring files/);
+  await save(last);
+  await save({...failed,stop:{...failed.stop,method:'libvirt_absent_without_dispatch'}});
+  await assert.rejects(checkScale(dir),/reliability trial #4 grade_stop/);
+  await save(failed);await save(last,uuid());
+  await assert.rejects(checkScale(dir),/unmatched scoring file/);
+});
 
 test('candidate totals follow frozen ordinals through the last page, without adding pending bills or old amounts',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'harniqo-costs-'));

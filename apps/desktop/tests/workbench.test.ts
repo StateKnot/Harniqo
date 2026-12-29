@@ -2086,6 +2086,11 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='billDuration') data.progress.items[0]!.retry!.first_environment_ms++;
       if(wrongGrade==='billAttempt') data.usage.items[0]!.attempts[1]!.attempt_id=org;
       if(wrongGrade==='billGrade') data.usage.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='releasedPass') {
+        const g=data.usage.grading;
+        Object.assign(g.items[0]!,{billing:'released',amount:null,settlement_id:null,model:null,environment:null,previous_amount:null});
+        Object.assign(g,{settled:0,corrected:0,released:1,model:null,environment:null,amount:null,combined_amount:data.usage.billing.amount});
+      }
       if(wrongGrade==='wrongVerifier') data.progress.items[0]!.verification!.checks=[true];
       if(wrongGrade==='billMissing') data.usage.grading.items=[];
       if(wrongGrade==='billAmounts') data.usage.items[0]!.attempts[1]!.environment='0.13';
@@ -2156,6 +2161,13 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='retryInvoice') report.items[0]!.attempts[1]!.environment='0.13';
       if(wrongGrade==='missingZero') report.items[0]!.attempts[0]!.model=null;
       if(wrongGrade==='releasedInvoice') report.grading.items[0]!.billing='released';
+      if(wrongGrade==='releasedRun') {
+        Object.assign(report.billing,{settled:0,corrected:0,released:1,model:null,environment:null,amount:null});
+        report.grading.combined_amount=report.grading.amount;
+        const bill=report.items[0]!;
+        Object.assign(bill,{billing:'released',amount:null,settlement_id:null,previous_amount:null});
+        for(const a of bill.attempts) Object.assign(a,{model:null,environment:null});
+      }
       if(wrongGrade==='noInvoice') report.grading.items[0]!.settlement_id=null;
       if(wrongGrade==='pendingInvoice') report.grading.items[0]!.held='0.25';
       if(wrongGrade==='wrongLimit') report.billing.over_limit=false;
@@ -2635,7 +2647,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   wrongGrade='lateValid';
   assert.equal((await client.experiment(reportAction)).ok,true,'released Attempt with no active attempt');
   for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','trialDrift','first','attempt',
-    'billDuration','billAttempt','billGrade','wrongVerifier','billMissing','billAmounts']) {
+    'billDuration','billAttempt','billGrade','releasedPass','wrongVerifier','billMissing','billAmounts']) {
     assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
   }
   wrongGrade='';
@@ -2643,7 +2655,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.deepEqual(await client.experiment(usage),{ok:true,usage:usageFixture(manifest,0)});
   assert.deepEqual(await client.experiment({...usage,after:150}),{ok:true,usage:usageFixture(manifest,150)});
   for(wrongGrade of ['sum','trial','judge','undispatchedTokens','retryInvoice','missingZero',
-    'releasedInvoice','noInvoice','pendingInvoice','wrongLimit','duplicateRun']) {
+    'releasedInvoice','releasedRun','noInvoice','pendingInvoice','wrongLimit','duplicateRun']) {
     assert.deepEqual(await client.experiment(usage),{ok:false,error:'invalid_workbench_response'},wrongGrade);
   }
   wrongGrade='';
