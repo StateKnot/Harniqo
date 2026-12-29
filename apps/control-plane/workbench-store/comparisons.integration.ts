@@ -439,7 +439,7 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
       WHERE organization_id=$1 AND subject='other-principal' RETURNING principal_id`,[organizationId,project]);
     try {
       await checkDatasetMember();
-      await checkExperimentMember();
+      await checkExperimentMember(viewer.rows[0].principal_id);
       assert.equal(await directory(other),true);
       const visible=await analysis(other);
       const exported=await http(reportPath,other);

@@ -733,7 +733,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
       {pauseExperiment:{project:string;id:string;runId:string}} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
-      {experiment:{project:string;id:string;runId:string;attemptId:string;receipt:unknown;output:string;trace:string}} |
+      {experiment:{project:string;id:string;runId:string;attemptId:string;receipt:unknown;output:string;trace:string;reader:boolean}} |
       {comparisonRerun:{id:string;expectedId:string|null}} |
       {comparison:{project:string;id:string;output:string}} |
       {rerun:{runId:string;revision:number;key:string}} | {cancellation:{runId:string;phase:'stop'|'reopen'}} |
@@ -743,7 +743,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
+      child.stdin.end(JSON.stringify('experiment' in phase
+        ? {certPath,bearer:await jwt(phase.experiment.reader?'other-principal':'authorized'),...phase}
+        : 'stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         || ('datasetCheck' in phase && phase.datasetCheck.reader)
         ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
         : 'history' in phase || 'apiRecovery' in phase
@@ -1942,8 +1944,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown)=>
-          desktopPhase({experiment:{project,id,runId,attemptId,receipt,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
+        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown,reader=false)=>
+          desktopPhase({experiment:{project,id,runId,attemptId,receipt,reader,
+            output:join(temp,reader?'shared-experiment.json':'experiment.json'),trace:join(temp,reader?'shared-trial.json':'trial.json')}}),
           desktopPauseExperiment:(project:string,id:string,runId:string)=>desktopPhase({pauseExperiment:{project,id,runId}}),
           desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
           desktopDataset:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>

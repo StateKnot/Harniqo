@@ -2560,8 +2560,8 @@ export class DesktopWorkbench {
               try {costs=reconcileLedger(file);}
               catch {throw invalid();}
             }
-            // Reauthorize *after* the dialog and trace pagination. Use the owner-only
-            // bill for the same row, never mix newer billing data into the visible snapshot.
+            // Reauthorize the same row after the dialog and trace pagination.
+            // Never mix newer billing data into the visible snapshot.
             const after=ordinal?ordinal-1:0;
             const auth=await this.request(path+'/'+id+'/usage?after='+after,200);
             if(validExperimentUsage(auth)&&auth.report_removed) {

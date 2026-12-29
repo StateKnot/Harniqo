@@ -305,7 +305,7 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 
 ### 实验执行费用
 
-`GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/usage?after=0` 仅限仍有项目读取权限的实验作者。`after` 是不含自身的试验序号，默认 0，最大 4095。每次最多读取接下来的 30 项，保留未准入与不兼容项。每页的 `as_of`、汇总和明细来自同一数据库快照。翻页会重新核对完整实验，不能跨页累加汇总。
+`GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/usage?after=0` 要求项目读取权限。实验作者可读，启用团队共享的项目还允许身份有效且有读取权限的团队成员查看。`after` 是不含自身的试验序号，默认 0，最大 4095。每次最多读取接下来的 30 项，保留未准入与不兼容项。每页的 `as_of`、汇总和明细来自同一数据库快照。翻页会重新核对完整实验，不能跨页累加汇总。
 
 `billing.held` 包含执行中和待结算的预留，`pending_hold` 为其中待结算的部分。`amount`、`model` 和 `environment` 只计当前生效的结算单。更正后明细的 `previous_amount` 保存上一版金额。未设置金额策略的运行记为 `unpriced`，未生成运行的试验记为 `no_run`。金额以精确十进制字符串返回，`null` 表示没有对应记录，`"0"` 表示已记录为零。未结算估价按冻结价格和币种单列。
 
@@ -330,7 +330,7 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 
 ### 实验交换与轨迹
 
-打开报告后点击「导出清单与报告」。展开已有终态运行的试验后，还可点击「导出脱敏轨迹」。仅当前有项目读取权的实验作者可保存。主进程使用系统保存对话框，在写入前重新检查项目、费用访问权、清单摘要及试验归属。取消、权限撤销、数据变化或校验失败时不会写入不完整的目标文件。
+打开报告后点击「导出清单与报告」。展开已有终态运行的试验后，还可点击「导出脱敏轨迹」。有权读取实验报告的作者或项目共享成员可保存。轨迹导出另需对应运行与事件的读取权。主进程使用系统保存对话框，在写入前重新检查项目、费用访问权、清单摘要及试验归属。取消、权限撤销、数据变化或校验失败时不会写入不完整的目标文件。
 
 - `harniqo.exchange.v1` 对应 [ExperimentExchange](schemas/contract.schema.json#/$defs/ExperimentExchange)。`manifest_sha256` 指向服务器原清单，导出文件经过字段筛选，无法用该值验证导出文件字节或证明其签发者。清单包含版本引用、输入与评分摘要、模型标识的 UTF-8 SHA-256、镜像、环境与试验矩阵。报告包含采样时间、全部计划结果、执行与重试身份、评分状态、费用与用量汇总。界面筛选不影响导出范围。普通导出省略账单明细。终态实验可额外选择“导出对账报告”。
 - `harniqo.trace.v1` 对应 [TrialTrace](schemas/contract.schema.json#/$defs/TrialTrace)。按实验 ID、清单摘要、试验序号与 ID、Run、首次和最终 Attempt 关联报告。事件序号从 `pruned_through + 1` 到 `last_seq` 连续，已过期的前缀不可恢复。重复调用编号按 Attempt 隔离，`link` 只在本文件内连接工具开始与完成、子任务更新。未知事件映射为 `other`。单条轨迹最多 25 万个保留事件，单文件上限 64 MiB，超限会拒绝保存。
@@ -344,7 +344,7 @@ node scripts/contracts/read-exchange.mjs report.json trace.json
 
 ### 实验报告
 
-`GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/report` 返回 `harniqo.report.v1`。仅保有项目读取权的实验作者可以读取。响应以实验 ID、清单摘要和计划顺序绑定每个 Trial。进度、评分归档标识、人审计数、费用汇总和前 30 项账单共用一次数据库快照。通过原有授权接口单独查看原始指令、回复、轨迹、文件、评分证据和当前账单。已裁剪的轨迹有标记，后续查询可能反映更新的状态。
+`GET /v1/organizations/{organization_id}/projects/{project_id}/experiments/{experiment_id}/report` 返回 `harniqo.report.v1`。与用量接口共用授权规则。团队成员读取其他人的报告不会取得运行控制权或人审权限。响应以实验 ID、清单摘要和计划顺序绑定每个 Trial。进度、评分归档标识、人审计数、费用汇总和前 30 项账单共用一次数据库快照。通过原有授权接口单独查看原始指令、回复、轨迹、文件、评分证据和当前账单。已裁剪的轨迹有标记，后续查询可能反映更新的状态。
 
 - 全部和各候选分别列出首次与最终结果。只允许首次未获授权或确认未下发的试验重试，首次记启动异常，最终取重试结果。重试消耗累加，计划分母不变。
 - 有效评分仅含已归档的主评分通过和任务未通过。成功率为通过数除以有效数，评分覆盖率为有效数除以计划数。空分母显示无有效样本。附加评审与主评分相反时单列冲突，人审和附加评审不改写主评分。

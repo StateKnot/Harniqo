@@ -445,6 +445,10 @@ async function main() {
       const result=await client.experiment({...request,action:'report'});
       assert.ok(result.ok && 'report' in result,result.ok?'report':result.error);
       const {summary,items,usage}=result.report;
+      if(experiment.reader) {
+        assert.equal(result.report.progress.can_control,false);
+        assert.equal(result.report.progress.can_review,false);
+      }
       assert.deepEqual(summary.first,summary.final);
       assert.deepEqual(summary.final,{planned:180,valid:0,passed:0,delivered:0,repeated:0,mixed:0});
       assert.deepEqual(summary.candidates.map(item=>item.final.planned),[60,60,60]);
@@ -527,7 +531,7 @@ async function main() {
         schema_version:'ATIF-v1.8',executor_version:'0.30.0'
       });
       console.log(JSON.stringify({scope:'M6-04 desktop trace',recoveredReceipt:true,terminal:timeline.state,events:timeline.events.length}));
-      console.log(JSON.stringify({scope:'M6-06 desktop experiment',planned:summary.final.planned,valid:summary.final.valid,
+      console.log(JSON.stringify({scope:'M6-06 desktop experiment',reader:experiment.reader,planned:summary.final.planned,valid:summary.final.valid,
         cancelled:120,incompatible:60,ledgerPages:pages.length,bills:bills.length,traceEvents:timeline.events.length}));
       return;
     }
@@ -586,7 +590,12 @@ async function main() {
       assert.equal(result.output_sha256,createHash('sha256').update(detail.detail.output_text).digest('hex'));
       assert.deepEqual(report.items.map(item=>item.metrics),recent.analysis.metrics);
       assert.equal(result.metrics?.tool_starts,25);
-      assert.deepEqual(result.metrics?.model_cost,{precision:'unknown'});
+      // The cancelled candidate has no rate. The failed candidate still owns
+      // 100 input and 25 output tokens at its frozen 1.25 / 2 CNY per million.
+      assert.deepEqual(report.items[0]!.metrics?.model_cost,{precision:'unknown'});
+      const rate=record.comparison.plan.candidates[1]!.rate_version;
+      assert.ok(rate);
+      assert.deepEqual(result.metrics?.model_cost,{precision:'estimated',currency:'CNY',price_version:rate,amount:'0.000175'});
       assert.doesNotMatch(raw,/private-args|partial reply|report.txt|endpoint_ref|partial file extraction|retain the partial artifact/);
       console.log(JSON.stringify({scope:'M5-06 desktop comparison',states:jobs.map(item=>item.state),
         choices:result.choices,notes:report.items[0]!.notes,choiceReplay:true,artifacts:result.artifact_count,

@@ -129,7 +129,7 @@ export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:Experiment
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
         if(result.error==='invalid_workbench_response') {
           setError('试验 '+(position+1)+'–'+Math.min(position+30,plan.trials.length)+' 的费用未通过核对，已隐藏本页账单。');
-        } else setError(result.error==='history_not_found'?'只有仍有项目读取权限的实验作者可以查看费用明细。':errorMessage(result.error));
+        } else setError(result.error==='history_not_found'?'费用明细不可用。查看他人实验的费用需要团队共享和项目读取权限。':errorMessage(result.error));
       } else if('usage' in result) {
         setPage(result.usage);
       } else throw Error();

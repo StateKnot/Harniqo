@@ -8,7 +8,7 @@ export type DedicatedEnvironment={
   desktopRerunExperiment?:(project:string,id:string,blocked:boolean)=>Promise<void>;
   desktopDataset?:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>Promise<void>;
   desktopPauseExperiment?:(project:string,id:string,runId:string)=>Promise<void>;
-  desktopExperiment?:(project:string,id:string,runId:string,attemptId:string,receipt:unknown)=>Promise<void>;
+  desktopExperiment?:(project:string,id:string,runId:string,attemptId:string,receipt:unknown,reader?:boolean)=>Promise<void>;
   desktopComparisonRerun?:(id:string,expectedId:string|null)=>Promise<void>;
   desktopComparison?:(project:string,id:string)=>Promise<void>;
   organizationId:string;principalId:string;epoch:string;ownerUrl:URL;temp:string;certPath:string;keyPath:string;

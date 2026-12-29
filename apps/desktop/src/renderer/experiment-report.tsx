@@ -378,7 +378,7 @@ export function ReportPanel({openReview,...opts}:Omit<Props,'openReview'> & {ope
       if(!result.ok) {
         if(result.error!=='business_unavailable') setSnapshot(undefined);
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(result.error==='history_not_found'?'报告已清理或当前账号无权查看。含费用的报告仅限有项目读取权限的实验作者查看。':errorMessage(result.error));
+        setError(result.error==='history_not_found'?'报告已清理或当前账号无权查看。查看他人的报告需要团队共享和项目读取权限。':errorMessage(result.error));
       } else if('report' in result) {
         // Refresh detail reads and receipts even if both snapshots have the same timestamp.
         setSnapshot(previous=>({report:result.report,version:(previous?.version??0)+1}));

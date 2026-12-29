@@ -422,6 +422,16 @@ test('team API binds authority to the verified identity and a committed project 
     [org,project,owner,experiment]);
   await admin.query(`INSERT INTO harniqo.trial_jobs(organization_id,project_id,principal_id,experiment_id,ordinal,claim)
     VALUES($1,$2,$3,$4,1,NULL),($1,$2,$3,$4,2,gen_random_uuid())`,[org,project,owner,experiment]);
+  const reportPath=base+'/experiments/'+experiment+'/report',usagePath=base+'/experiments/'+experiment+'/usage';
+  const original=await resource(owner,reportPath);
+  const sharedReport=await resource(member,reportPath);
+  assert.deepEqual(sharedReport.summary,original.summary);
+  assert.equal(sharedReport.summary.final.planned,2);
+  assert.equal(sharedReport.progress.can_control,false);
+  assert.equal(sharedReport.progress.can_review,false);
+  assert.deepEqual((await resource(member,usagePath)).items,original.usage.items);
+  await resource(member,reportPath.replace(project,randomUUID()),403);
+  await resource(member,usagePath.replace(org,randomUUID()),403);
   for(const [url,body] of [[compare,cancelOne],[batch,cancelAll]]) {
     assert.equal((await resource(member,url)).can_delegate_stop,undefined);
     await resource(member,url,403,body);
@@ -490,11 +500,21 @@ test('team API binds authority to the verified identity and a committed project 
   assert.equal(JSON.stringify(history).includes(stop.administrator_reason),false);
   const audit=await admin.query('SELECT actor,submitter,reason,command_id FROM harniqo.project_stop_audit WHERE run_id=$1',[run]);
   assert.deepEqual(audit.rows,[{actor:member,submitter:owner,reason:stop.administrator_reason,command_id:receipts[0].command_id}]);
+  // The report has its own retention boundary. Retired reports must not
+  // reappear through the team grant, even though the ledger is retained.
+  await admin.query(`INSERT INTO harniqo.report_removals(kind,report_id,organization_id,project_id,author_id,runs,reviews)
+    VALUES('experiment',$1,$2,$3,$4,0,0)`,[experiment,org,project,owner]);
+  for (const actor of [member,owner]) {
+    await resource(actor,reportPath,404);
+    assert.equal((await resource(actor,usagePath)).report_removed,true);
+  }
   await call(owner,{...grant,action:'set_project',roles:[],revision:6});
   await resource(member,projectAudit,403);
   await resource(member,projectAudit+'&after='+firstPage.next,403);
   await resource(member,compare,403,cancelOne,groupKey);
   await resource(member,batch,403,cancelAll,groupKey);
+  await resource(member,reportPath,403);
+  await resource(member,usagePath,403);
   await resource(member,path+'/stop',403,stop,retry);
   await resource(member,path+'/events',403);
   await resource(member,content,403);

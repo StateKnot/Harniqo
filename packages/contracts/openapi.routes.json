@@ -6644,7 +6644,7 @@
             }
           }
         },
-        "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
+        "description": "Read experiment-wide usage and the next page of trial charges. Requires current project read access and either authorship or membership in the project’s initialized team."
       }
     },
     "/runner/v1/verifications:claim": {
@@ -7091,7 +7091,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Experiment owner report, all planned Trials, first and final outcomes and the first usage page.",
+            "description": "Experiment report with all planned Trials, first and final outcomes and the first usage page.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7111,7 +7111,7 @@
             }
           }
         },
-        "description": "Read experiment-wide usage and the next page of trial charges as the experiment author."
+        "description": "Read the retained experiment report. Requires current project read access and either authorship or membership in the project’s initialized team."
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/usage-limits": {

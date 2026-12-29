@@ -364,15 +364,44 @@ export async function verifyExperiments(env:DedicatedEnvironment,db:Client,proje
     assert.ok(cancelled.items.filter(r=>r.final==='cancelled').every(r=>r.wait_ms!==null));
     assert.equal(cancelled.items[0]?.first_attempt_id,issued.attempt_id);
     assert.equal(cancelled.usage.admitted,1);
-    await env.desktopExperiment?.(project,draft.experiment_id,first.run_id,issued.attempt_id,stored.receipt);
+    await env.desktopExperiment?.(project,draft.experiment_id,job.runId,issued.attempt_id,stored.receipt);
     assert.doesNotMatch(JSON.stringify(cancelled),/orders\.txt|East=|object_key|expected|secret_ref/);
     assert.equal((await command('start',4)).status,409);
     console.log(JSON.stringify({scope:'controlled experiment execution',reportDenominator:cancelled.summary.final.planned,planned:done.items.length,
       cancelled:120,incompatible:60,admitted:1,modelCalls:0}));
-    return async()=>{
+    return async(reader:string)=>{
       assert.deepEqual(await status(other),{...done,can_control:false,can_review:false});
       assert.equal((await http(url+'/usage',other)).status,404);
       assert.equal((await http(url+'/report',other)).status,404);
+      // A legacy membership alone does not enable shared reports. Opt into
+      // the same team view as project tasks, with no submission grant.
+      await db.query(`INSERT INTO harniqo.teams(organization_id,name,issuer)
+        SELECT organization_id,'reports',issuer FROM harniqo.external_identities
+        WHERE organization_id=$1 AND principal_id=$2 AND subject='other-principal'`,[org,reader]);
+      await db.query("INSERT INTO harniqo.team_projects VALUES($1,$2,'reports')",[org,project]);
+      await db.query("INSERT INTO harniqo.team_members VALUES($1,$2,'member'),($1,$3,'member')",[org,reader,env.principalId]);
+      try {
+        const shared=await read<ExperimentReport>(http(url+'/report',other));
+        assert.deepEqual(shared.summary,cancelled.summary);
+        assert.deepEqual(shared.items,cancelled.items);
+        assert.deepEqual(shared.progress,{...done,can_control:false,can_review:false});
+        assert.deepEqual(shared.usage.items,cancelled.usage.items);
+        assert.doesNotMatch(JSON.stringify(shared),/orders\.txt|East=|object_key|expected|secret_ref/);
+        const tail=await read<ExperimentUsage>(http(url+'/usage?after=150',other));
+        assert.deepEqual(tail.items,(await usage(150)).items);
+        await env.desktopExperiment?.(project,draft.experiment_id,job.runId,issued.attempt_id,stored.receipt,true);
+        assert.equal((await http(url.replace(project,randomUUID())+'/report',other)).status,403);
+        assert.equal((await http(url.replace(project,randomUUID())+'/usage',other)).status,403);
+        assert.equal((await command('cancel',3,cancelKey,other)).status,403);
+        assert.equal((await preview(repeat,other)).status,403);
+        console.log(JSON.stringify({scope:'shared experiment report',trials:shared.items.length,desktop:!!env.desktopExperiment}));
+      } finally {
+        await db.query('DELETE FROM harniqo.team_members WHERE organization_id=$1 AND principal_id IN ($2,$3)',[org,reader,env.principalId]);
+        await db.query('DELETE FROM harniqo.team_projects WHERE organization_id=$1 AND project_id=$2',[org,project]);
+        await db.query('DELETE FROM harniqo.teams WHERE organization_id=$1',[org]);
+      }
+      assert.equal((await http(url+'/report',other)).status,404);
+      assert.equal((await http(url+'/usage?after=150',other)).status,404);
       assert.equal((await command('cancel',3,cancelKey,other)).status,403);
       assert.deepEqual(await read<Experiment>(http(url,other)),a);
       assert.equal((await preview({},other)).status,403);
