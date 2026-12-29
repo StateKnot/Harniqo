@@ -27,7 +27,7 @@ import type { LoginMetadata } from './oidc';
 import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
 import { electronUploadInit, suggestedDownload } from './files';
 import { createPreviewer } from './preview';
-import { inspectNativeWindow, bindSmokeSession } from './smoke';
+import { inspectNativeWindow, bindSmokeSession, nativeSmokeTimeout } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
@@ -56,14 +56,7 @@ let activeLogin: DesktopLogin | undefined;
 let activeEnvironment: ActiveEnvironment | undefined;
 let signingOut = false;
 let smokeFinished = false;
-const smokeTimeout = process.env.HARNIQO_SMOKE_COMPARISON_DRILL ? 550000
-  : process.env['HARNIQO_SMOKE_HERMES_DRILL']?.startsWith('cancel-') ? 550_000
-  : process.env['HARNIQO_SMOKE_HARNESS_INPUT'] ? 310_000
-  : process.env['HARNIQO_SMOKE_HERMES_DRILL'] || process.env['HARNIQO_SMOKE_STOP_DRILL'] || process.env['HARNIQO_SMOKE_APPROVAL_DRILL'] ? 320_000
-  : process.env['HARNIQO_SMOKE_HARNESS_SWITCH'] ? 390_000
-  : process.env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 270_000
-  : process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] || process.env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
-const smokeTimer = smoke ? setTimeout(() => finishSmoke(new SmokeFailure('NATIVE_SMOKE_TIMEOUT')), smokeTimeout) : undefined;
+const smokeTimer = smoke ? setTimeout(() => finishSmoke(new SmokeFailure('NATIVE_SMOKE_TIMEOUT')), nativeSmokeTimeout(process.env)) : undefined;
 
 function finishSmoke(error?: Error, receipt?: object): void {
   if (smokeFinished) return;

@@ -183,6 +183,17 @@ export function receiptDrill(env: NodeJS.ProcessEnv) {
   return phase;
 }
 
+export function nativeSmokeTimeout(env: NodeJS.ProcessEnv) {
+  return env.HARNIQO_SMOKE_COMPARISON_DRILL ? 550_000
+    : env['HARNIQO_SMOKE_HERMES_DRILL']?.startsWith('cancel-') ? 550_000
+    : env['HARNIQO_SMOKE_HARNESS_INPUT'] ? 310_000
+    : env['HARNIQO_SMOKE_HERMES_DRILL'] || env['HARNIQO_SMOKE_STOP_DRILL']
+      || env['HARNIQO_SMOKE_APPROVAL_DRILL'] || env.HARNIQO_SMOKE_MODEL_DRILL ? 320_000
+    : env['HARNIQO_SMOKE_HARNESS_SWITCH'] ? 390_000
+    : env['HARNIQO_SMOKE_HARNESS_FOLLOWUP_PROMPT'] ? 270_000
+    : env['HARNIQO_SMOKE_HARNESS_PROMPT'] || env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'] ? 150_000 : 25_000;
+}
+
 // Dedicated qualification site only. Do not mix these synthetic turns with
 // arbitrary instructions, account-denial checks or historical Run IDs.
 export function nativeDrill(env: NodeJS.ProcessEnv) {

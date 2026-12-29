@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, observeModelRefusal, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
+import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, nativeSmokeTimeout, observeModelRefusal, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
 import { createHash, randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { checkOrderRates } from '../src/main/orders-smoke';
+
+test('the packaged model drill has time for both runs before the launcher deadline', () => {
+  assert.equal(nativeSmokeTimeout({}), 25_000);
+  for (const harness of ['hermes', 'openclaw', 'opencode']) {
+    assert.equal(nativeSmokeTimeout({ HARNIQO_SMOKE_MODEL_DRILL: harness + '-ab12ef34' }), 320_000);
+  }
+});
 
 test('orders report requires both rows of every named candidate even when the totals pass', () => {
   const names = ['Hermes', 'OpenClaw', 'OpenCode'];
