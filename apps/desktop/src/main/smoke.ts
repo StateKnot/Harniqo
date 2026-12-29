@@ -15,16 +15,20 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 export function comparisonDrill(env: NodeJS.ProcessEnv) {
   const value = env.HARNIQO_SMOKE_COMPARISON_DRILL;
   if (value === undefined) return;
-  const [tag, openclaw, opencode, extra] = value.split(':');
+  const [tag, openclaw, opencode, ...ref] = value.split(':');
+  const linked = tag === 'orders-rerun' || tag === 'orders-pair';
+  const source = linked && ref.length === 2 && uuid.test(ref[0]!) && /^[0-9a-f]{64}$/u.test(ref[1]!)
+    ? { id: ref[0]!, sha256: ref[1]! } : undefined;
   const hermes = env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
-  if (!tag || !/^(?:[a-f0-9]{8}|starter20|orders-submit|orders-read)$/u.test(tag) || extra !== undefined || !hermes || !openclaw || !opencode
+  if (!tag || (linked ? !source : ref.length !== 0 || !/^(?:[a-f0-9]{8}|starter20|orders-submit|orders-read)$/u.test(tag))
+    || !hermes || !openclaw || !opencode
     || ![hermes, openclaw, opencode].every(id => uuid.test(id)) || new Set([hermes, openclaw, opencode]).size !== 3
     || env.HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED !== undefined
     || Object.keys(env).some(k => (k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')
       || (k.startsWith('HARNIQO_SMOKE_') && k.endsWith('_DRILL') && k !== 'HARNIQO_SMOKE_COMPARISON_DRILL'))) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
-  return { tag, targets: { hermes, openclaw, opencode } };
+  return { tag, targets: { hermes, openclaw, opencode }, ...(source && { source }) };
 }
 
 type TextFixture = { name: string; sha256: string };

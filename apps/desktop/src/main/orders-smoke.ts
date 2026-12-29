@@ -5,7 +5,8 @@ import { SmokeFailure } from './policy';
 import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
-type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE';
+type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE'
+  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE';
 
 export function checkOrderRates(rows: string[][], names: string[]) {
   const expected = ['全部', ...names].flatMap((name, i) =>
@@ -17,7 +18,7 @@ export function checkOrderRates(rows: string[][], names: string[]) {
 
 // Runs inside the packaged renderer. Only START may dispatch work. Reading a
 // previous run never publishes, confirms or starts an experiment.
-async function exercise({ targets }: Fixture, step: Step, index: number) {
+async function exercise({ targets, tag, source }: Fixture, step: Step, index: number) {
   const wait = async <T>(read: () => T, ms = 18000) => {
     const end = performance.now() + ms;
     while (performance.now() < end) {
@@ -44,9 +45,12 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
     await click('查看项目实验');
     const buttons = await wait(() => {
       const list = all(panel, 'button').filter(b => b.textContent?.includes(' · 可执行 3/3 · '));
-      return list.length === 1 ? list : undefined;
+      return list.length === (tag === 'orders-pair' ? 2 : 1) ? list : undefined;
     });
-    await click(buttons[0]!.textContent!.trim());
+    const match = (b: HTMLElement) => b.textContent!.endsWith(' · ' + source?.id);
+    if (source && buttons.filter(match).length !== 1) throw new Error();
+    const next = tag === 'orders-pair' ? buttons.find(b => !match(b)) : buttons[0];
+    await click(next!.textContent!.trim());
     return;
   }
   if (step === 'IMPORT') {
@@ -83,7 +87,8 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
     await click('预检实验');
     return;
   }
-  const plan = await wait(() => panel.querySelector('.experiment-matrix'));
+  const plan = await wait(() => panel.querySelector(step === 'SAVE_RERUN'
+    ? '.experiment-rerun .experiment-matrix' : '.experiment-matrix'));
   const summary = plan.textContent!;
   const pins = all(plan, ':scope > details > details > pre').map(p => JSON.parse(p.textContent!));
   if (!summary.includes(name + ' · v1 · 探索实验') || !summary.includes('1 项任务 × 3 个候选 × 1 次重复，共 3 项试验')
@@ -91,7 +96,28 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
     || pins.length !== 3 || !Object.entries(targets).every(([h, id]) => pins.some(p =>
       p.harness === h && p.deployment_id === id && p.stage === 'preview'))) throw new Error();
   const experimentId = summary.match(/实验 ID · ([a-f0-9-]{36})/u)![1]!;
-  const manifest = summary.match(/清单 SHA-256 · ([a-f0-9]{64})/u)![1]!;
+  // A linked experiment also displays its parent's digest, before its own.
+  const manifest = all(plan, ':scope > p').map(p => p.textContent?.match(/^清单 SHA-256 · ([a-f0-9]{64})$/u)?.[1])
+    .find(Boolean);
+  if (!manifest) throw new Error();
+  if (source) {
+    if (step === 'PREFLIGHT' || (step === 'SCORES' && index === 1)) {
+      if (source.id !== experimentId || source.sha256 !== manifest) throw new Error();
+    } else if (source.id === experimentId || source.sha256 === manifest
+      || !summary.includes('重跑来源 · ' + source.id) || !summary.includes('原清单 SHA-256 · ' + source.sha256)) {
+      throw new Error();
+    }
+  }
+  if (step === 'PREFLIGHT') {
+    await click('预检固定版本重跑');
+    return;
+  }
+  if (step === 'SAVE_RERUN') {
+    await click('确认保存重跑实验');
+    await wait(() => panel.textContent?.includes('已保存实验清单 · ' + experimentId)
+      && !panel.querySelector('.experiment-rerun .experiment-matrix'));
+    return;
+  }
   if (step === 'SAVE') {
     await click('确认保存实验');
     await wait(() => panel.textContent?.includes('已保存实验清单 · ' + experimentId));
@@ -120,8 +146,27 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
     const measures = all(rates, 'tbody tr').map(r => all(r, 'th,td').slice(0, 4).map(x => x.textContent));
     return { experimentId, manifest, measures, names: pins.map(p => p.name), candidates: pins.map(p => p.harness) };
   }
+  if (step === 'COMPARE') {
+    await click('对比历史实验');
+    const parent = await wait(() => all(panel, 'button:enabled').find(b =>
+      b.textContent?.endsWith(' · 3/3 · ' + source!.id)));
+    await click(parent.textContent!.trim());
+    const table = await wait(() => panel.querySelector('table[aria-label="历史实验结果对比"]'));
+    const section = table.parentElement!;
+    const text = section.textContent!;
+    const scores = all(table, 'tbody tr').map(row => all(row, 'td').slice(0, 4).map(c => c.textContent));
+    const paired = all(section, 'table[aria-label="按部署对比候选"] tbody tr');
+    if (!text.includes('历史实验 · ' + source!.id) || !text.includes('未发现已核对条件的差异')
+      || !text.includes('已配对 3 项，结果变化 0 项。当前未配对 0 项，历史未配对 0 项。')
+      || scores.length !== 2 || !scores.every(row => row.length === 4 && row.every(c => c === '3 / 3'))
+      || paired.length !== 3 || !Object.values(targets).every(id => paired.some(row =>
+        row.querySelector('th')?.textContent === id && all(row, 'td').filter(c =>
+          c.textContent?.includes('通过 1 / 1 · 交付 1 / 1')).length === 2))) throw new Error();
+    return { source, scores, paired: paired.length, changed: 0 };
+  }
   if (step === 'FRAME') {
-    const table = index === 0 ? rates : rows[0]!.closest('table')!;
+    const table = index === 0 ? rates : index === 1 ? rows[0]!.closest('table')!
+      : panel.querySelector('table[aria-label="历史实验结果对比"]')!;
     await document.fonts.ready;
     table.scrollIntoView({ block: 'center', behavior: 'instant' });
     // Layout changes immediately. Wait for the scrolled frame to be painted
@@ -192,15 +237,24 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   };
   if (fixture.tag === 'orders-submit') {
     for (const action of ['IMPORT','PUBLISH','PLAN','SAVE','START'] as const) await step(action);
-  } else await step('OPEN');
+  } else {
+    await step('OPEN');
+    if (fixture.tag === 'orders-rerun') {
+      await step('SCORES', 1);
+      for (const action of ['PREFLIGHT','SAVE_RERUN','START'] as const) await step(action);
+    }
+  }
   await step('SCORES');
   const { measures, names, ...report } = await step('REPORT');
   checkOrderRates(measures, names);
   const totals = measures.slice(0, 2).map((row: string[]) => row.slice(1));
+  const comparison = fixture.source && await step('COMPARE');
   if (process.env.HARNIQO_SMOKE_ORDER_SCREENSHOTS === '1') {
     window.showInactive();
     try {
-      for (const [i, name] of ['orders-rates.png','orders-trials.png'].entries()) {
+      const images = ['orders-rates.png','orders-trials.png'];
+      if (comparison) images.push('orders-history.png');
+      for (const [i, name] of images.entries()) {
         const rect = await step('FRAME', i);
         const image = await window.webContents.capturePage(rect);
         if (image.isEmpty()) throw new SmokeFailure('HARNESS_ORDERS_IMAGE');
@@ -218,5 +272,6 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   for (const [i, row] of usage.entries()) {
     if (row.failure) throw new SmokeFailure('HARNESS_ORDERS_USAGE_' + row.failure + '_' + i);
   }
-  return { ...report, totals, replies, costs, usage, submitted: fixture.tag === 'orders-submit' };
+  return { ...report, totals, replies, costs, usage, ...(comparison && { comparison }),
+    submitted: fixture.tag === 'orders-submit' || fixture.tag === 'orders-rerun' };
 }

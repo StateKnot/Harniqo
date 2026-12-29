@@ -409,6 +409,25 @@ test('no submission or rerun reaches the network on reopen even if renderer catc
   }
 });
 
+test('installed fixed rerun and its read-only comparison require the exact parent receipt', () => {
+  const targets = { hermes: randomUUID(), openclaw: randomUUID(), opencode: randomUUID() };
+  const source = { id: randomUUID(), sha256: 'c'.repeat(64) };
+  const parse = (tag: string, suffix: string) => comparisonDrill({
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: targets.hermes,
+    HARNIQO_SMOKE_COMPARISON_DRILL: [tag, targets.openclaw, targets.opencode].join(':') + suffix,
+  });
+  const parent = ':' + source.id + ':' + source.sha256;
+  for (const tag of ['orders-rerun', 'orders-pair']) {
+    assert.deepEqual(parse(tag, parent), { tag, targets, source });
+    for (const suffix of ['', ':' + source.id, ':bad:' + source.sha256, parent.slice(0, -1), parent + ':retry']) {
+      assert.throws(() => parse(tag, suffix), /CONFIGURATION_INVALID/);
+    }
+  }
+  for (const tag of ['orders-submit', 'orders-read', 'starter20']) {
+    assert.throws(() => parse(tag, parent), /CONFIGURATION_INVALID/);
+  }
+});
+
 test('comparison drill pins exactly three distinct deployments and excludes other writes', () => {
   const targets = { hermes: randomUUID(), openclaw: randomUUID(), opencode: randomUUID() };
   const value = 'abcd0123:' + targets.openclaw + ':' + targets.opencode;

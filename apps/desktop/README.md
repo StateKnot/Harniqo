@@ -260,8 +260,18 @@ once. This publishes the orders example and starts three real trials. Use
 `orders-read` with the same IDs in a fresh profile to reopen the sole experiment.
 Compare the experiment ID, manifest, replies, verification IDs and usage across
 both receipts. Each launch checks the aggregate and per-candidate rates.
+For M6-07, keep this dedicated project alive with a second set of unused
+execution and grading slots. After the first report passes, run
+`orders-rerun:<OpenClaw UUID>:<OpenCode UUID>:<experimentId>:<manifest>`
+once with the source ID and SHA-256 from that receipt. This opens the sole
+source, checks its identity, previews and saves a linked experiment and starts
+three more trials. Keep the original receipt. With the same four arguments,
+`orders-pair` reads the linked report and checks the history comparison
+without starting work. Verify the two experiment IDs, manifests, trial IDs
+and grading IDs are distinct and the pinned conditions agree.
 Optionally set `HARNIQO_SMOKE_ORDER_SCREENSHOTS=1` to capture just the visible
-tables as `orders-rates.png` and `orders-trials.png` inside the private smoke
+tables as `orders-rates.png`, `orders-trials.png` and, for linked runs,
+`orders-history.png` inside the private smoke
 profile. Keep these files private and inspect them before removing the profile.
 
 For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
