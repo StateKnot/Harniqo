@@ -65,7 +65,8 @@ const provider=createServer({cert:await readFile(cert),key:await readFile(key)},
   function chunk(delta,finish_reason=null) {
     res.write('data: '+JSON.stringify({id,object:'chat.completion.chunk',created:Math.floor(Date.now()/1000),
       model,choices:[{index:0,delta,finish_reason}],
-      ...(finish_reason?{usage:{prompt_tokens:23,completion_tokens:4,total_tokens:27}}:{})})+'\n\n');
+      ...(finish_reason?{usage:{prompt_tokens:23,completion_tokens:4,total_tokens:27,
+        ...(requests.length>1?{prompt_tokens_details:{cached_tokens:11},completion_tokens_details:{reasoning_tokens:2}}:{})}}:{})})+'\n\n');
   }
   if (write) {
     chunk({role:'assistant',tool_calls:[{index:0,id:'call_'+randomUUID(),type:'function',

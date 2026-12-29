@@ -89,6 +89,11 @@ test('OpenClaw keeps input and output only for complete additive usage on every 
   const step={input:23,output:4,totalTokens:27,cacheRead:0,cacheWrite:0};
   for (const [earlier,expected] of [
     [step,{input:39,output:11,total:50}],
+    [{...step,input:12,cacheRead:11},{input:39,output:11,total:50}],
+    [{...step,input:24,cacheRead:-1},{total:50}],
+    [{...step,input:12,cacheRead:10,cacheWrite:1},{total:50}],
+    [{...step,input:12,cacheRead:'11'},{total:50}],
+    [{...step,input:12,cacheRead:11,cacheWrite:undefined},{total:50}],
     [{totalTokens:27},{total:50}],
     [{...step,input:22},{total:50}],
     [{...step,input:23.5,output:3.5},{total:50}],

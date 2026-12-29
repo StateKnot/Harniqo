@@ -220,6 +220,8 @@ node deploy/workbench/bootstrap.mjs /absolute/private/workbench \
 
 Use a three-letter uppercase currency and decimal strings with up to nine integer digits. Model prices allow six fractional digits per million input or output tokens. Environment prices allow nine fractional digits per second of exclusive workspace allocation. Set either the model pair or the environment rate to JSON `null` if unknown. For withdrawal, use `rate-card withdraw` with the same arguments, a new version, the current previous version, and null currency and rates. Keep the withdrawal receipt for the next publication.
 
+The two model rates apply to the full prompt (including cache reads) and completion (including reasoning). The pinned OpenClaw and OpenCode adapters check this split against each assistant step's total. If any step has ambiguous counters or reports cache writes, the model estimate stays unknown. For providers with separate cache or reasoning tariffs, publish model rates only if a flat estimate is appropriate. Actual charges still require settlement.
+
 For a pre-bound deployment with an operator-pinned comparison profile, use the same six-field file and name its original session explicitly. Apply migration 140 and upgrade the bootstrap tool first. The migration adds a scoped target index and a stored column on the rate table. Schedule it with submissions drained and sufficient space for a table rewrite. Existing managed cards retain their revision constraints and existing Run snapshots keep their prices.
 
 ```sh

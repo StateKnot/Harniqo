@@ -304,7 +304,7 @@ test('mTLS server binds one workspace and preserves an uncertain native start ac
         source.chat('final',2);
         source.active=false;
         source.messages.push({role:'assistant',provider:'harniqo',model,content:'已整理',
-          usage:{totalTokens:5,input:3,output:2,cacheRead:0,cacheWrite:0}});
+          usage:{totalTokens:5,input:1,output:2,cacheRead:2,cacheWrite:0}});
         const observed=await execution.hermes.inspect(nativeRunId,gatewaySession,signal);
         assert.ok(observed.status==='completed');
         assert.deepEqual(observed.tokens,{input:3,output:2,total:5});

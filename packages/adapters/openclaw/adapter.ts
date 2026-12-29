@@ -135,12 +135,13 @@ function completed(history:History, model:string, promptHash:string,id:string,li
     const {totalTokens:n,input:i,output:o,cacheRead,cacheWrite}=object(reply.usage??{});
     if (typeof n!=='number' || !Number.isSafeInteger(n) || n<=0 || !Number.isSafeInteger(total+n)) return {model,output};
     total+=n;
-    // Gateway may zero-fill missing counters. Cache traffic has no separate
-    // rate on a two-price card. Only fully additive steps can be priced.
+    // Gateway 2026.10.8 subtracts cache reads from prompt tokens but keeps
+    // reasoning in output. Only restore a split that balances on this step.
     if (typeof i==='number' && Number.isSafeInteger(i) && i>0
       && typeof o==='number' && Number.isSafeInteger(o) && o>0
-      && i+o===n && cacheRead===0 && cacheWrite===0) {
-      input+=i;
+      && typeof cacheRead==='number' && Number.isSafeInteger(cacheRead) && cacheRead>=0
+      && cacheWrite===0 && i+cacheRead+o===n) {
+      input+=i+cacheRead;
       generated+=o;
     }
   }

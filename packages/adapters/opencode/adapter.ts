@@ -91,14 +91,16 @@ function metering(assistants:Json[]) {
     const {total:count,input:i,output:o,reasoning,cache}=object(info.tokens??{});
     if (typeof count!=='number' || !Number.isSafeInteger(count) || count<=0 || !Number.isSafeInteger(total+count)) return {};
     total+=count;
-    // Reasoning and cache counters are distinct native categories. Never
-    // infer their billing class or fill an absent split from the total.
+    // OpenCode 1.19.5 splits cached prompt and reasoning tokens out of the
+    // OpenAI-compatible counters. Require the four parts to balance per step.
     if (typeof i==='number' && Number.isSafeInteger(i) && i>0
       && typeof o==='number' && Number.isSafeInteger(o) && o>0
-      && i+o===count && reasoning===0 && cache && typeof cache==='object'
-      && 'read' in cache && cache.read===0 && 'write' in cache && cache.write===0) {
-      input+=i;
-      output+=o;
+      && typeof reasoning==='number' && Number.isSafeInteger(reasoning) && reasoning>=0
+      && cache && typeof cache==='object' && 'write' in cache && cache.write===0
+      && 'read' in cache && typeof cache.read==='number' && Number.isSafeInteger(cache.read) && cache.read>=0
+      && i+cache.read+o+reasoning===count) {
+      input+=i+cache.read;
+      output+=o+reasoning;
     }
   }
   return {tokens:total>0 && input+output===total ? {input,output,total} : {total}};

@@ -210,6 +210,15 @@ test('OpenCode retains complete per-turn splits across pages and restart without
   const ids:string[]=[];
   for (const [earlier,expected] of [
     [step,{input:39,output:11,total:50}],
+    [{...step,input:12,output:2,cache:{read:11,write:0},reasoning:2},{input:39,output:11,total:50}],
+    [{...step,input:12,cache:{read:11,write:0}},{input:39,output:11,total:50}],
+    [{...step,output:2,reasoning:2},{input:39,output:11,total:50}],
+    [{...step,input:24,cache:{read:-1,write:0}},{total:50}],
+    [{...step,input:12,cache:{read:10,write:1}},{total:50}],
+    [{...step,input:12,cache:{read:11}},{total:50}],
+    [{...step,input:12,cache:{read:'11',write:0}},{total:50}],
+    [{...step,output:5,reasoning:-1},{total:50}],
+    [{...step,input:12,output:2,cache:{read:10.5,write:0},reasoning:2.5},{total:50}],
     [{total:27},{total:50}],
     [{...step,output:3},{total:50}],
     [{...step,output:-1,input:28},{total:50}],

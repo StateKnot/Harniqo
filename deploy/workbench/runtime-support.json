@@ -24,7 +24,7 @@
     "test": "apps/runner/hermes-connector/opencode.test.ts",
     "guide": "deploy/workbench/opencode.md",
     "limitations": "支持专用服务与只读外接会话。要求服务端启用模型校验，每次最多缓存 2 MiB，校验后再交给 OpenCode。模型组名仅代表组。逐页核对会话，已确认的回复或文件操作记录不一致时禁止续聊。已受理的失败或取消轮次缺少可核对的摘要时，保留结果并要求新建会话。文件输出需另行审批，分支与强停止未开放。",
-    "adapter_sha256": "ad8b6bcb5127c76aa0c698c4672a6c10ef8b2925211096e04eaaac797938c7e6",
+    "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
     "adapter_version": "0.1.0"
   },
   {
@@ -38,7 +38,7 @@
     "test": "apps/runner/hermes-connector/openclaw.test.ts",
     "guide": "deploy/workbench/openclaw.md",
     "limitations": "固定协议 4，要求包含响应模型校验的挂载，每次最多缓存 2 MiB。按设备和工作区绑定 Gateway，不能共用管理员身份。逐页核对已记录的指令、最终回答和所有助手步骤的模型与提供方，历史缺失或不一致时禁止续聊。",
-    "adapter_sha256": "717968fff25c670a4d222bd723aea41cda1370cb5b083583f68380f66b5abcf2",
+    "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
     "adapter_version": "0.1.0"
   },
   {
