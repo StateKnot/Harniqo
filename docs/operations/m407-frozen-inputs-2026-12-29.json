@@ -1,0 +1,190 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M2-07",
+    "M2-03",
+    "M4-02",
+    "M4-03"
+  ],
+  "cases": [
+    "AC-15",
+    "AC-11",
+    "AC-06"
+  ],
+  "source": "6c1329bfc4201109fa3d088f8b42926481bf9ff4",
+  "previous": "m407-installed-model-refusal-2026-12-29.json",
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "1a16d15bca78120d89c2e60a7780a473f493b90478e150453c1eb65a8240592d",
+    "commit": "6c1329bfc4201109fa3d088f8b42926481bf9ff4",
+    "platform": "darwin",
+    "source_input_sha256": "e9c2ddf43ce2141ca9bba69db344457151f8a24bd87aeed17bb31354da49a825",
+    "version": "0.1.0"
+  },
+  "qualification_passed": false,
+  "scope": "三种专用预览部署的单附件输入归属、冻结、任务级读取、回收和安装版恢复。仅覆盖相应子项。",
+  "submission": "在同一份 macOS arm64 构建中加载 DesktopWorkbench，通过正常浏览器登录。将选定的路径传给 chooseFiles，冻结后将源文件改写成等长的另一份数据，再通过 start 上传和下发。三份附件均名为 orders.txt，各 36 字节，随机回执互不相同。核对上传完成、快照、执行尝试、原生工具、结果和工作目录回收。",
+  "runtime": "Hermes 和 OpenClaw 分别列出并读取输入，OpenCode 按清单路径读取。使用受控流式响应，测试端只从各自的读取工具结果取得随机值。八次请求，三个原生会话、三个独立工作区、三次成功执行，34 条连续事件。没有调用外部模型，不计入 M6 真实样本。",
+  "installed": "独立工程安装副本分别通过 HTTP 发现、浏览器登录及隔离 HTTPS 接口重开三个任务。逐一核对回复、文件名和预览正文的 SHA-256，均与改写前的输入匹配。三次都未重新提交。撤销该测试账号的临时项目权限后再次登录，界面无部署及下发入口。",
+  "authorization": {
+    "transport": "使用桌面账号经真实 HTTPS 读取，并在隔离项目通过工作台路由和项目角色用例复核其他成员。角色用例独立于桌面登录。",
+    "same_project": "列表、完整内容、区间内容按任务分别返回 200、200、206，字节与摘要一致。",
+    "wrong_run": "同项目六次跨任务文件编号组合均返回 404。",
+    "foreign_project": "其他项目成员的九次请求均返回 403。",
+    "revoked": "测试成员撤权后九次请求均返回 403。原桌面账号单独撤权并重新登录后，九次 HTTPS 请求全部为 403。"
+  },
+  "limitations": [
+    "两次原生文件选择自动化均未完成。未产生上传或任务。改用同构建的桌面客户端接口提供路径，未计为安装版选取和下发通过。首次接口验证因测试传输层缺少握手路由而中止，允许桌面握手后再提交。",
+    "专用容器内的任务与快照归属检查不能证明跨租户虚拟机隔离。路径、类型与容量限制仍按原用例验收。",
+    "实际服务模型、配置摘要与正式稳定版组合尚待验收。保留正式基线与独立故障实验。"
+  ],
+  "matrix": {
+    "rows": {
+      "hermes": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": 12,
+        "evidence": "checked",
+        "file_sha256": "1d135733d7810bff40a7f41826e2b104c721d57df47590330ea6c47c78bad894",
+        "frozen_before_edit": true,
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "journal": "31c66d453ba971c9128c893dd90d3b9ae32e64f855ea77f449f72e5925fd35fc",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "b6b0d418bd9585009007722541a31a8b3196ea863cddb984f0ec34fa6b83f3c6",
+        "other_run": [
+          404,
+          404
+        ],
+        "preview_matched": true,
+        "readback": [
+          200,
+          200,
+          206
+        ],
+        "receipts": [
+          "fadeac6b99b3feec666908bae5a472ad91374f1f8e7ccb867c2e39e8b0c6228e"
+        ],
+        "release_sha256": "48aaeb3366856d9b8087a1a1968f2d31f5477d20759ab35fc53e7294e8403d0e",
+        "reviewed_release_sha256": "326bac3002f0ea11d811fb570a87fe7e54925597e7ba1bac7f25c120bb451e45",
+        "revoked": [
+          403,
+          403,
+          403
+        ],
+        "runs": 1,
+        "stage": "preview",
+        "submission": "d6d2a16a39a207c437762601310bee15bb6ad6176bced400e7fd28e06bedf81b",
+        "terminal": "succeeded",
+        "unverified_claims": [],
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc"
+      },
+      "openclaw": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": 12,
+        "evidence": "checked",
+        "file_sha256": "a39e94d7e74dc0e6410707b1f4ad72a4c81cd38fd92b2d70170f0f5ff6185e74",
+        "frozen_before_edit": true,
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "journal": "4440b56339aec680b465c2d7da963c2cac7d9e1754a5bb50509b9a580267e43f",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "d6b39d2c04ebe1f830b7fb2cac87deaca9b486246c48ebae646c0c7221c4446f",
+        "other_run": [
+          404,
+          404
+        ],
+        "preview_matched": true,
+        "readback": [
+          200,
+          200,
+          206
+        ],
+        "receipts": [
+          "bee37273501536754650782cff43465334e6ab6e7d31e6e5c56b859d72c6eb4a"
+        ],
+        "release_sha256": "92f3dca74ec940b4e9efca43d15ac43b8ffe8b044228088eee22ed39f3fd6b5c",
+        "reviewed_release_sha256": "379f6e474f7336e162bf79415c75a3e72a5a194bd66410482e24ef3a96dca218",
+        "revoked": [
+          403,
+          403,
+          403
+        ],
+        "runs": 1,
+        "stage": "preview",
+        "submission": "4f2171043f47c72a2ed403b04f3a0f6a55e0c18d487ff3984b896c78d47a40b7",
+        "terminal": "succeeded",
+        "unverified_claims": [],
+        "version": "2026.10.8"
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": 10,
+        "evidence": "checked",
+        "file_sha256": "4fadb7f3af3cb55cbbc8b446bf8b5736c2aa4255695308688b014982a0d7965c",
+        "frozen_before_edit": true,
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "journal": "fb73269645c03cfcc4966a4077004f881501b1d596ec83a9f13d3cc32736c155",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "8f79fa5b3c4d37a6c7b26738ad7a0e7b6720b72e3ca105a5124df1ce2175b0d8",
+        "other_run": [
+          404,
+          404
+        ],
+        "preview_matched": true,
+        "readback": [
+          200,
+          200,
+          206
+        ],
+        "receipts": [
+          "1a54dbd841843826c557c9860e2defe7a205290a82827fe1ddf3c9635ca68b12"
+        ],
+        "release_sha256": "259fb438c4cedb5462cb0275e0398acda20d4d3e238a9e497da1f9c1c216726c",
+        "reviewed_release_sha256": "a7ea24d63bbd591c653e1820e593286ffbb8e529dd801d73d549baeb2d7b4b7c",
+        "revoked": [
+          403,
+          403,
+          403
+        ],
+        "runs": 1,
+        "stage": "preview",
+        "submission": "7773454b5df14fae59925beae26723343e8adaf16e725ae6fbb13253e0e63a64",
+        "terminal": "succeeded",
+        "unverified_claims": [],
+        "version": "1.19.5"
+      }
+    },
+    "eligible": 0,
+    "notes": "三个预览声明的原生文件输入能力均已核对，范围限于上述流程。三者的常规矩阵均只剩 model_configuration 未核对。绑定指定发布源的支持矩阵仍为 missing_model_evidence。"
+  },
+  "private_evidence_sha256": {
+    "summary": "30fc7accc0e7ce7cd4f27b791f23920c1dfd4b18618c35a4f1159327d612cfcc",
+    "admitted.json": "f58aa5dba766073c60af2b960992d986276f6e8ebe2f92606d030d2c63e2e5e2",
+    "after.json": "bb78d2c20c1e4e7f135ccfff73fe176d58a95b0f402ad3a9198691a713d79bd9",
+    "matrix.json": "33ccbc290b853c48628a2f93567c55747e803f6d92fb91ef380b03178f2ac430",
+    "members.json": "f6b66de8ec006115ad4327cca74ddc8c83b29fa57a3d720cd9227886c2546c9e",
+    "plan.json": "47880a6121bcf78d4e07941817b01f8cf77cb17a428acfa5d85a3ebc41f2db90",
+    "previous.json": "133f03c1d67d0dc5bdc935763a4a14cd4ee9700237d14b169ba95ffbc2723d4e",
+    "proof.json": "959a13d1b7a5104da94e4f7f9dca22ad22c07726ae45c422815d71d6b34bcbbe",
+    "provider.jsonl": "44ca3e91e1a2cbcf1ee5d31a25755a280f821930cab09e3d9349551d870a2d63",
+    "receipt.json": "8dca01f3634ec5bc0fdc9cf1410f2f7f263f962c2c755bb9779a7f44d5bb03e4",
+    "remove-desktop.json": "fe964cae79cd81031f652ca034b64df932131877de204e65acdf7c133f53c7ad",
+    "remove.json": "40f0bcde3440aadb925df368c0dadbfc80c2e849709cc7f0c57420d457e0c60b",
+    "restore.json": "96154bf6de3c4b6ed8811727508e7658328e147a6785a4b9d63bcd571e1c299d",
+    "revoked.json": "1412e82fe551257da46882a5358d4f8d1626189a2c4c638874a34e058a2730a3",
+    "support.json": "72d96d1f6eb055c4c0e07824b77f8663f3619e95b2f17373f8ba028d5d69e2d8",
+    "target.id": "29a4f9077f553835ae07aeb0510692d0fbdfcf0605d5f35410e44365e1a34997"
+  },
+  "cleanup": "隔离项目、五个容器、私有网络、临时部署、回环转发、独立安装副本、打包目录和改写后的三个样本均已清理。保留私有回执、原测试样本和失败记录。未改动日常安装和常驻服务。"
+}
