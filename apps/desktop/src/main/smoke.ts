@@ -4,6 +4,7 @@ import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
 import { APP_URL, SmokeFailure } from './policy';
 import { inspectMatrix } from './matrix-smoke';
+import { inspectOrders } from './orders-smoke';
 import { inspectComparison } from './comparison-smoke';
 
 let smokeSession: Session | undefined;
@@ -14,7 +15,7 @@ export function comparisonDrill(env: NodeJS.ProcessEnv) {
   if (value === undefined) return;
   const [tag, openclaw, opencode, extra] = value.split(':');
   const hermes = env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
-  if (!tag || !/^(?:[a-f0-9]{8}|starter20)$/u.test(tag) || extra !== undefined || !hermes || !openclaw || !opencode
+  if (!tag || !/^(?:[a-f0-9]{8}|starter20|orders-submit|orders-read)$/u.test(tag) || extra !== undefined || !hermes || !openclaw || !opencode
     || ![hermes, openclaw, opencode].every(id => uuid.test(id)) || new Set([hermes, openclaw, opencode]).size !== 3
     || env.HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED !== undefined
     || Object.keys(env).some(k => (k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')
@@ -542,7 +543,8 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       throw new SmokeFailure('HARNESS_COMPARISON_CATALOG_MISMATCH');
     }
     await openHistory(window, selected);
-    const inspect = comparison.tag === 'starter20' ? inspectMatrix : inspectComparison;
+    const inspect = comparison.tag.startsWith('orders-') ? inspectOrders :
+      comparison.tag === 'starter20' ? inspectMatrix : inspectComparison;
     const result = await inspect(window, comparison);
     return { deploymentId: selected, directSubmissions: submissions.count(), ...result };
   }

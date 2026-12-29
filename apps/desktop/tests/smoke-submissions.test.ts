@@ -225,6 +225,11 @@ test('comparison drill pins exactly three distinct deployments and excludes othe
   assert.deepEqual(comparisonDrill(env), { tag: 'abcd0123', targets });
   const matrix = value.replace('abcd0123', 'starter20');
   assert.deepEqual(comparisonDrill({ ...env, HARNIQO_SMOKE_COMPARISON_DRILL: matrix }), { tag: 'starter20', targets });
+  for (const tag of ['orders-submit', 'orders-read']) {
+    const drill = value.replace('abcd0123', tag);
+    assert.deepEqual(comparisonDrill({ ...env, HARNIQO_SMOKE_COMPARISON_DRILL: drill }), { tag, targets });
+    assert.throws(() => comparisonDrill({ ...env, HARNIQO_SMOKE_COMPARISON_DRILL: drill + ':retry' }));
+  }
   for (const invalid of ['', matrix + ':', value + ':', value.slice(1), value.replace(targets.opencode, targets.hermes),
     value.replace(targets.openclaw, 'unknown')]) {
     assert.throws(() => comparisonDrill({ ...env, HARNIQO_SMOKE_COMPARISON_DRILL: invalid }));

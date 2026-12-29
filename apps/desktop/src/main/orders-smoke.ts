@@ -1,0 +1,139 @@
+import type { BrowserWindow } from 'electron';
+import { SmokeFailure } from './policy';
+import type { comparisonDrill } from './smoke';
+
+type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
+type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'REPLY';
+
+// Runs inside the packaged renderer. Only START may dispatch work. Reading a
+// previous run never publishes, confirms or starts an experiment.
+async function exercise({ targets }: Fixture, step: Step, index: number) {
+  const wait = async <T>(read: () => T, ms = 18000) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      const value = read();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, step === 'SCORES' ? 500 : 100));
+    }
+    throw new Error();
+  };
+  const panel = await wait(() => document.querySelector<HTMLDetailsElement>('details.datasets'));
+  const all = (root: ParentNode, query: string) => Array.from(root.querySelectorAll<HTMLElement>(query));
+  const click = async (label: string) => {
+    const button = await wait(() => all(panel, 'button:enabled').find(b => b.textContent?.trim() === label));
+    if (!navigator.userActivation.isActive) throw new Error();
+    button.click();
+  };
+  const set = (control: HTMLElement, value: string) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), 'value')!.set!.call(control, value);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const name = 'Harniqo orders';
+  if (!panel.open) panel.querySelector('summary')!.click();
+  if (step === 'OPEN') {
+    await click('查看项目实验');
+    const buttons = await wait(() => {
+      const list = all(panel, 'button').filter(b => b.textContent?.includes(' · 可执行 3/3 · '));
+      return list.length === 1 ? list : undefined;
+    });
+    await click(buttons[0]!.textContent!.trim());
+    return;
+  }
+  if (step === 'IMPORT') {
+    await wait(() => panel.textContent?.includes('项目还没有已发布的任务集。'));
+    await click('载入 20 项示例');
+    const text = await wait(() => {
+      const input = panel.querySelector<HTMLTextAreaElement>(':scope > fieldset textarea');
+      return input?.value.includes('Harniqo Starter 20') ? input : undefined;
+    });
+    const sample = JSON.parse(text.value);
+    const task = sample.tasks[0];
+    if (sample.license !== 'MIT' || task.id !== 'orders' || task.verifier.expected !== 'East=55,West=60'
+      || task.files[0].sha256 !== '0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97') throw new Error();
+    task.prompt = '读取附件 orders.txt。仅统计 paid 订单的 amount，按地区求和。只回复一行，格式为 East=整数,West=整数。';
+    set(text, JSON.stringify({ ...sample, name, confidential: true, tasks: [task] }));
+    await click('校验并预览');
+    return;
+  }
+  if (step === 'PUBLISH') {
+    const preview = await wait(() => panel.querySelector(':scope > fieldset > section'));
+    if (!preview.textContent?.includes(name + ' · v1 · 1 项') || !preview.textContent.includes('保密，仅维护者可预览')) throw new Error();
+    preview.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await click('发布任务集 v1');
+    return;
+  }
+  if (step === 'PLAN') {
+    const form = await wait(() => panel.querySelector('.experiment-editor > fieldset'));
+    const candidates = all(form, ':scope > label > input[type="checkbox"]').filter(o => o.parentElement?.textContent?.includes(' · '));
+    if (candidates.length !== 3 || form.querySelector('select')!.value !== 'exploratory') throw new Error();
+    for (const option of candidates) option.click();
+    for (const [label, value] of [['重复次数', '1'], ['最大并发', '3']] as const) {
+      set(all(form, 'input[type="number"]').find(o => o.parentElement?.textContent?.includes(label))!, value);
+    }
+    await click('预检实验');
+    return;
+  }
+  const plan = await wait(() => panel.querySelector('.experiment-matrix'));
+  const summary = plan.textContent!;
+  const pins = all(plan, ':scope > details > details > pre').map(p => JSON.parse(p.textContent!));
+  if (!summary.includes(name + ' · v1 · 探索实验') || !summary.includes('1 项任务 × 3 个候选 × 1 次重复，共 3 项试验')
+    || !summary.includes('可执行 3 · 不兼容 0') || !summary.includes('实验最多 3 次运行') || !summary.includes('未启用自动重试')
+    || pins.length !== 3 || !Object.entries(targets).every(([h, id]) => pins.some(p =>
+      p.harness === h && p.deployment_id === id && p.stage === 'preview'))) throw new Error();
+  const experimentId = summary.match(/实验 ID · ([a-f0-9-]{36})/u)![1]!;
+  const manifest = summary.match(/清单 SHA-256 · ([a-f0-9]{64})/u)![1]!;
+  if (step === 'SAVE') {
+    await click('确认保存实验');
+    await wait(() => panel.textContent?.includes('已保存实验清单 · ' + experimentId));
+    return;
+  }
+  if (step === 'START') {
+    await click('启动实验');
+    await wait(() => panel.textContent?.includes('将按清单派发 3 项试验'));
+    await click('确认启动实验');
+    return;
+  }
+  if (step === 'SCORES') {
+    await wait(() => {
+      const status = panel.querySelector('.experiment-execution')?.textContent;
+      if (!status?.includes('执行结束')) return false;
+      if (!status.includes('运行成功 3') || /未通过 [1-9]|评分异常 [1-9]/u.test(status)) throw new Error();
+      return status.includes('独立评分 · 通过 3 · 未通过 0 · 评分异常 0 · 待出分 0 · 缺少评分 0');
+    }, 390000);
+    return;
+  }
+  if (step === 'REPORT') await click('查看实验报告');
+  const rates = await wait(() => panel.querySelector('table[aria-label="首次与最终结果"]'));
+  const totals = all(rates, 'tbody tr').slice(0, 2).map(r => all(r, 'td').slice(0, 3).map(x => x.textContent));
+  const rows = all(panel, 'table[aria-label="报告试验明细"] > tbody');
+  if (totals.length !== 2 || !totals.every(row => row.length === 3 && row.every(v => v?.startsWith('3 / 3')))
+    || rows.length !== 3) throw new Error();
+  if (step === 'REPORT') return { experimentId, manifest, totals, candidates: pins.map(p => p.harness) };
+  const row = rows[index]!;
+  const cells = all(row, ':scope > tr:first-child > td').map(c => c.textContent);
+  if (!cells[1]?.includes(' / ' + pins[index].name + ' / 1') || cells[2] !== '评分通过'
+    || !cells[3]?.startsWith('评分通过') || cells[4] !== '交付已核验') throw new Error();
+  row.querySelector('button')!.click();
+  const detail = await wait(() => all(row, 'summary').find(s => s.textContent === '指令与回复'));
+  detail.click();
+  const answer = detail.parentElement!.querySelectorAll('pre')[1]!.textContent!.trim();
+  if (answer !== 'East=55,West=60') throw new Error();
+  return { harness: pins[index].harness, answer, passed: true, delivered: true };
+}
+
+export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
+  const step = async (action: Step, index = 0) => {
+    try {
+      const args = JSON.stringify([fixture, action, index]);
+      return await window.webContents.executeJavaScript('(' + exercise.toString() + ')(...' + args + ')', true);
+    } catch { throw new SmokeFailure('HARNESS_ORDERS_' + action + '_' + index); }
+  };
+  if (fixture.tag === 'orders-submit') {
+    for (const action of ['IMPORT','PUBLISH','PLAN','SAVE','START'] as const) await step(action);
+  } else await step('OPEN');
+  await step('SCORES');
+  const report = await step('REPORT');
+  const replies = [];
+  for (let i = 0; i < 3; i++) replies.push(await step('REPLY', i));
+  return { ...report, replies, submitted: fixture.tag === 'orders-submit' };
+}
