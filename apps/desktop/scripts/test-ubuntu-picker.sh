@@ -53,17 +53,9 @@ for mode in matched rejected cancelled; do
         xdotool key Escape
     else
         xdotool key alt+Home
-        # The default button can retain focus after changing folders.
-        # Focus the file pane below the two items before selecting them.
-        size=$(xdotool getwindowgeometry --shell "$chooser")
-        width=$(awk -F= '$1=="WIDTH"{print $2}' <<<"$size")
-        height=$(awk -F= '$1=="HEIGHT"{print $2}' <<<"$size")
-        sleep 0.6
-        test "$(xdotool getwindowfocus)" = "$chooser"
-        xdotool mousemove --window "$chooser" "$((width*2/3))" "$((height/2))" click 1
-        test "$(xdotool getwindowfocus)" = "$chooser"
-        xdotool key --delay 80 ctrl+a
-        xdotool key Return
+        # Enter can activate Cancel under Xvfb even when the pane has focus.
+        # Use the visible labels. The app verifies the real dialog response.
+        timeout 13 /usr/bin/python3 -B apps/desktop/scripts/ubuntu-picker.py "$chooser" "$pid"
     fi
     wait "$pid" || {
         grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
