@@ -1,0 +1,176 @@
+{
+  "date_utc": "2026-12-29",
+  "source": "b21871e3f04ee67e8910e1cb76af37eca9e74dca",
+  "tasks": {
+    "M4-07": "IMPLEMENTED",
+    "M5-06": "IN_PROGRESS",
+    "M6-06": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "cases_partial": [
+    "AC-05",
+    "AC-15",
+    "AC-18",
+    "AC-19",
+    "AC-21"
+  ],
+  "qualification_passed": false,
+  "previous": [
+    "m607-installed-fixed-rerun-2026-12-29.json",
+    "m607-installed-save-2026-12-29.json"
+  ],
+  "scope": "macOS arm64，Node 24.22.1。本轮复核已完成的三个安装版真实探索实验，修复正式候选预检。没有新下发或重新评分，没有改动日常客户端、服务、模型或候选阶段。",
+  "previous_installed_builds": {
+    "first_and_fixed_rerun": "c9d92646b4facdad5d8551c6c162103af6fdbc67",
+    "separate_submission": "bbe2fcc154159b4b569c083be258ecb6ea32b60f"
+  },
+  "review": [
+    "先比对上两份索引中的原始字节摘要。核对 2 份服务器摘要、5 份安装版回执、3 份对账报告、3 份普通报告、7 份未裁剪轨迹和独立提交时的 2 张界面截图。两个重开操作未再次下发。每轮两种报告的候选、评分、交付与汇总一致。",
+    "用原 orders.txt 独立重算 paid 金额。每个安装版回复与重算结果一致。核对 9 个不同的试验、Run、Attempt 及评分 ID，评分摘要逐项匹配服务器记录，首次及最终均通过且交付已核验。独立无网 KVM 执行与释放引用原验收，前两轮另核对 6 个域摘要互异。此次未连接虚拟机。",
+    "首轮和固定重跑逐字段比较导出清单。去除实验 ID 和重跑来源后内容一致，来源同时匹配首轮 ID 和清单摘要。第三轮为独立探索实验。每轮仅一道题、每候选一次，不用于效果排名。",
+    "三个候选的镜像均匹配当前清单。每轮计划参数分两组。逐一核对模型摘要为 qwen3.8-flash-group，未匹配正式清单模型 ID。该名称只表示路由，导出不含端点引用。实际模型与参数仍须独立核实。"
+  ],
+  "reconciled": {
+    "expected": "East=55,West=60",
+    "receipts": 5,
+    "rounds": [
+      {
+        "k": "first",
+        "files": 5,
+        "manifest": "f209d34557e4877b3f866494436f6e5000fb52c008cdf9d2aa8fcfb5a9798b30",
+        "parameter_groups": 2,
+        "rows": [
+          {
+            "harness": "hermes",
+            "image_matches": true,
+            "requests": 3,
+            "execution_ms": 15628,
+            "grading_ms": 44265,
+            "tokens": 9775
+          },
+          {
+            "harness": "openclaw",
+            "image_matches": true,
+            "requests": 3,
+            "execution_ms": 13460,
+            "grading_ms": 43887,
+            "tokens": 10981
+          },
+          {
+            "harness": "opencode",
+            "image_matches": true,
+            "requests": 2,
+            "execution_ms": 10030,
+            "grading_ms": 44340,
+            "tokens": 8772
+          }
+        ]
+      },
+      {
+        "k": "second",
+        "files": 5,
+        "manifest": "aa165b3061ac3fd9eed2e00bd02cfdbc26c9e8141c005a8d6e4e1a167d391cba",
+        "parameter_groups": 2,
+        "rows": [
+          {
+            "harness": "hermes",
+            "image_matches": true,
+            "requests": 3,
+            "execution_ms": 15154,
+            "grading_ms": 44655,
+            "tokens": 9723
+          },
+          {
+            "harness": "openclaw",
+            "image_matches": true,
+            "requests": 4,
+            "execution_ms": 12549,
+            "grading_ms": 44281,
+            "tokens": 15312
+          },
+          {
+            "harness": "opencode",
+            "image_matches": true,
+            "requests": 2,
+            "execution_ms": 6046,
+            "grading_ms": 43938,
+            "tokens": 9002
+          }
+        ]
+      },
+      {
+        "k": "panel",
+        "files": 3,
+        "manifest": "aa4c3d209f9d3806937a104a2c06d1067e531741ac18e6ad3ac1a50210cddef4",
+        "parameter_groups": 2,
+        "rows": [
+          {
+            "harness": "hermes",
+            "image_matches": true,
+            "requests": 3,
+            "execution_ms": 18176,
+            "grading_ms": 43935,
+            "tokens": 9734
+          },
+          {
+            "harness": "openclaw",
+            "image_matches": true,
+            "requests": 4,
+            "execution_ms": 15214,
+            "grading_ms": 44524,
+            "tokens": 15439
+          },
+          {
+            "harness": "opencode",
+            "image_matches": true,
+            "requests": 3,
+            "execution_ms": 10972,
+            "grading_ms": 44202,
+            "tokens": 13369
+          }
+        ]
+      }
+    ],
+    "trials": 9,
+    "experiments": 3,
+    "runs": 9,
+    "attempts": 9,
+    "scores": 9,
+    "traceable_domains": 6
+  },
+  "prior_usage": {
+    "gateway_calls": 27,
+    "tokens": 102107,
+    "settlement_verified": false
+  },
+  "new_execution": {
+    "trials": 0,
+    "model_calls": 0,
+    "grading_jobs": 0,
+    "baseline_credit": 0
+  },
+  "regression": {
+    "failure": "单独替换第二候选的端点或参数标识并重算清单，单任务与 180 项规模预检均错误放行，共四次。受控清单，未下发。",
+    "fix": "在原生 model_configuration 用例逐次比对上游模型、端点与解析后的参数摘要。将同组一致的端点摘要和平台参数标识关联到已复核的发布配置。两种预检共同核对。旧报告不补写新结论，冲突不能由其他通过记录覆盖。公开发行说明不含新增执行字段。",
+    "checks": [
+      "node scripts/release/support.mjs --check",
+      "node --test deploy/workbench/runtime-matrix.test.mjs scripts/qualification/evaluation/check-scale.test.mjs"
+    ],
+    "passed": 23,
+    "failed": 0,
+    "scope": "正式预检、证据冲突、汇总和账单回归。受控的 180 项清单与故障样本不计入真实运行。脚本无法自行认证供应商或发现未提交的调用。"
+  },
+  "remaining": [
+    "指定平台 HTTP 和局域网 SSH 超时，备用 SSH 握手前关闭。Mac 目标路由接口不在允许的局域网网段。上次临时站点和评分盘的回收待重新核实。",
+    "核对供应商实际模型、端点映射、解析后的参数与全部调用。三种候选保持预览。尚缺正式组合、三类正式对比、180 项自然基线、固定重跑、独立故障实验与实耗结算。"
+  ],
+  "private_sha256": {
+    "audit.mjs": "882be5f2d985948e6ae775ad48a64a9325176fd1c2a15b9ddd85eb1c719a7e3c",
+    "checked.json": "678964586ff09a294573fe5522b46c99ba0ab3404e078b079d8c49a46f57c93d",
+    "red.log": "945722b2b57c9592beee5299c5bac354b94347571f6414d809c47d4e7d825f56",
+    "red-params.log": "48bd2ac7d12016ce63692cc1b8db0770a5550b043640eb4af36148ee34fc9480",
+    "full.log": "650e350afe2a5257fd5fb96513d8f0bfe8c4a46bf510e4a3a478f7d1013dc73b",
+    "support.log": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701"
+  }
+}
