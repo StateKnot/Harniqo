@@ -1,9 +1,19 @@
 import type { BrowserWindow } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SmokeFailure } from './policy';
 import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
-type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'REPLY' | 'COSTS' | 'USAGE';
+type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE';
+
+export function checkOrderRates(rows: string[][], names: string[]) {
+  const expected = ['全部', ...names].flatMap((name, i) =>
+    ['首次','最终'].map(stage => [name + ' · ' + stage, ...Array(3).fill(i ? '1 / 1 · 100%' : '3 / 3 · 100%')]));
+  if (names.length !== 3 || JSON.stringify(rows) !== JSON.stringify(expected)) {
+    throw new SmokeFailure('HARNESS_ORDERS_RATES');
+  }
+}
 
 // Runs inside the packaged renderer. Only START may dispatch work. Reading a
 // previous run never publishes, confirms or starts an experiment.
@@ -104,11 +114,24 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
   }
   if (step === 'REPORT') await click('查看实验报告');
   const rates = await wait(() => panel.querySelector('table[aria-label="首次与最终结果"]'));
-  const totals = all(rates, 'tbody tr').slice(0, 2).map(r => all(r, 'td').slice(0, 3).map(x => x.textContent));
   const rows = all(panel, 'table[aria-label="报告试验明细"] > tbody');
-  if (totals.length !== 2 || !totals.every(row => row.length === 3 && row.every(v => v?.startsWith('3 / 3')))
-    || rows.length !== 3) throw new Error();
-  if (step === 'REPORT') return { experimentId, manifest, totals, candidates: pins.map(p => p.harness) };
+  if (rows.length !== 3) throw new Error();
+  if (step === 'REPORT') {
+    const measures = all(rates, 'tbody tr').map(r => all(r, 'th,td').slice(0, 4).map(x => x.textContent));
+    return { experimentId, manifest, measures, names: pins.map(p => p.name), candidates: pins.map(p => p.harness) };
+  }
+  if (step === 'FRAME') {
+    const table = index === 0 ? rates : rows[0]!.closest('table')!;
+    table.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return wait(() => {
+      const { left, top, right, bottom } = table.getBoundingClientRect();
+      if (!table.checkVisibility() || left < 0 || top < 0 || right > innerWidth || bottom > innerHeight
+        || ![left + 4, right - 4].every(x => [top + 4, bottom - 4].every(y =>
+          table.contains(document.elementFromPoint(x, y))))) return;
+      return { x: Math.floor(left), y: Math.floor(top), width: Math.ceil(right) - Math.floor(left),
+        height: Math.ceil(bottom) - Math.floor(top) };
+    });
+  }
   if (step === 'COSTS') {
     await click('核对各候选费用');
     const costs = await wait(() => panel.querySelector('table[aria-label="各候选费用"]'));
@@ -167,7 +190,17 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
     for (const action of ['IMPORT','PUBLISH','PLAN','SAVE','START'] as const) await step(action);
   } else await step('OPEN');
   await step('SCORES');
-  const report = await step('REPORT');
+  const { measures, names, ...report } = await step('REPORT');
+  checkOrderRates(measures, names);
+  const totals = measures.slice(0, 2).map((row: string[]) => row.slice(1));
+  if (process.env.HARNIQO_SMOKE_ORDER_SCREENSHOTS === '1') {
+    for (const [i, name] of ['orders-rates.png','orders-trials.png'].entries()) {
+      const rect = await step('FRAME', i);
+      const image = await window.webContents.capturePage(rect, { stayHidden: true, stayAwake: true });
+      if (image.isEmpty()) throw new SmokeFailure('HARNESS_ORDERS_IMAGE');
+      await writeFile(join(process.env.HARNIQO_SMOKE_PROFILE!, name), image.toPNG(), { flag: 'wx', mode: 0o600 });
+    }
+  }
   const replies = [];
   for (let i = 0; i < 3; i++) replies.push(await step('REPLY', i));
   const costs = await step('COSTS');
@@ -176,5 +209,5 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   for (const [i, row] of usage.entries()) {
     if (row.failure) throw new SmokeFailure('HARNESS_ORDERS_USAGE_' + row.failure + '_' + i);
   }
-  return { ...report, replies, costs, usage, submitted: fixture.tag === 'orders-submit' };
+  return { ...report, totals, replies, costs, usage, submitted: fixture.tag === 'orders-submit' };
 }

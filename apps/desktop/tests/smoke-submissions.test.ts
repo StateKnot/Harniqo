@@ -4,6 +4,20 @@ import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, op
 import { createHash, randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
+import { checkOrderRates } from '../src/main/orders-smoke';
+
+test('orders report requires both rows of every named candidate even when the totals pass', () => {
+  const names = ['Hermes', 'OpenClaw', 'OpenCode'];
+  const rows = ['全部', ...names].flatMap((name, i) => ['首次','最终'].map(stage =>
+    [name + ' · ' + stage, ...Array(3).fill(i ? '1 / 1 · 100%' : '3 / 3 · 100%')]));
+  assert.doesNotThrow(() => checkOrderRates(rows, names));
+  assert.throws(() => checkOrderRates(rows.slice(0, 2), names));
+  assert.throws(() => checkOrderRates(rows, names.toReversed()));
+  for (const bad of ['1 / 10 · 10%', '1 / 1 · 0%', '0 / 1 · 0%']) {
+    rows[5]![3] = bad;
+    assert.throws(() => checkOrderRates(rows, names));
+  }
+});
 
 test('installed stop drill cannot advance on a witness for a different phase or Run', async () => {
   const run = randomUUID();

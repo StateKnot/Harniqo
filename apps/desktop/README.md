@@ -211,6 +211,18 @@ returning `East=55,West=60`. Verify three Runs, two native executions, the
 branch source, distinct sessions and workspaces, and the single upload in
 the private evidence. Never use this drill on an existing user project.
 
+For M6-06, use a fresh acceptance project with three pinned preview deployments,
+available grading slots and an authorized model budget. Set the Hermes deployment
+in `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` and set
+`HARNIQO_SMOKE_COMPARISON_DRILL=orders-submit:<OpenClaw UUID>:<OpenCode UUID>`
+once. This publishes the orders example and starts three real trials. Use
+`orders-read` with the same IDs in a fresh profile to reopen the sole experiment.
+Compare the experiment ID, manifest, replies, verification IDs and usage across
+both receipts. Each launch checks the aggregate and per-candidate rates.
+Optionally set `HARNIQO_SMOKE_ORDER_SCREENSHOTS=1` to capture just the visible
+tables as `orders-rates.png` and `orders-trials.png` inside the private smoke
+profile. Keep these files private and inspect them before removing the profile.
+
 For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
 `orders.txt@<sha256>` using the digest from `examples/evaluation/comparison/tasks.json`.
 Use a dedicated deployment with files enabled, an explicit deployment ID,
