@@ -5,7 +5,7 @@ import { CandidateVersion, VersionSummary } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
 import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react';
-import { GradeChecks, VerificationFile } from './verification-file';
+import { gradeReasons, GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { CandidateConditions } from './result-tables';
@@ -194,18 +194,6 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
 }
 
 const gradeLabels={pending:'等待评分',running:'评分中',passed:'评分通过',failed:'评分未通过',verifier_error:'评分异常'};
-const gradeReasons=new Map([
-  ['rubric_mismatch','部分评审标准未满足'],['JUDGE_INVALID_REPLY','评审回复格式无效'],
-  ['JUDGE_ROUTE_MISMATCH','评审模型或项目配置与计划不符'],
-  ['text_mismatch','文本与预期不符'],['artifact_missing','未提交指定文件'],['artifact_mismatch','文件摘要不符'],
-  ['tests_failed','代码测试未全部通过'],['source_limit','源码超过 256 KiB'],
-  ['state_mismatch','浏览器最终状态与目标不符'],['invalid_actions','回复须为 1 至 32 步的 JSON 操作数组'],
-  ['action_unavailable','页面控件不存在、不可操作或选项无效'],
-  ['structure_mismatch','文件结构或内容不符'],['invalid_document','文件格式或结构无效'],
-  ['VERIFIER_VERSION_MISMATCH','评分程序版本不符'],['VERIFIER_MATERIAL_MISMATCH','评分材料不符'],
-  ['VERIFIER_UNSUPPORTED','评分器不支持该格式或文件超限'],['VERIFIER_UNAVAILABLE','评分器未能完成'],
-  ['OUTPUT_INTEGRITY','输出校验失败'],['ARTIFACT_INTEGRITY','文件传输校验失败'],
-]);
 function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:ExperimentManifest['tasks'][number];
   candidate:PendingCandidate;
   archive:{id:string;projectId:string;denied:()=>void}}) {

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import type { LocalReport, LocalTrace } from '@harniqo/client/experiment-reader';
+import { gradeReasons, GradeChecks, stopMethods } from './verification-file';
+import type { LocalEvidence, LocalReport, LocalTrace } from '@harniqo/client/experiment-reader';
 import { CandidateConditions, conditionName, ResultRates, delivery, grades, labels, primaryGrade } from './result-tables';
 import { BillHead, Summary, TrialBill } from './experiment-usage';
 
@@ -46,17 +47,40 @@ function Timeline({trace,ordinal}:{trace:LocalTrace;ordinal:number}) {
   </section>;
 }
 
+function Evidence({file,label}:{file:LocalEvidence;label:string}) {
+  const v=file.verification;
+  return <section className="local-evidence" aria-label={label}>
+    <strong>{label} · {primaryGrade(v.state,true)}</strong>
+    {v.reason&&v.reason!=='matched'&&<p>{gradeReasons.get(v.reason)??v.reason}</p>}
+    <GradeChecks grade={v} judge={!!file.model_sha256}/>
+    <p>评分 ID · <code>{v.id}</code> · {stopMethods[file.stop]}</p>
+    <p>文件 SHA-256 · <code>{file.sha256}</code></p>
+    <details><summary>评分程序、规则和回复摘要</summary>
+      <p>评分程序 SHA-256 · <code>{file.program_sha256}</code></p>
+      <p>规则 SHA-256 · <code>{file.rule_sha256}</code></p>
+      {file.model_sha256&&<p>评审模型 SHA-256 · <code>{file.model_sha256}</code></p>}
+      <p>回复 SHA-256 · <code>{file.output_sha256}</code></p>
+    </details>
+  </section>;
+}
+
 function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [candidate,choose]=useState(0);
   const [offset,page]=useState(0);
   const [expanded,expand]=useState<number|null>(null);
   const [activeTrace,openTrace]=useState<number|null>(null);
+  const [activeEvidence,openEvidence]=useState<number|null>(null);
+  const [onlyEvidence,filterEvidence]=useState(false);
   const [onlyTraces,filterTraces]=useState(false);
   const {summary,rows,candidates,usage,accounting}=report;
-  const move=(next:number)=>{expand(null);openTrace(null);page(next);};
+  const move=(next:number)=>{expand(null);openTrace(null);openEvidence(null);page(next);};
   const traceCount=rows.filter(row=>row.trace).length;
-  const filtered=rows.filter(row=>(!candidate||row.candidate===candidate)&&(!onlyTraces||row.trace));
+  const primaryCount=rows.filter(row=>row.evidence).length;
+  const judgeCount=rows.filter(row=>row.judgeEvidence).length;
+  const columns=6+Number(!!traceCount)+Number(!!accounting);
+  const filtered=rows.filter(row=>(!candidate||row.candidate===candidate)&&(!onlyTraces||row.trace)
+    &&(!onlyEvidence||row.evidence||row.judgeEvidence));
   const name=(n:number)=>{
     const pin=candidates[n-1];
     return n+' · '+conditionName(pin??null);
@@ -71,6 +95,8 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
     <p>已核对文件内的清单、执行、评分和汇总{report.hasLedger?'，含逐项账单':'，未附逐项账单'}。文件来源和最新状态需另行核实。</p>
     {candidates.some(p=>p?.stage==='preview')&&<p>包含目录预览版，不能据此认定正式集成已通过验收。</p>}
     {report.purpose==='reliability'&&<p>含故障验收条件，请与自然基线分开查看。</p>}
+    {primaryCount+judgeCount>0?<p>已配对主评分证据 {primaryCount} 份，附加评审证据 {judgeCount} 份。文件摘要请与平台归档核对。筛选不改变汇总。</p>:
+      <p>未选择评分证据文件。以下分数来自报告。</p>}
     <CandidateConditions pins={candidates} redacted/>
     <ResultRates summary={summary} name={name}/>
     <p>执行用量 · {usage.total_tokens??'未知'} token（{usage.tokens_known}/{usage.attempts} 次有记录） · 人工协助 {summary.assisted} 项 · 人审 {summary.reviewed} 项 · 评分冲突 {summary.conflicts} 项</p>
@@ -85,8 +111,10 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
       </select></label>
       {traceCount>0&&<label><input type="checkbox" checked={onlyTraces}
         onChange={e=>{filterTraces(e.currentTarget.checked);move(0);}}/>只看已选轨迹（{traceCount} 份）</label>}
+      {primaryCount+judgeCount>0&&<label><input type="checkbox" checked={onlyEvidence}
+        onChange={e=>{filterEvidence(e.currentTarget.checked);move(0);}}/>只看已选评分证据</label>}
       {filtered.length?<span role="status">第 {offset+1}–{Math.min(offset+20,filtered.length)} 项，共 {filtered.length} 项</span>:
-        <span role="status">未选择此候选的轨迹文件</span>}
+        <span role="status">{onlyEvidence?'没有符合当前筛选的评分证据':'未选择此候选的轨迹文件'}</span>}
       {filtered.length>20&&<>
         <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页</button>
         <button type="button" disabled={offset+20>=filtered.length} onClick={()=>move(offset+20)}>下一页</button>
@@ -106,6 +134,9 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
           {row.judge&&<div>附加模型评审 · {grades[row.judge]}</div>}
           {((row.final==='passed'&&row.judge==='failed')||(row.final==='task_failed'&&row.judge==='passed'))&&
             <strong>评分冲突，保留主评分</strong>}
+          {(row.evidence||row.judgeEvidence)&&<button type="button" className="secondary" aria-expanded={activeEvidence===row.ordinal}
+            aria-label={'试验 '+row.ordinal+' 的评分证据'} onClick={()=>openEvidence(activeEvidence===row.ordinal?null:row.ordinal)}>
+            {activeEvidence===row.ordinal?'收起证据':'查看评分证据'}</button>}
         </td>
         <td>{delivery[row.delivery]}</td>
         {traceCount>0&&<td>{row.trace?<button type="button" className="secondary" aria-expanded={activeTrace===row.ordinal}
@@ -115,10 +146,15 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
           aria-label={'试验 '+row.ordinal+' 的费用明细'} onClick={()=>expand(expanded===row.ordinal?null:row.ordinal)}>
           {expanded===row.ordinal?'收起':'明细'}</button></td>}
       </tr>
-      {row.trace&&activeTrace===row.ordinal&&<tr><td colSpan={accounting?8:7}>
+      {activeEvidence===row.ordinal&&<tr><td colSpan={columns}>
+        {row.evidence?<Evidence file={row.evidence} label="主评分证据"/>:<p>未选择主评分证据。</p>}
+        {row.judgeEvidence?<Evidence file={row.judgeEvidence} label="附加评审证据"/>:
+          row.judge&&<p>未选择附加评审证据。</p>}
+      </td></tr>}
+      {row.trace&&activeTrace===row.ordinal&&<tr><td colSpan={columns}>
         <Timeline ordinal={row.ordinal} trace={row.trace}/>
       </td></tr>}
-      {accounting&&expanded===row.ordinal&&<tr><td colSpan={traceCount?8:7}>
+      {accounting&&expanded===row.ordinal&&<tr><td colSpan={columns}>
         <table aria-label={'试验 '+row.ordinal+' 的执行与评分账单'}>
           <BillHead/>
           <tbody><TrialBill {...accounting.bills[row.ordinal-1]!} currency={accounting.totals.currency}/></tbody>
@@ -145,8 +181,8 @@ export function LocalReportReader() {
   return <section className="local-reader" aria-label="离线查看实验">
     <button type="button" disabled={state==='reading'} onClick={open}>打开本地实验报告</button>
     <span role="status">{state==='reading'?'正在读取并核对报告…':
-      state==='cancelled'?'已取消选择，未打开报告。':'选择一份实验报告或对账报告，可同时多选同一实验的脱敏轨迹。无需登录，文件仅在本机读取。'}</span>
-    {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，每项试验最多附一份匹配的轨迹。报告最大 64 MiB，轨迹合计最多 64 MiB、25 万条事件。</p>}
+      state==='cancelled'?'已取消选择，未打开报告。':'选择一份实验报告或对账报告，可同时选择同一实验的评分证据和脱敏轨迹。无需登录，文件仅在本机读取。'}</span>
+    {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，每项试验的轨迹、主评分和附加评审证据各限一份。报告、轨迹、评分证据每类最多 64 MiB，轨迹合计最多 25 万条事件。</p>}
     {snapshot&&<Snapshot report={snapshot} close={()=>show(null)}/>}
   </section>;
 }

@@ -1,8 +1,9 @@
+import {createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {constants} from 'node:fs';
 import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
-import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesTrialGrading} from './runtime.ts';
+import {verificationDocument,validVerificationArchive,validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesTrialGrading} from './runtime.ts';
 
 // Each selected file is read once. Never follow paths inside an export.
 const maxBytes=64*1024*1024;
@@ -25,7 +26,8 @@ async function readFile(path) {
       size+=bytesRead;
     }
     if(size!==stat.size) throw Error();
-    return {size,value:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)))};
+    const raw=bytes.subarray(0,size);
+    return {size,raw,value:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))};
   } finally {await file.close();}
 }
 
@@ -86,18 +88,58 @@ function checkTrace(doc,trace) {
   reconcileTrace(t,v,trace,r.reliability?.find(s=>s.ordinal===trace.ordinal));
 }
 
-// Native pickers do not guarantee selection order. Accept exactly one report,
-// and at most one trace per trial. Bound the whole trace set like one export.
+// The report deliberately omits project IDs, reply text and model names.
+// Match its frozen pins and final Attempt, and cross-check scope and output
+// among the selected archives. A local digest alone cannot prove provenance.
+const digest=value=>createHash('sha256').update(value).digest('hex');
+
+function matchEvidence({manifest:m,report:r,manifest_sha256},files) {
+  const grades=new Map(),outputs=new Map();
+  const scope=files[0]?.e;
+  for(const {e,sha256} of files) {
+    const row=r.items[e.ordinal-1],run=r.execution[e.ordinal-1],v=e.verification;
+    const task=m.tasks[e.task-1];
+    const secondary=run?.judge?.id===v.id;
+    const grade=secondary?run.judge:run?.verification;
+    const pin=secondary?task?.judge:task;
+    if(!row||!pin||!grade||grades.has(v.id)||grade.id!==v.id||grade.state!==v.state||
+      e.organization_id!==scope.organization_id||e.project_id!==scope.project_id||
+      e.manifest_sha256!==manifest_sha256||e.experiment_id!==m.draft.experiment_id||
+      e.task!==row.task||e.candidate!==row.candidate||e.repetition!==row.repetition||
+      e.trial_id!==row.trial_id||e.run_id!==run.run_id||e.agent_attempt_id!==run.attempt_id||
+      e.input_sha256!==task.input_sha256||e.verifier!==(secondary?'judge':task.verifier)||
+      e.verifier_revision_id!==pin.version_id||e.program_sha256!==pin.version_sha256||
+      e.rule_sha256!==pin.verifier_sha256||(!secondary&&(!row.archived||!!e.artifact_sha256!==!!row.artifact_id))||
+      (e.judge&&(e.judge.profile_id!==task.judge?.profile_id||e.judge.criteria!==task.judge.criteria||
+        digest(e.judge.model)!==task.judge.model_sha256))||
+      (outputs.has(e.ordinal)&&outputs.get(e.ordinal)!==e.output_sha256)) throw Error();
+    outputs.set(e.ordinal,e.output_sha256);
+    grades.set(v.id,{sha256,verification:v,score:e.score,program_sha256:e.program_sha256,
+      rule_sha256:e.rule_sha256,output_sha256:e.output_sha256,stop:e.stop.method,
+      ...(e.judge&&{model_sha256:task.judge.model_sha256})});
+  }
+  return grades;
+}
+
+// The picker may return files in any order. Each trial admits one trace,
+// one primary archive and (when planned) one additional Judge archive.
 async function selection(paths) {
-  if(!paths.length||paths.length>4097) throw Error();
-  let doc,events=0,bytes=0;
-  const traces=new Map();
+  if(!paths.length||paths.length>1+3*4096) throw Error();
+  let doc,events=0,bytes=0,gradeBytes=0;
+  const traces=new Map(),files=[];
   for(const path of paths) {
-    const {value,size}=await readFile(path);
+    const {value,size,raw}=await readFile(path);
     if(value?.format==='harniqo.exchange.v1') {
       if(doc) throw Error();
       inspect(value);
       doc=value;
+    } else if(value?.format==='harniqo.verification.v1') {
+      gradeBytes+=size;
+      if(gradeBytes>maxBytes||files.length>=8192||size>4*16384) throw Error();
+      const document=raw.toString('utf8'),sha256=digest(raw);
+      const e=validVerificationArchive({document,sha256})&&verificationDocument(document);
+      if(!e) throw Error();
+      files.push({e,sha256});
     } else {
       if(value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
       events+=value.events.length;
@@ -108,7 +150,7 @@ async function selection(paths) {
   }
   if(!doc) throw Error();
   for(const trace of traces.values()) checkTrace(doc,trace);
-  return {doc,traces};
+  return {doc,traces,grades:matchEvidence(doc,files)};
 }
 
 function timeline(trace) {
@@ -122,7 +164,7 @@ function timeline(trace) {
 // The renderer gets a read-only projection, never the file, local path,
 // experiment draft, underlying deployment identities or executable actions.
 export async function readLocalReport(paths) {
-  const {doc,traces}=await selection(Array.isArray(paths)?paths:[paths]);
+  const {doc,traces,grades}=await selection(Array.isArray(paths)?paths:[paths]);
   const {manifest:m,report:r}=doc;
   return {
     purpose:m.draft.purpose,asOf:r.as_of,manifest:doc.manifest_sha256,
@@ -145,7 +187,10 @@ export async function readLocalReport(paths) {
       const {verification,judge}=r.execution[index];
       return {ordinal,task,candidate,repetition,first,final,delivery,archived,wait_ms,startup_ms,execution_ms,human_ms,grading_ms,
         verifier:m.tasks[task-1].verifier,verification:verification?.id??null,grade:verification?.state??null,
-        judge:judge?.state??null,...(traces.has(ordinal)&&{trace:timeline(traces.get(ordinal))})};
+        judge:judge?.state??null,
+        ...(grades.has(verification?.id)&&{evidence:grades.get(verification.id)}),
+        ...(grades.has(judge?.id)&&{judgeEvidence:grades.get(judge.id)}),
+        ...(traces.has(ordinal)&&{trace:timeline(traces.get(ordinal))})};
     }),
   };
 }

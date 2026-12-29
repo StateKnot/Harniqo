@@ -353,14 +353,14 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
 }
 
-// Only retain whether the native dialog returned the two public fixture
+// Only retain whether the native dialog returned the three public fixture
 // names. In particular, a single wrong file must not pass the rejection case.
-let pickerSelection: 'pair'|'cancelled'|'unexpected'|undefined;
+let pickerSelection: 'set'|'cancelled'|'unexpected'|undefined;
 export function observeReportSelection({canceled,filePaths}: Electron.OpenDialogReturnValue) {
   if(process.env.HARNIQO_SMOKE_LOCAL_PICKER!=='1') return;
   pickerSelection=canceled && !filePaths.length?'cancelled':
-    !canceled && filePaths.length===2 && filePaths.map(p=>basename(p)).sort().join('/')==='report.json/trace.json'
-      ?'pair':'unexpected';
+    !canceled && filePaths.length===3 && filePaths.map(p=>basename(p)).sort().join('/')==='report.json/score.json/trace.json'
+      ?'set':'unexpected';
 }
 
 // The isolated Linux installer test operates the OS picker. Do not inject a
@@ -390,11 +390,19 @@ async function inspectLocalPicker(window:BrowserWindow) {
       }
       const trace=report.querySelector('button[aria-label="试验 1 的脱敏轨迹"]');
       if(cancelled || error || !trace || !report.textContent.includes('文本精确匹配 · 通过 · 1 分')) return;
+      const grade=report.querySelector('button[aria-label="试验 1 的评分证据"]');
+      if(!grade || !report.textContent.includes('已配对主评分证据 1 份，附加评审证据 0 份')) return;
+      grade.click();
       trace.click();
       while(performance.now()<deadline) {
         await new Promise(resolve=>setTimeout(resolve,40));
         const timeline=report.querySelector('.local-trace');
-        if(!timeline) continue;
+        const proof=report.querySelector('.local-evidence');
+        if(!timeline || !proof) continue;
+        if(!proof.textContent.includes('主评分证据 · 通过 · 1 分') ||
+          !proof.textContent.includes('00000000-0000-4000-8000-000000000022') ||
+          !proof.textContent.includes('规则 SHA-256 · '+'a'.repeat(64)) ||
+          !proof.textContent.includes('已强制停止并确认实例不存在')) return;
         // The trace sits inside a trial table's tbody. Only count the
         // inner event body's own rows, never its header or the parent.
         const rows=timeline.querySelectorAll(':scope > table > tbody > tr');
@@ -405,7 +413,7 @@ async function inspectLocalPicker(window:BrowserWindow) {
       }
     }
   })()`,true);
-  if(pickerSelection!==(result==='cancelled'?'cancelled':'pair')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
+  if(pickerSelection!==(result==='cancelled'?'cancelled':'set')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
   if(!['matched','cancelled','rejected'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
   return result;
 }

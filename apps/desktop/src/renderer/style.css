@@ -302,6 +302,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .local-report .actions input[type=checkbox] {width:auto;margin:0 5px 0 0;}
 .local-trace {padding:0 12px 12px;background:#f5f8f7;}
 .local-trace table {background:white;}
+.local-evidence {padding:12px;background:#f5f8f7;overflow-wrap:anywhere;}
+.local-evidence + .local-evidence {margin-top:8px;}
+.local-evidence p {margin:6px 0;}
+.local-report td .local-evidence details {max-width:none;}
 .local-trace strong {color:#1f5149;}
 .local-report .actions {margin:12px 0;}
 .local-report summary,.candidate-conditions summary {cursor:pointer;color:#1f5149;}

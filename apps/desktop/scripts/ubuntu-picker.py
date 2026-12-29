@@ -1,4 +1,4 @@
-"""Select the two public examples and click Open on an isolated Xvfb display."""
+"""Select the three public examples and click Open on an isolated Xvfb display."""
 import csv
 import io
 import os
@@ -38,11 +38,11 @@ def locate():
                                       input=buf.getvalue(), timeout=3, stderr=subprocess.DEVNULL)
         for r in csv.DictReader(io.StringIO(out.decode()), delimiter="\t", quoting=csv.QUOTE_NONE):
             word = (r["text"] or "").strip().lower()
-            for name in ("report", "trace", "open"):
+            for name in ("report", "score", "trace", "open"):
                 if word == name or (name != "open" and word.startswith(name+".")):
                     controls.setdefault(name, (str((2*int(r["left"])+int(r["width"]))//4),
                                                str((2*int(r["top"])+int(r["height"]))//4)))
-        if len(controls) == 3:
+        if len(controls) == 4:
             break
     return controls
 
@@ -55,11 +55,12 @@ def click(name):
 
 time.sleep(0.7)
 controls = locate()
-if "report" not in controls or "trace" not in controls:
+if not {"report", "score", "trace"}.issubset(controls):
     sys.exit("GTK fixture names not visible, found: "+",".join(sorted(controls)))
 click("report")
 mouse("keydown", "Control_L")
 try:
+    click("score")
     click("trace")
 finally:
     mouse("keyup", "Control_L")

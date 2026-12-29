@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {randomUUID as uuid} from 'node:crypto';
+import {createHash,randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange,verificationDocument} from '../../../packages/client/runtime.ts';
 import {readLocalReport} from '../../../packages/client/experiment-reader.mjs';
 import {reconcileLedger,reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
@@ -182,6 +182,79 @@ test('an automatic pass requires a version and the right kind of artifact',()=>{
   Object.assign(doc.manifest.tasks[0],{version_id:null,version_sha256:null});
   assert.ok(validExperimentExchange(doc));
   assert.throws(()=>inspect(doc));
+});
+
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+test('selected grade files bind to the correct execution and frozen rule, independently of selection order',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-evidence-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  async function put(name,value) {
+    const path=join(dir,name+'.json');
+    await writeFile(path,JSON.stringify(value,null,2)+'\n');
+    return path;
+  }
+  const doc=example('redacted-experiment-audit'),{manifest:m,report:r}=doc;
+  const task=m.tasks[0],run=r.execution[0],row=r.items[0];
+  const base=example('verification-archive-judge');
+  const primary={...base,experiment_id:m.draft.experiment_id,manifest_sha256:doc.manifest_sha256,
+    trial_id:row.trial_id,run_id:run.run_id,agent_attempt_id:run.attempt_id,input_sha256:task.input_sha256,
+    verifier:task.verifier,verifier_revision_id:task.version_id,rule_sha256:task.verifier_sha256,
+    program_sha256:task.version_sha256,verification:{...run.verification,reason:'matched'},score:1};
+  delete primary.judge;
+  const audit=await put('audit',doc),trace=await put('trace',example('retained-trial-events'));
+  const proof=await put('proof',primary);
+  assert.ok(verificationDocument(JSON.stringify(primary)));
+  const local=await readLocalReport([proof,audit,trace]);
+  const evidence=local.rows[0].evidence;
+  assert.equal(evidence.sha256,hash(JSON.stringify(primary,null,2)+'\n'));
+  assert.equal(evidence.score,1);
+  assert.deepEqual(evidence.verification,primary.verification);
+  assert.equal(local.rows[0].trace.events.length,1);
+  assert.deepEqual(local.accounting,(await readLocalReport(audit)).accounting);
+  assert.doesNotMatch(JSON.stringify(evidence),/agent_attempt_id|project_id|organization_id|trial_id|run_id|document/);
+  await assert.rejects(readLocalReport([proof,proof,audit]));
+  await assert.rejects(readLocalReport([proof]));
+  for(const field of ['experiment_id','trial_id','run_id','agent_attempt_id',
+    'verifier_revision_id','manifest_sha256','program_sha256','rule_sha256','input_sha256','ordinal','task','candidate','repetition']) {
+    const value=field.endsWith('_id')?uuid():field.endsWith('_sha256')?hash(field):2;
+    await assert.rejects(readLocalReport([audit,await put('wrong',{...primary,[field]:value})]),field);
+  }
+  for(const change of [{score:0},{verification:{...primary.verification,id:uuid()}},{verifier:'browser'},
+    {score:0,verification:{...run.verification,state:'failed',reason:'text_mismatch'}},{hidden:'no'}])
+    await assert.rejects(readLocalReport([await put('wrong',{...primary,...change}),audit]));
+
+  delete r.ledger;
+  task.judge={profile_id:base.judge.profile_id,criteria:2,model_sha256:hash(base.judge.model),
+    version_id:uuid(),version_sha256:hash('judge'),verifier_sha256:hash('rubric')};
+  const judge={...primary,verifier:'judge',judge:base.judge,verification:base.verification,score:0,
+    verifier_revision_id:task.judge.version_id,program_sha256:task.judge.version_sha256,rule_sha256:task.judge.verifier_sha256};
+  run.judge={id:judge.verification.id,state:'failed'};
+  r.summary=experimentSummary(r.items,{items:r.execution});
+  const report=await put('report',doc),second=await put('judge',judge);
+  const both=await readLocalReport([second,proof,report]);
+  assert.equal(both.summary.conflicts,1);
+  assert.equal(both.rows[0].final,'passed');
+  assert.deepEqual(both.rows[0].judgeEvidence.verification.checks,[true,false]);
+  assert.equal(both.rows[0].judgeEvidence.model_sha256,task.judge.model_sha256);
+  assert.doesNotMatch(JSON.stringify(both),/synthetic|profile_id/);
+  assert.equal((await readLocalReport([report,second])).rows[0].evidence,undefined);
+  for(const change of [{organization_id:uuid()},{project_id:uuid()},{output_sha256:hash('another reply')},
+    {judge:{...judge.judge,profile_id:uuid()}},{judge:{...judge.judge,model:'other'}},
+    {program_sha256:task.version_sha256},{verification:{...judge.verification,id:run.verification.id}}])
+    await assert.rejects(readLocalReport([proof,report,await put('wrong',{...judge,...change})]));
+
+  // A Judge can also be the only primary verifier.
+  task.verifier='judge';
+  Object.assign(task,{version_id:task.judge.version_id,version_sha256:task.judge.version_sha256,
+    verifier_sha256:task.judge.verifier_sha256});
+  run.verification=run.judge;
+  run.judge=null;
+  Object.assign(row,{first:'task_failed',final:'task_failed',delivery:'not_passed'});
+  r.summary=experimentSummary(r.items,{items:r.execution});
+  const judged=await readLocalReport([second,await put('report',doc)]);
+  assert.equal(judged.rows[0].evidence.score,0);
+  assert.equal(judged.rows[0].judgeEvidence,undefined);
 });
 
 function matrix(kind) {

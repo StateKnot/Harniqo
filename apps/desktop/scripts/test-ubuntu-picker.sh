@@ -22,7 +22,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Picker check failed at line $LINENO" >&2' ERR
 
-for mode in matched rejected cancelled; do
+for mode in matched rejected wrong-rule cancelled; do
     echo "Installed report picker: $mode" >&2
     home=$work/$mode
     mkdir -p "$home/.profile-data"
@@ -30,8 +30,18 @@ for mode in matched rejected cancelled; do
     jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
         if $mode=="rejected" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
         "$fixtures" > "$home/trace.json"
+    # Bind a public archive to the exact-text trial, without loading private data.
+    jq -e --arg mode "$mode" --slurpfile audit "$home/report.json" '
+        $audit[0] as $a | $a.manifest.tasks[0] as $t | $a.report.execution[0] as $run |
+        .cases[] | select(.id=="verification-archive-judge").instance | del(.judge) |
+        .experiment_id=$a.manifest.draft.experiment_id | .manifest_sha256=$a.manifest_sha256 |
+        .trial_id=$a.report.items[0].trial_id | .run_id=$run.run_id | .agent_attempt_id=$run.attempt_id |
+        .input_sha256=$t.input_sha256 | .verifier=$t.verifier | .verifier_revision_id=$t.version_id |
+        .program_sha256=$t.version_sha256 | .rule_sha256=$t.verifier_sha256 |
+        .verification=($run.verification + {reason:"matched"}) | .score=1 |
+        if $mode=="wrong-rule" then .rule_sha256=("b"*64) else . end' "$fixtures" > "$home/score.json"
     # Clear inherited smoke options, login state and XDG directory overrides.
-    # Alt+Home always opens this case's two files, in either selection order.
+    # Alt+Home always opens this case's three files, in either selection order.
     env -i PATH="$PATH" HOME="$home" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
         LANG=C.UTF-8 GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 \
         HARNIQO_SMOKE=1 HARNIQO_SMOKE_EXPECT_PACKAGED=1 HARNIQO_SMOKE_PROFILE="$home/.profile-data" \
@@ -68,9 +78,9 @@ for mode in matched rejected cancelled; do
           if .status!="passed" or .sourceCommit!=$source or .sourceDirty!=false then error("Build identity mismatch")
           elif .runtime.isPackaged!=true or .runtime.packageFormat!="deb" then error("Not the installed deb")
           elif .probe.userActionRequired!=true then error("Missing user action check")
-          elif .probe.localPicker!=$mode then error("Expected \($mode), observed \(.probe.localPicker)")
+          elif .probe.localPicker!=(if $mode=="wrong-rule" then "rejected" else $mode end) then error("Expected \($mode), observed \(.probe.localPicker)")
           else {source:.sourceCommit,selection:.probe.localPicker} end' > "$work/$mode.json"
 done
 # Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
-jq -es 'if length==3 then . else error("Missing picker receipt") end' \
-    "$work/matched.json" "$work/rejected.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json
+jq -es 'if length==4 then . else error("Missing picker receipt") end' \
+    "$work/matched.json" "$work/rejected.json" "$work/wrong-rule.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json

@@ -2415,6 +2415,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   const files=mkdtempSync(resolve(tmpdir(),'harniqo-exchange-'));
   try {
     const file=resolve(files,'report.json'),timeline=resolve(files,'trace.json');
+    const proof=resolve(files,'grade.json'),digest=hash(JSON.stringify(download));
+    assert.deepEqual(await client.experiment({...inspectGrade,action:'exportEvidence',sha256:digest},
+      async()=>proof),{ok:true,exported:true});
     const save=async()=>file;
     assert.deepEqual(await client.experiment(exchange,async()=>undefined),{ok:true,exported:false});
     assert.equal((await client.experiment({...exchange,asOf:'stale'},save)).ok,false);
@@ -2537,6 +2540,13 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(audited.summary.final,local.summary.final);
     assert.deepEqual(audited.candidates,local.candidates);
     assert.ok(!JSON.stringify(local).includes(exported.manifest.candidates[0].deployment_id));
+    const selection=await readLocalReport([timeline,proof,audit]);
+    const matched=selection.rows[0]!.evidence!;
+    assert.equal(matched.sha256,digest);
+    assert.equal(matched.verification.id,selection.accounting!.bills[0]!.grades[0]!.verification_id);
+    assert.equal(selection.rows[0]!.trace!.events.length,17);
+    assert.deepEqual((await readLocalReport([file,proof])).rows[0]!.evidence,matched);
+    assert.ok(selection.rows.slice(1).every(r=>!r.evidence&&!r.judgeEvidence));
     const paired=await readLocalReport([timeline,audit]);
     const pairedRow=paired.rows[0]!;
     assert.equal(pairedRow.trace!.pruned,2);

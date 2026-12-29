@@ -436,6 +436,7 @@ async function compareConditions() {
 async function localLedger() {
   const ids=()=>[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
   const {manifest:m}=experimentFixture(organizationId,projectId,crypto.randomUUID(),crypto.randomUUID(),ids(),ids());
+  Object.assign(m.tasks[0]!,{version_id:crypto.randomUUID(),version_sha256:'6'.repeat(64)});
   const {items,summary,usage,progress}=reportFixture(m);
   const bills=[0,30,60,90,120,150].flatMap(start=>{
     const page=usageFixture(m,start);
@@ -447,6 +448,12 @@ async function localLedger() {
     rows:items.map((item,i)=>({...item,verifier:'exact_text',judge:null,
       grade:progress.items[i]!.verification?.state??null,verification:progress.items[i]!.verification?.id??null}))};
   const examples=structuredClone(snapshot.rows);
+  const proof=archiveFixture(m,progress.items[0]!);
+  const file={sha256:'8'.repeat(64),verification:proof.verification,score:proof.score,stop:proof.stop.method,
+    program_sha256:proof.program_sha256,rule_sha256:proof.rule_sha256,output_sha256:proof.output_sha256};
+  snapshot.rows[0]!.evidence=file;
+  examples[0]!.judgeEvidence={...file,model_sha256:'4'.repeat(64),score:1,
+    verification:{id:crypto.randomUUID(),state:'passed',reason:'matched',checks:[true,true]}};
   snapshot.rows[0]!.trace={pruned:2,events:Array.from({length:21},(_,i)=>({
     seq:i+3,at:'2026-12-29T10:00:00.000Z',type:i===20?'tool.completed':'text.delta',
     origin:'retry',outcome:i===20?'succeeded':null,link:i===20?1:null,elapsed_ms:i===20?0:null,
@@ -473,6 +480,14 @@ async function localLedger() {
   await until('redacted endpoints stay unknown',()=>textIncludes('端点未导出')&&textIncludes('无法核对端点')
     &&!textIncludes('端点引用 0 组'));
   await until('archived binary result',()=>textIncludes('文本精确匹配 · 通过 · 1 分'));
+  click('查看评分证据');
+  await until('bound independent score',()=>textIncludes('已配对主评分证据 1 份，附加评审证据 0 份')&&
+    textIncludes('主评分证据 · 通过 · 1 分')&&textIncludes(file.sha256)&&textIncludes(proof.program_sha256));
+  const selectedProof=root.querySelectorAll<HTMLInputElement>('dialog .actions input[type="checkbox"]')[1]!;
+  selectedProof.click();
+  await until('grade filter closes previously opened file',()=>textIncludes('共 1 项')&&!textIncludes(file.sha256));
+  selectedProof.click();
+  await until('all trials after filter',()=>textIncludes('共 180 项'));
   click('明细');
   click('21 条事件');
   await until('pruning and trace origin',()=>textIncludes('前 2 条事件已裁剪')&&textIncludes('6 字符')
@@ -500,6 +515,10 @@ async function localLedger() {
   await until('primary failure stays separate from errors and provisional results',()=>
     textIncludes('文本精确匹配 · 未通过 · 0 分')&&textIncludes('附加模型评审 · 通过')&&textIncludes('评分冲突，保留主评分')&&
     textIncludes('评分异常 · 不计分')&&textIncludes('通过 · 未归档，不计分'));
+  click('查看评分证据');
+  await until('supplement never substitutes for a missing primary file',()=>textIncludes('未选择主评分证据。')
+    &&textIncludes('附加评审证据 · 通过 · 1 分')&&textIncludes('评审模型 SHA-256')&&textIncludes('评分冲突，保留主评分')
+    &&!!root.querySelector('[aria-label="模型评审结果"]'));
   await until('plain file has no stale or inferred charges',()=>textIncludes('未附逐项账单')&&
     !textIncludes('执行及评分已结算合计')&&!root.querySelector('[aria-label="试验 1 的费用明细"]'));
   view.unmount();
