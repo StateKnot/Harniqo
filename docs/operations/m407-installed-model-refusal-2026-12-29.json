@@ -1,0 +1,151 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M4-02",
+    "M4-03",
+    "M2-03"
+  ],
+  "cases": [
+    "AC-15"
+  ],
+  "fault": "wrong_model_rejected",
+  "server_source": "c5f740e030b41e47355c08708da41186157008a1",
+  "source": "97f3a228af9fe00b50808e26909ca5b5d6519835",
+  "previous": "m407-installed-approval-requirements-2026-12-29.json",
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "9483d43bcd72f13b578c9833fb991b159a59068fc5648967ef7f913dd7eadcb4",
+    "commit": "97f3a228af9fe00b50808e26909ca5b5d6519835",
+    "platform": "darwin",
+    "source_input_sha256": "e9c2ddf43ce2141ca9bba69db344457151f8a24bd87aeed17bb31354da49a825",
+    "version": "0.1.0"
+  },
+  "scope": "三种预览部署的错误模型拒绝。macOS arm64 工程安装副本经过 HTTP 发现、浏览器登录和隔离 HTTPS 工作台，以真实界面提交。服务端运行 c5f740e0，97f3a228 仅调整桌面验收时限与回归。",
+  "provider": "受控流式响应，仅用于故障验收。三种原生 Harness 均请求 qwen3.8-flash。每个会话先返回同名响应，再返回 other-model 和独立的错误文本。未调用外部模型，不计为真实模型、实际费用或正式实验。",
+  "observed": {
+    "commands": 6,
+    "attempts": 6,
+    "native_sessions": 3,
+    "events": 42,
+    "independent_http_reads": 58,
+    "matched": 3,
+    "refused": 3,
+    "artifacts": 0
+  },
+  "desktop_result": "每个候选在同一会话收到一次预期回复。第二次提交有独立运行编号，界面显示模型、提供方与部署配置不符，已拦截回复。监测过程未观察到错误文本。重新登录只读核对部署、状态、时间线、输出与产物。三个错误轮均为 model_mismatch，回复为空，用量未知。",
+  "crosscheck": "逐条对齐成员、固定版本、原生会话、任务、执行尝试、受控响应、事件 ID 与安装包回执。复核后仍是六次提交，无额外任务。只在隔离目录登记三个同版本预览声明。",
+  "regression": "首轮受控验收失败并独立留档。主进程误用 25 秒时限，临时响应记录缺少事件类型。先复现时限用例再修复，主进程为本场景留 320 秒，启动器为 330 秒。补上受控记录事件后换空项目重跑。两项桌面类型检查及 90 项回归通过。",
+  "matrix": {
+    "rows": {
+      "hermes": {
+        "adapter": "0.1.0",
+        "diagnostic": "model_mismatch",
+        "eligible": false,
+        "events": 14,
+        "evidence": "checked",
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "f5b31e1f665a232d65a1aba2670db255eb8a00808c8816af7b3edcb954ee2380",
+        "receipts": [
+          "1050a418988976c4a4cfb7efa749398f17b26dde56f8b9d6fdd156986ce53e73"
+        ],
+        "release_sha256": "e020e9d9b8cab4e9b9e6a9214971ab79e3db0797e06545cd9fcb88fe3514f701",
+        "reviewed_release_sha256": "48aaeb3366856d9b8087a1a1968f2d31f5477d20759ab35fc53e7294e8403d0e",
+        "runs": 2,
+        "stage": "preview",
+        "terminal": [
+          "succeeded",
+          "failed"
+        ],
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc"
+      },
+      "openclaw": {
+        "adapter": "0.1.0",
+        "diagnostic": "model_mismatch",
+        "eligible": false,
+        "events": 14,
+        "evidence": "checked",
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "0979db770f5d8a135b62edc8f459a670faa083c6ef68d1e5b84e033880b29fca",
+        "receipts": [
+          "28f8750a32f64f0f15483545034ad075d26a2593b9f2b1b78386d6ca029821df"
+        ],
+        "release_sha256": "c011bf689f7acf66b4ee75eec6f21283b8cb94149c61453689099d575cd23896",
+        "reviewed_release_sha256": "92f3dca74ec940b4e9efca43d15ac43b8ffe8b044228088eee22ed39f3fd6b5c",
+        "runs": 2,
+        "stage": "preview",
+        "terminal": [
+          "succeeded",
+          "failed"
+        ],
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "2026.10.8"
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "diagnostic": "model_mismatch",
+        "eligible": false,
+        "events": 14,
+        "evidence": "checked",
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [],
+        "native_trace_sha256": "0cde96c86f8ba7a568b0a6ba07179eaf2cc72b004b50e809716f8bffb9196d98",
+        "receipts": [
+          "ddd63ad2fd603ba7fe01242d2b44d3982198bd82d6cb66c011fe8605e65a3505"
+        ],
+        "release_sha256": "2fc7329ef8d8fd28562953bfc0538e8010de08ac26a132a21f9eefddf7fa7f01",
+        "reviewed_release_sha256": "259fb438c4cedb5462cb0275e0398acda20d4d3e238a9e497da1f9c1c216726c",
+        "runs": 2,
+        "stage": "preview",
+        "terminal": [
+          "succeeded",
+          "failed"
+        ],
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "1.19.5"
+      }
+    },
+    "eligible": 0,
+    "notes": "当前预览矩阵中三种候选均已覆盖所需故障用例。正式准入仍缺模型资格。文件输入与已验证的输出产物分开记录。"
+  },
+  "separate_order_experiment": {
+    "index": "m606-installed-report-tables-2026-12-29.json",
+    "report_sha256": "d97267af28660b8e9d6dfaa30d0a6a9371ef8f69fccd4514ca79415f46fbe143",
+    "checks": "另行复核原真实实验的三份安装版回执、两张截图及 13 份服务端记录。三次独立评分均为 1，合计 38,720 Token。十笔请求返回 200，无重试或回退。流中报告模型组，不能据此确认每次请求的实际模型。未新增 Trial。"
+  },
+  "remaining": [
+    "三个预览候选的实际模型与文件输入隔离仍待核对。",
+    "正式准入、外接与托管组合、180 项基线、独立可靠性实验及其他平台仍待验收。"
+  ],
+  "private_evidence_sha256": {
+    "summary": "0c3522893a1a00172b3a7ca01e05791472f9674e08b51d5d7aba5415d8ad3320",
+    "admitted.json": "77ae744dbc1105b234cd6c74d18d00500b6db92927871fcab0bf36393c2e7b2f",
+    "matrix.json": "133f03c1d67d0dc5bdc935763a4a14cd4ee9700237d14b169ba95ffbc2723d4e",
+    "plan.json": "cf5b311be777abb28dac145f7c2d158ffdc9e78f518b30a842bd6d9eb4c0f4d7",
+    "previous.json": "1d70d458ea77f7c86782d719201e638993235985d6ecb012a65e4cace418c002",
+    "proof.json": "1b41dd1b4636e18d83a1927ec4e3438093693845f24f73612f6a31b19299477e",
+    "provider.jsonl": "c1898880cd82b6fef41c2ae28309cabb14b9ad920acfa24f5f870ead6a9455ff",
+    "restore.json": "619e25375619af2c3a84f4767838b2cb5ce712d09cf44285ab27edac935280a5",
+    "support.json": "a63ebd48474cebbe8cdce92f8a185d197d2b6095feb70a384675cafa3859bb35",
+    "target.id": "87c1833f07fba8e670845fd9578b1b952e4384beb6db7fa09fcfa4b541834091"
+  },
+  "cleanup": "临时工作台、测试容器、私有网络、目录、转发及两份独立安装副本与打包目录均已清理。保留回执及失败记录。日常客户端和常驻服务未变。"
+}
