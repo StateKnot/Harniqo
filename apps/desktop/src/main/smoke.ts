@@ -393,12 +393,14 @@ async function inspectLocalPicker(window:BrowserWindow) {
       trace.click();
       while(performance.now()<deadline) {
         await new Promise(resolve=>setTimeout(resolve,40));
-        const table=report.querySelector('.local-trace');
-        if(!table) continue;
-        const rows=table.querySelectorAll('tbody tr');
+        const timeline=report.querySelector('.local-trace');
+        if(!timeline) continue;
+        // The trace sits inside a trial table's tbody. Only count the
+        // inner event body's own rows, never its header or the parent.
+        const rows=timeline.querySelectorAll(':scope > table > tbody > tr');
         if(rows.length===1 && rows[0].cells[0].textContent==='2' &&
-          table.textContent.includes('前 1 条事件已裁剪') && table.textContent.includes('回复片段') &&
-          table.textContent.includes('3 字符')) return 'matched';
+          timeline.textContent.includes('前 1 条事件已裁剪') &&
+          rows[0].cells[3].textContent==='回复片段' && rows[0].cells[4].textContent==='3 字符') return 'matched';
         return;
       }
     }
