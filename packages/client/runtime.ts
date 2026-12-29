@@ -336,8 +336,8 @@ export function verificationDocument(document:string):VerificationEvidence|null 
   const {verification:v,judge}=value;
   if(new Set([v.id,value.trial_id,value.agent_attempt_id]).size!==3) return null;
   if(value.stop.method==='libvirt_absent_without_dispatch' && value.score!==null) return null;
-  if(judge && value.score!==null && (v.checks?.length!==judge.criteria ||
-    v.reason!==(value.score===1?'matched':'rubric_mismatch'))) return null;
+  if(!gradeMatches(value.verifier,v,judge?.criteria)||
+     !artifactMatches(value.verifier,v,value.artifact_sha256)) return null;
   return value;
 }
 export type TrialReviewDraft={ordinal:number;evidence_sha256:string;revision:number;decision:'pass'|'fail'|'uncertain';reason:string};
@@ -444,6 +444,52 @@ export const validTrialTrace=contractValidator('TrialTrace');
 export const validExperimentReport=contractValidator<ExperimentReport>('ExperimentReport');
 
 type Status=ExperimentProgress['items'][number];
+// Both report formats carry the frozen scoring policy. Only live responses
+// and evidence archives include reasons, individual checks and test verdicts.
+function gradeMatches(kind:ExperimentTask['verifier'],v:TrialVerification,criteria?:number) {
+  if(v.state==='pending'||v.state==='running') return true;
+  if(v.state==='verifier_error') return kind==='judge'||!v.reason?.startsWith('JUDGE_');
+  const pass=v.state==='passed';
+  switch(kind) {
+    case 'exact_text':return !v.checks&&!v.verdicts&&(pass||v.reason==='text_mismatch');
+    case 'artifact_sha256':return !v.checks&&!v.verdicts&&(pass||v.reason==='artifact_missing'||v.reason==='artifact_mismatch');
+    case 'code':return pass?!!v.verdicts:['tests_failed','artifact_missing','source_limit'].includes(v.reason!);
+    case 'file':return pass?!!v.checks:['structure_mismatch','artifact_missing','invalid_document'].includes(v.reason!);
+    case 'browser':return pass?!!v.checks:['state_mismatch','invalid_actions','action_unavailable'].includes(v.reason!);
+    case 'judge':return !!v.checks && v.checks.length===criteria && (pass||v.reason==='rubric_mismatch');
+    case 'human':return false;
+  }
+}
+
+function artifactMatches(kind:ExperimentTask['verifier'],v:TrialVerification,artifact:string|null) {
+  if(!['artifact_sha256','file','code'].includes(kind)) return !artifact;
+  if(v.state==='passed') return !!artifact;
+  // Redacted failures omit the reason and can represent either a missing or a wrong file.
+  if(v.state==='failed'&&v.reason) return (v.reason==='artifact_missing')===!artifact;
+  return true;
+}
+
+export function matchesTrialGrading(task:ExperimentTask,status:Status,row?:ReportTrial) {
+  const {verification:v,judge}=status;
+  if(!v) return !judge&&!row?.archived&&!row?.artifact_id;
+  const policy=task.judge,primary=task.verifier==='judge';
+  if(!task.version_id||!task.version_sha256||task.verifier==='human'||
+    !!judge!==(!primary&&!!policy)) return false;
+  if(primary&&(!policy||task.version_id!==policy.version_id||task.version_sha256!==policy.version_sha256||
+    task.verifier_sha256!==policy.verifier_sha256)) return false;
+  if(row) {
+    if(row.archived&&(v.state==='pending'||v.state==='running')) return false;
+    if(!artifactMatches(task.verifier,v,row.artifact_id)) return false;
+  }
+  return true;
+}
+
+export function matchesLiveGrading(task:ExperimentTask,status:Status,row?:ReportTrial) {
+  return matchesTrialGrading(task,status,row) &&
+    (!status.verification||gradeMatches(task.verifier,status.verification,task.judge?.criteria)) &&
+    (!status.judge||gradeMatches('judge',status.judge,task.judge?.criteria));
+}
+
 export function trialOutcome(status:Status,row:Pick<ReportTrial,'archived'|'execution_ms'>):TrialOutcome {
   switch(status.state) {
     case 'incompatible':case 'cancelled':return status.state;

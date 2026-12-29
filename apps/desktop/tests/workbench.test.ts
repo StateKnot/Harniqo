@@ -2086,6 +2086,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='billDuration') data.progress.items[0]!.retry!.first_environment_ms++;
       if(wrongGrade==='billAttempt') data.usage.items[0]!.attempts[1]!.attempt_id=org;
       if(wrongGrade==='billGrade') data.usage.grading.items[0]!.verification_id=org;
+      if(wrongGrade==='wrongVerifier') data.progress.items[0]!.verification!.checks=[true];
       if(wrongGrade==='billMissing') data.usage.grading.items=[];
       if(wrongGrade==='billAmounts') data.usage.items[0]!.attempts[1]!.environment='0.13';
       if(wrongGrade==='ledgerTotal') data.usage.usage.environment_ms='902';
@@ -2598,7 +2599,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   wrongGrade='lateValid';
   assert.equal((await client.experiment(reportAction)).ok,true,'released Attempt with no active attempt');
   for(wrongGrade of ['lateRun','lateSession','lateAttempt','lateCount','denominator','order','trialDrift','first','attempt',
-    'billDuration','billAttempt','billGrade','billMissing','billAmounts']) {
+    'billDuration','billAttempt','billGrade','wrongVerifier','billMissing','billAmounts']) {
     assert.equal((await client.experiment(reportAction)).ok,false,wrongGrade);
   }
   wrongGrade='';

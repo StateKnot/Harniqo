@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
-import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
+import {experimentSummary,observeFaults,validExperimentExchange,verificationDocument} from '../../../packages/client/runtime.ts';
 import {readLocalReport} from '../../../packages/client/experiment-reader.mjs';
 import {reconcileLedger,reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
@@ -84,6 +84,104 @@ test('reserve one primary grade per eligible run, plus only supplementary judges
   reconcilePlanBudget(plan);
   Object.assign(plan.budget.spend,{verification_count:4,planned_hold:'0.000000000008'});
   assert.throws(()=>reconcilePlanBudget(plan));
+});
+
+test('archives carry the checks, failure reason and artifact of their own verifier',()=>{
+  const archive=example('verification-archive-judge');
+  const valid=()=>verificationDocument(JSON.stringify(archive))!==null;
+  assert.ok(valid());
+  delete archive.judge;
+  archive.verifier='exact_text';
+  assert.equal(valid(),false,'no rubric in an exact text failure');
+  const {id}=archive.verification;
+  archive.verification={id,state:'passed',reason:'matched'};
+  archive.score=1;
+  assert.ok(valid());
+  archive.verifier='code';
+  assert.equal(valid(),false);
+  archive.verification.verdicts=['passed'];
+  assert.equal(valid(),false,'no file');
+  archive.artifact_sha256='f'.repeat(64);
+  assert.ok(valid());
+  archive.verifier='file';
+  assert.equal(valid(),false,'code verdicts in a document');
+  archive.verification={id,state:'failed',reason:'artifact_missing'};
+  archive.score=0;
+  assert.equal(valid(),false,'claiming missing despite artifact');
+  archive.artifact_sha256=null;
+  assert.ok(valid());
+  archive.verifier='browser';
+  assert.equal(valid(),false);
+  archive.verification={id,state:'failed',reason:'state_mismatch',checks:[true,false]};
+  assert.ok(valid());
+  archive.verification={id,state:'verifier_error',reason:'JUDGE_INVALID_REPLY'};
+  archive.score=null;
+  assert.equal(valid(),false);
+  archive.verification.reason='VERIFIER_UNAVAILABLE';
+  assert.ok(valid());
+});
+
+test('even without a ledger, grading follows the frozen policy and the primary outcome',()=>{
+  const report=example('redacted-experiment');
+  const task=report.manifest.tasks[0],run=report.report.execution[0],row=report.report.items[0];
+  const policy={profile_id:uuid(),criteria:2,model_sha256:'d'.repeat(64),version_id:uuid(),
+    version_sha256:'b'.repeat(64),verifier_sha256:'c'.repeat(64)};
+  function check(valid,label) {
+    const r=report.report;
+    r.summary=experimentSummary(r.items,{items:r.execution});
+    assert.ok(validExperimentExchange(report),label+' must be well-formed');
+    if(!valid) assert.throws(()=>inspect(report),label);
+    else assert.deepEqual(inspect(report).final,r.summary.final,label);
+  }
+  check(true,'original');
+  run.judge={id:uuid(),state:'failed'};
+  check(false,'unplanned conflict');
+  task.judge=policy;
+  check(true,'planned conflict');
+  run.judge=null;
+  check(false,'missing supplement even without human review');
+  run.judge={id:uuid(),state:'passed'};
+  Object.assign(row,{first:'task_failed',final:'task_failed',delivery:'not_passed'});
+  run.verification.state='failed';
+  check(true,'supplement cannot reverse primary failure');
+  assert.equal(report.report.summary.conflicts,1);
+  assert.equal(report.report.summary.final.passed,0);
+  run.verification.state='verifier_error';
+  row.first=row.final='verifier_error';
+  check(true,'primary error is excluded');
+  assert.equal(report.report.summary.final.valid,0);
+  assert.equal(report.report.summary.final.planned,1);
+  run.verification.state='running';
+  row.first=row.final='grading';
+  check(false,'running grade cannot have an archive');
+  row.archived=false;
+  check(true,'primary still running');
+  task.verifier='judge';
+  check(false,'primary judge cannot have another judge');
+  run.judge=null;
+  check(false,'primary judge must use the planned rule and version');
+  Object.assign(task,{version_id:policy.version_id,version_sha256:policy.version_sha256,verifier_sha256:policy.verifier_sha256});
+  check(true,'primary judge');
+  task.judge=null;
+  check(false,'missing judge policy');
+});
+
+test('an automatic pass requires a version and the right kind of artifact',()=>{
+  for(const verifier of ['code','artifact_sha256','file','exact_text','browser','human']) {
+    const doc=example('redacted-experiment');
+    const task=doc.manifest.tasks[0],row=doc.report.items[0];
+    task.verifier=verifier;
+    const needsFile=['code','artifact_sha256','file'].includes(verifier);
+    if(verifier==='human'||needsFile) assert.throws(()=>inspect(doc),verifier);
+    else inspect(doc);
+    row.artifact_id=uuid();
+    if(needsFile) inspect(doc);
+    else assert.throws(()=>inspect(doc),verifier);
+  }
+  const doc=example('redacted-experiment');
+  Object.assign(doc.manifest.tasks[0],{version_id:null,version_sha256:null});
+  assert.ok(validExperimentExchange(doc));
+  assert.throws(()=>inspect(doc));
 });
 
 function matrix(kind) {

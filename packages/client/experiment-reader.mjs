@@ -2,7 +2,7 @@ import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {constants} from 'node:fs';
 import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
-import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome} from './runtime.ts';
+import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesTrialGrading} from './runtime.ts';
 
 // Offline reader. Report only aggregate numbers, never print the input or
 // execute anything referenced by a file.
@@ -45,7 +45,7 @@ export function inspect(doc,trace) {
     if(!candidate||candidate.issues.some(issue=>!t.issues.includes(issue))||
       (t.repetition>1&&!isDeepStrictEqual(t.issues,m.trials[i-1]?.issues))||
       (t.issues.length&&v.run_id!==null)) throw Error();
-    if(v.reviews && !!v.judge!==(task.verifier!=='judge'&&!!task.judge)) throw Error();
+    if(!matchesTrialGrading(task,v,item)) throw Error();
     if(t.ordinal!==i+1||item.ordinal!==t.ordinal||v.ordinal!==t.ordinal||
       t.task!==Math.floor(i/width)+1||t.candidate!==Math.floor((i%width)/m.draft.repetitions)+1||
       t.repetition!==i%m.draft.repetitions+1||item.task!==t.task||item.candidate!==t.candidate||
@@ -102,9 +102,9 @@ export async function readLocalReport(path) {
       harness:p.harness,stage:p.stage,model_sha256:p.model_sha256,
       parameters_sha256:p.parameters_sha256,environment_sha256:p.environment_sha256,
     })),
-    rows:r.items.map(({ordinal,task,candidate,repetition,first,final,delivery,wait_ms,startup_ms,execution_ms,human_ms,grading_ms},index)=>{
+    rows:r.items.map(({ordinal,task,candidate,repetition,first,final,delivery,archived,wait_ms,startup_ms,execution_ms,human_ms,grading_ms},index)=>{
       const {verification,judge}=r.execution[index];
-      return {ordinal,task,candidate,repetition,first,final,delivery,wait_ms,startup_ms,execution_ms,human_ms,grading_ms,
+      return {ordinal,task,candidate,repetition,first,final,delivery,archived,wait_ms,startup_ms,execution_ms,human_ms,grading_ms,
         verifier:m.tasks[task-1].verifier,verification:verification?.id??null,grade:verification?.state??null,
         judge:judge?.state??null};
     }),

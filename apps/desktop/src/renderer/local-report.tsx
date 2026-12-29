@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 import { HARNESS_LABELS } from '../shared/interface';
-import { CandidateConditions, ResultRates, delivery, grades, labels } from './result-tables';
+import { CandidateConditions, ResultRates, delivery, grades, labels, primaryGrade } from './result-tables';
 import { BillHead, Summary, TrialBill } from './experiment-usage';
 
 const names:Record<string,string>={...HARNESS_LABELS,other:'其他 Harness'};
@@ -54,12 +54,15 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
       <tbody>{filtered.slice(offset,offset+20).map(row=><Fragment key={row.ordinal}><tr>
         <td>{row.ordinal}</td><td>{name(row.candidate)}</td><td>{row.task} / {row.repetition}</td>
         <td>{labels[row.first]} / {labels[row.final]}</td>
-        <td><details><summary>{methods[row.verifier]} · {row.grade?grades[row.grade]:'无评分记录'}</summary>
+        <td><details><summary>{methods[row.verifier]} · {row.grade?primaryGrade(row.grade,row.archived):'无评分记录'}</summary>
           {row.verification&&<p>评分 ID · <code>{row.verification}</code></p>}
           <p>等待 {duration(row.wait_ms)} · 启动 {duration(row.startup_ms)}</p>
           <p>执行 {duration(row.execution_ms)} · 评分 {duration(row.grading_ms)} · 人工 {duration(row.human_ms)}</p>
-          {row.judge&&<p>附加模型评审 · {grades[row.judge]}</p>}
-        </details></td>
+        </details>
+          {row.judge&&<div>附加模型评审 · {grades[row.judge]}</div>}
+          {((row.final==='passed'&&row.judge==='failed')||(row.final==='task_failed'&&row.judge==='passed'))&&
+            <strong>评分冲突，保留主评分</strong>}
+        </td>
         <td>{delivery[row.delivery]}</td>
         {accounting&&<td><button type="button" className="secondary" aria-expanded={expanded===row.ordinal}
           aria-label={'试验 '+row.ordinal+' 的费用明细'} onClick={()=>expand(expanded===row.ordinal?null:row.ordinal)}>

@@ -1,6 +1,6 @@
 import { useRunWithdrawal } from './use-run-page';
 import {useReportRemoved} from './report-removal';
-import { ResultRates, CandidateConditions, labels, grades, delivery } from './result-tables';
+import { ResultRates, CandidateConditions, labels, grades, primaryGrade, delivery } from './result-tables';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
@@ -157,7 +157,7 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
         ? <button type="button" onClick={event=>opts.openReview(row.ordinal,event.currentTarget)}>复核此试验</button>
         : <p role="status">报告与当前执行或评分记录不一致，请刷新进度和实验报告后再复核。</p>)}
     {[status.verification,status.judge].map((v,i)=>v&&<div key={v.id}>
-      <p>{i?'附加模型评审':'主评分'} · {grades[v.state]}{v.reason&&v.state!=='passed'&&' · '+(gradeReasons.get(v.reason)??v.reason)} · {v.id}</p>
+      <p>{i?'附加模型评审':'主评分'} · {i?grades[v.state]:primaryGrade(v.state,row.archived)}{v.reason&&v.state!=='passed'&&' · '+(gradeReasons.get(v.reason)??v.reason)} · {v.id}</p>
       {(i===1||task.verifier==='judge')&&task.judge&&<p>计划评审模型 · {task.judge.model}</p>}
       <GradeChecks grade={v} judge={i===1||task.verifier==='judge'}/>
       <VerificationFile id={report.progress.experiment_id} projectId={projectId} ordinal={row.ordinal} grade={v} denied={denied}/>

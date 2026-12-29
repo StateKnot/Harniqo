@@ -9,6 +9,13 @@ export const labels:Record<TrialOutcome,string>={
   unknown:'状态未知',missing:'缺少评分',pending:'尚未完成',grading:'等待评分',
 };
 export const grades={passed:'通过',failed:'未通过',pending:'等待评分',running:'评分中',verifier_error:'评分异常'};
+// A raw success is provisional until the primary archive appears in this snapshot.
+export function primaryGrade(state:keyof typeof grades,archived:boolean) {
+  if(state==='running'||state==='pending') return grades[state];
+  if(!archived) return grades[state]+' · 未归档，不计分';
+  if(state==='verifier_error') return '评分异常 · 不计分';
+  return grades[state]+(state==='passed'?' · 1 分':' · 0 分');
+}
 export const delivery={verified:'交付已核验',unavailable:'交付内容缺失或损坏',unknown:'交付未确认',not_passed:'未计入交付'};
 const pct=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:2});
 const ratio=(a:number,b:number)=>b?a+' / '+b+' · '+pct.format(a/b):'无有效样本（0 / 0）';

@@ -423,12 +423,17 @@ async function localLedger() {
     hasLedger:true,accounting:{totals:usage,bills,maxSpend:null},
     rows:items.map((item,i)=>({...item,verifier:'exact_text',judge:null,
       grade:progress.items[i]!.verification?.state??null,verification:progress.items[i]!.verification?.id??null}))};
+  const examples=structuredClone(snapshot.rows);
+  Object.assign(examples[0]!,{grade:'failed',archived:true,judge:'passed',final:'task_failed',delivery:'not_passed'});
+  Object.assign(examples[1]!,{grade:'verifier_error',archived:true,final:'verifier_error'});
+  Object.assign(examples[2]!,{grade:'passed',archived:false,final:'unknown'});
   Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
   const view=createRoot(root);
   view.render(<LocalReportReader/>);
   await until('local export reader',()=>enabled('打开本地实验报告'));
   click('打开本地实验报告');
   await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
+  await until('archived binary result',()=>textIncludes('文本精确匹配 · 通过 · 1 分'));
   click('明细');
   await until('both attempts and grade',()=>textIncludes('2 次尝试')&&textIncludes('更正前 0.75 USD')&&textIncludes('客观评分 · 已结算 0.03 USD'));
   const filter=root.querySelector<HTMLSelectElement>('dialog select')!;
@@ -441,8 +446,11 @@ async function localLedger() {
   await until('no stale charge on page change',()=>textIncludes('第 21–40 项')&&!textIncludes('未生成运行'));
   click('关闭报告');
   await until('closed audited file',()=>!root.querySelector('dialog'));
-  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot:{...snapshot,hasLedger:false,accounting:null}})});
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot:{...snapshot,rows:examples,hasLedger:false,accounting:null}})});
   click('打开本地实验报告');
+  await until('primary failure stays separate from errors and provisional results',()=>
+    textIncludes('文本精确匹配 · 未通过 · 0 分')&&textIncludes('附加模型评审 · 通过')&&textIncludes('评分冲突，保留主评分')&&
+    textIncludes('评分异常 · 不计分')&&textIncludes('通过 · 未归档，不计分'));
   await until('plain file has no stale or inferred charges',()=>textIncludes('未附逐项账单')&&
     !textIncludes('执行及评分已结算合计')&&!root.querySelector('[aria-label="试验 1 的费用明细"]'));
   view.unmount();
