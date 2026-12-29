@@ -1,9 +1,12 @@
 <p align="center">
-  <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo 将同一份订单任务分给 Hermes、OpenClaw 和 OpenCode，三份结果均通过独立评分">
+  <a href="https://stateknot.github.io/Harniqo/">
+    <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo 将同一份订单任务分给 Hermes、OpenClaw 和 OpenCode，三份结果均通过独立评分">
+  </a>
 </p>
 
 <p align="center"><strong>一个桌面工作台，连接你的云端 Agent，比较它们完成同一任务的表现。</strong></p>
 <p align="center">
+  <a href="https://stateknot.github.io/Harniqo/"><strong>官网</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#一次真实实验">实跑结果</a> ·
   <a href="#自托管">自托管</a> ·
