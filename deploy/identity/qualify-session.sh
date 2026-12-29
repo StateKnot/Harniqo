@@ -12,11 +12,11 @@ case "$*" in
   '') export HARNIQO_TEST_EXTERNAL_SESSION=0 ;;
   --external) export HARNIQO_TEST_EXTERNAL_SESSION=1 ;;
   --external-files) export HARNIQO_TEST_EXTERNAL_SESSION=1 HARNIQO_TEST_EXTERNAL_FILES=1 ;;
-  --installed-receipt\ /*|--installed-lookup\ /*|--installed-version\ /*|--installed-dataset\ /*)
+  --installed-receipt\ /*|--installed-lookup\ /*|--installed-version\ /*|--installed-dataset\ /*|--installed-matrix\ /*)
     [[ $# == 2 && -x "$2" && -f "$2" ]] || exit 2
     export HARNIQO_TEST_EXTERNAL_SESSION=1 HARNIQO_TEST_RECEIPT_APP="$2" HARNIQO_TEST_RECEIPT_MODE="$1"
     ;;
-  *) echo 'Usage: qualify-session.sh [--external|--external-files|--installed-receipt /absolute/executable|--installed-lookup /absolute/executable|--installed-version /absolute/executable|--installed-dataset /absolute/executable]' >&2; exit 2 ;;
+  *) echo 'Usage: qualify-session.sh [--external|--external-files|--installed-receipt /absolute/executable|--installed-lookup /absolute/executable|--installed-version /absolute/executable|--installed-dataset /absolute/executable|--installed-matrix /absolute/executable]' >&2; exit 2 ;;
 esac
 image=postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652
 work="$(mktemp -d)"

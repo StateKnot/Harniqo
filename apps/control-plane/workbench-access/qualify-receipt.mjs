@@ -1,4 +1,4 @@
-// AC-04. Disposable external site, one deployment, no worker or model.
+// Disposable external site with no worker or model.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,21 @@ import { join } from 'node:path';
 import { WorkbenchAccessError } from './index.ts';
 
 export function disconnectReceipt(server, observed, platform, admin, profile) {
+  if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-matrix') {
+    observed.previews=[];
+    server.addHook('onSend',async (request,reply,payload)=>{
+      const path=request.url.split('?')[0];
+      if (request.method==='POST' && path.endsWith('/runs')) observed.posts++;
+      if (path.endsWith('/run-submissions:lookup')) observed.lookups++;
+      if (path.endsWith('/experiments/preview') && reply.statusCode===200) {
+        const {draft,eligible,trials,sha256}=JSON.parse(String(payload));
+        observed.previews.push({purpose:draft.purpose,eligible,total:trials.length,
+          ...(draft.purpose==='baseline'?{incompatible:trials.filter(t=>t.issues.includes('release')).length}:{sha256})});
+      }
+      return payload;
+    });
+    return;
+  }
   if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-dataset') {
     // This hook belongs to the disposable qualification site only. Change the
     // grant atomically and let the actual route enforce it on the pending read.
@@ -96,7 +111,7 @@ export function disconnectReceipt(server, observed, platform, admin, profile) {
   });
 }
 
-export async function qualifyReceipt(admin,profile,observed,browser,app) {
+export async function qualifyReceipt(admin,profile,observed,browser,app,targets) {
   const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
   const dir=await realpath(await mkdtemp(join(process.env.HARNIQO_TEST_SITE,'desktop-')));
   // The child only needs the disposable browser fixture. Never forward the
@@ -108,14 +123,17 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     for(const key of ['DISPLAY','XAUTHORITY']) if(process.env[key]) env[key]=process.env[key];
   }
   const mode=process.env.HARNIQO_TEST_RECEIPT_MODE;
-  const phases=mode==='--installed-dataset' ? ['dataset'] : mode==='--installed-version' ? ['version']
+  const phases=mode==='--installed-matrix' ? ['matrix'] : mode==='--installed-dataset' ? ['dataset'] : mode==='--installed-version' ? ['version']
     : mode==='--installed-lookup' ? ['live'] : ['submit','recover'];
   for(const phase of phases) {
-    const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:38000,killSignal:'SIGKILL',env:{
+    const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:phase==='matrix'?90000:38000,killSignal:'SIGKILL',env:{
       ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
       HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
       HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
-      HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',HARNIQO_SMOKE_RECEIPT_DRILL:phase,
+      HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
+      ...(phase==='matrix'
+        ? {HARNIQO_SMOKE_COMPARISON_DRILL:['starter20',targets.openclaw,targets.opencode].join(':')}
+        : {HARNIQO_SMOKE_RECEIPT_DRILL:phase}),
       HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:profile.deploymentId,
     }});
     let output='';
@@ -128,8 +146,9 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
     assert.equal(code,0);
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
       runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
-        deploymentId:profile.deploymentId,receipt:phase,submittedRuns:['recover','version','dataset'].includes(phase)?0:1,
-        observed:phase==='dataset'?observed.dataset:phase==='version'?'upgrade_required':phase==='submit'?'unconfirmed':observed.run,
+        deploymentId:profile.deploymentId,...(phase==='matrix' ? {directSubmissions:0} : {
+        receipt:phase,submittedRuns:['recover','version','dataset'].includes(phase)?0:1,
+        observed:phase==='dataset'?observed.dataset:phase==='version'?'upgrade_required':phase==='submit'?'unconfirmed':observed.run}),
       }}});
     const {rows:[counts]}=await admin.query(`SELECT
       (SELECT count(*) FROM harniqo.commands WHERE operation='submit_run')::int AS commands,
@@ -137,7 +156,11 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
       (SELECT count(*) FROM harniqo.run_events)::int AS events,
       (SELECT count(*) FROM harniqo_queue.job)::int AS jobs,
       (SELECT count(*) FROM harniqo.workbench_budget_reservations)::int AS holds`);
-    if (phase==='dataset') {
+    if (phase==='matrix') {
+      const { verifyMatrix }=await import('./qualify-matrix.mjs');
+      assert.deepEqual(counts,{commands:0,runs:0,events:0,jobs:0,holds:0});
+      Object.assign(counts,await verifyMatrix(admin,profile,targets,result.probe.workbench,observed));
+    } else if (phase==='dataset') {
       const {rows}=await admin.query(`SELECT id,version,previous_id,sha256,confidential,task_count
         FROM harniqo.dataset_versions WHERE project_id=$1 AND name='Harniqo Starter 20' ORDER BY version`,[profile.projectId]);
       assert.equal(rows.length,2);

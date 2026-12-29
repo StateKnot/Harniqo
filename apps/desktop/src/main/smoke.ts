@@ -174,7 +174,7 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
   smokeSession = active;
   // The isolated receipt site uses the same temporary CA as the browser login.
   // Only this loopback drill uses Node's verified TLS transport for the API.
-  if (receiptDrill(process.env)) return submissions.observe((url, init) => {
+  if (usesReceiptSite(process.env)) return submissions.observe((url, init) => {
     const origin = new URL(url instanceof Request ? url.url : String(url)).origin;
     if (origin !== 'https://127.0.0.1:10057') throw new SmokeFailure('RECEIPT_ORIGIN_MISMATCH');
     return fetch(url, {...init, redirect:'error'});
@@ -182,14 +182,21 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
   return submissions.observe(transport);
 }
 
+function localSite(env: NodeJS.ProcessEnv) {
+  return !!env.NODE_EXTRA_CA_CERTS && env.HARNIQO_SMOKE_LOGIN_ORIGIN === 'http://127.0.0.1:10056'
+    && env.HARNIQO_SMOKE_API_ORIGIN === 'https://127.0.0.1:10057'
+    && env.HARNIQO_SMOKE_LOGIN_ISSUER === 'https://127.0.0.1:10055/realms/company'
+    && env.HARNIQO_SMOKE_LOGIN_CLIENT_ID === 'company-native';
+}
+
+export function usesReceiptSite(env: NodeJS.ProcessEnv) {
+  return !!receiptDrill(env) || (localSite(env) && comparisonDrill(env)?.tag === 'starter20');
+}
+
 export function receiptDrill(env: NodeJS.ProcessEnv) {
   const phase = env.HARNIQO_SMOKE_RECEIPT_DRILL;
   if (phase === undefined) return;
-  if (!['submit','recover','live','version','dataset'].includes(phase) || !env.NODE_EXTRA_CA_CERTS ||
-    env.HARNIQO_SMOKE_LOGIN_ORIGIN !== 'http://127.0.0.1:10056' ||
-    env.HARNIQO_SMOKE_API_ORIGIN !== 'https://127.0.0.1:10057' ||
-    env.HARNIQO_SMOKE_LOGIN_ISSUER !== 'https://127.0.0.1:10055/realms/company' ||
-    env.HARNIQO_SMOKE_LOGIN_CLIENT_ID !== 'company-native' ||
+  if (!['submit','recover','live','version','dataset'].includes(phase) || !localSite(env) ||
     !uuid.test(env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID ?? '') ||
     Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
       (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_RECEIPT_DRILL' ||

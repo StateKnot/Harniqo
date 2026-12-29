@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, nativeSmokeTimeout, observeModelRefusal, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
+import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, nativeSmokeTimeout, observeModelRefusal, openHistory, receiptDrill, usesReceiptSite, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -109,6 +109,16 @@ test('receipt recovery is exclusive to the isolated site and cannot carry a cust
     HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
     HARNIQO_SMOKE_LOGIN_ISSUER:'https://127.0.0.1:10055/realms/company'};
   assert.equal(receiptDrill({}),undefined);
+  const pair = [randomUUID(),randomUUID()].join(':');
+  const {HARNIQO_SMOKE_RECEIPT_DRILL:phase, ...site}=env;
+  const matrix = {...site,HARNIQO_SMOKE_COMPARISON_DRILL:'starter20:'+pair};
+  assert.equal(usesReceiptSite(env),true);
+  assert.equal(usesReceiptSite(matrix),true);
+  for(const change of [{NODE_EXTRA_CA_CERTS:''},{HARNIQO_SMOKE_API_ORIGIN:'https://example.invalid'},
+    {HARNIQO_SMOKE_LOGIN_ISSUER:'https://example.invalid'},{HARNIQO_SMOKE_LOGIN_CLIENT_ID:'other'},
+    {HARNIQO_SMOKE_LOGIN_ORIGIN:'http://example.invalid'},{HARNIQO_SMOKE_COMPARISON_DRILL:'orders-submit:'+pair}])
+    assert.equal(usesReceiptSite({...matrix,...change}),false);
+  assert.throws(()=>usesReceiptSite({...matrix,...env}),/HARNESS_SMOKE_CONFIGURATION_INVALID/);
   for(const phase of ['submit','recover','live','version','dataset']) assert.equal(receiptDrill({...env,HARNIQO_SMOKE_RECEIPT_DRILL:phase}),phase);
   for(const change of [{HARNIQO_SMOKE_HARNESS_PROMPT:'other'},{HARNIQO_SMOKE_STOP_DRILL:'opencode-12345678'},
     {HARNIQO_SMOKE_RECEIPT_DRILL:'retry'},{NODE_EXTRA_CA_CERTS:''},{HARNIQO_SMOKE_API_ORIGIN:'https://example.invalid'}])

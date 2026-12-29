@@ -147,7 +147,7 @@ async function qualify() {
     const { registerFixture } = await import('../workbench-store/runtime-catalog.integration.ts');
     const { organizationId, projectId, sessionId, deploymentRevisionId, harnessReleaseId } = seed.profile;
     const owner = new URL((await readFile(site + '/migrator.database-url', 'utf8')).trim());
-    await registerFixture(owner, { harness_release_id: harnessReleaseId, adapter_release_id: randomUUID(),
+    const release = await registerFixture(owner, { harness_release_id: harnessReleaseId, adapter_release_id: randomUUID(),
       image_digest: 'sha256:' + 'b'.repeat(64) }, 'dedicated', [organizationId, projectId, sessionId, deploymentRevisionId]);
     await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'
       WHERE runtime_instance_id=$1`, [seed.profile.runtimeInstanceId]);
@@ -155,7 +155,13 @@ async function qualify() {
     if (receiptApp) {
       step = 'installed receipt recovery';
       const { qualifyReceipt } = await import('./qualify-receipt.mjs');
-      return qualifyReceipt(admin, seed.profile, observed, browser, receiptApp);
+      let targets;
+      if (process.env.HARNIQO_TEST_RECEIPT_MODE === '--installed-matrix') {
+        step = 'installed experiment matrix';
+        const { prepareMatrix } = await import('./qualify-matrix.mjs');
+        targets = await prepareMatrix(admin, owner, seed, release);
+      }
+      return qualifyReceipt(admin, seed.profile, observed, browser, receiptApp, targets);
     }
   } else {
     await admin.query('CREATE ROLE harniqo_control NOLOGIN NOSUPERUSER NOBYPASSRLS');
@@ -327,7 +333,7 @@ try {
   await qualify();
 } catch (error) {
   // No provider payloads, tokens, subject identifiers or database URLs in evidence.
-  const line = error.stack?.match(/qualify-(?:session|download|receipt)[.]mjs:\d+/)?.[0];
+  const line = error.stack?.match(/qualify-(?:session|download|receipt|matrix)[.]mjs:\d+/)?.[0];
   console.error('FAIL ' + step + ' at line ' + (line ?? 'unknown'));
   process.exitCode = 1;
 } finally {
