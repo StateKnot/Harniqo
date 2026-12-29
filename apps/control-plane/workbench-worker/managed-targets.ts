@@ -1,3 +1,4 @@
+import { isHarness, type HarnessId } from '../../../packages/client/harness-id.ts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
@@ -11,7 +12,7 @@ export const bindingKeys = [
   'runtimeInstanceId', 'harnessReleaseId', 'platformEpoch', 'instanceGeneration',
 ] as const;
 export type WorkerTarget = {
-  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness?: HarnessId;
   outputApproval?:true;
   binding: Pick<AssignmentIdentity, typeof bindingKeys[number]>;
   origin: string; caFile: string; certFile: string; keyFile: string;
@@ -24,7 +25,7 @@ function object(value: unknown): value is Record<string, unknown> {
 export function parseWorkerTarget(value: unknown): WorkerTarget {
   if (!object(value) || Object.keys(value).length !== (Object.hasOwn(value,'harness') ? 6 : 5)+(Object.hasOwn(value,'outputApproval')?1:0)
     || (Object.hasOwn(value,'outputApproval') && (value.outputApproval!==true || (value.harness!=='openclaw' && value.harness!=='opencode' && value.harness!=='octop')))
-    || (Object.hasOwn(value,'harness') && value.harness!=='hermes' && value.harness!=='openclaw' && value.harness!=='opencode' && value.harness!=='octop') || !object(value.binding)
+    || (Object.hasOwn(value,'harness') && !isHarness(value.harness)) || !object(value.binding)
     || !['origin', 'caFile', 'certFile', 'keyFile'].every(k => typeof value[k] === 'string')) throw invalid();
   const binding = value.binding;
   if (bindingKeys.some(k => k === 'instanceGeneration'

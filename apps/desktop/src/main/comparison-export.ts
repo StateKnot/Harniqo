@@ -1,3 +1,4 @@
+import {isHarness} from '@harniqo/client/harness-id';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {validComparisonReport, type Comparison, type ComparisonAnalysis, type ComparisonMeasurement, type ComparisonProgress, type ComparisonReview, type ComparisonRun} from '@harniqo/client/runtime';
@@ -117,7 +118,7 @@ export class ComparisonExport {
     }
     return report.items.every((item,i)=>{
       const candidate=plan.candidates[i]!;
-      const harness=['hermes','opencode','openclaw','octop'].includes(candidate.harness)?candidate.harness:'other';
+      const harness=isHarness(candidate.harness)?candidate.harness:'other';
       if(item.harness!==harness || item.root_id!==candidate.session_id || item.deployment_id!==candidate.deployment_id
         || item.deployment_revision_id!==candidate.deployment_revision_id
         || item.configuration_sha256!==candidate.configuration_sha256 || item.release_id!==candidate.release_id

@@ -1,0 +1,9 @@
+{
+  "id": "pi",
+  "argv": [
+    "pi",
+    "--no-session",
+    "--print"
+  ],
+  "stdin": true
+}

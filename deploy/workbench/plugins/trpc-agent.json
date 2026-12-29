@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "plugin-trpc-agent",
+  "version": "1.0.0",
+  "protocol": "ag-ui",
+  "path": "/agui",
+  "health": "/health"
+}

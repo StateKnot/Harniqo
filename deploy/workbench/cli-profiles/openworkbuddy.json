@@ -1,0 +1,9 @@
+{
+  "id": "openworkbuddy",
+  "argv": [
+    "openworkbuddy",
+    "-q",
+    "$prompt"
+  ],
+  "stdin": false
+}

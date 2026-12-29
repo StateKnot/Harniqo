@@ -1,3 +1,4 @@
+import {isPluginHarness} from '../../packages/client/harness-id.ts';
 import { validateSeed } from './seed.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -11,6 +12,10 @@ export const core = ['new_session','event_history','reliable_stop','artifacts','
 export async function verifyRelease(doc, readReport) {
   if (!valid(doc) || Buffer.byteLength(JSON.stringify(doc))>49152) throw Error('INVALID_RUNTIME_RELEASE');
   const {features,evidence,stage,...subject}=doc;
+  if (isPluginHarness(doc.harness) && (doc.integration_mode!=='external_native' || doc.profile!=='external'
+    || stage!=='preview' || doc.stop_guarantee!=='none'
+    || Object.entries(features).some(([name,f])=>f.status==='supported' && name!=='new_session')))
+    throw Error('INVALID_PLUGIN_GUARANTEES');
   const managed=doc.integration_mode==='managed_native';
   if (features.mcp_tools?.status==='supported' && (doc.harness!=='hermes' || doc.profile!=='workspace_vm'))
     throw Error('INVALID_RELEASE_GUARANTEES');

@@ -1,0 +1,8 @@
+{
+  "id": "tencent-harness",
+  "argv": [
+    "node",
+    "/opt/harniqo/tencent-turn.mjs"
+  ],
+  "stdin": true
+}

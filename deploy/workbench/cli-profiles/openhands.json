@@ -1,0 +1,10 @@
+{
+  "id": "openhands",
+  "argv": [
+    "openhands",
+    "--headless",
+    "-t",
+    "$prompt"
+  ],
+  "stdin": false
+}

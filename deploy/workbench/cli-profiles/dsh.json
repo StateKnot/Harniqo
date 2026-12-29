@@ -1,0 +1,9 @@
+{
+  "id": "dsh",
+  "argv": [
+    "dsh",
+    "--profile",
+    "headless"
+  ],
+  "stdin": true
+}

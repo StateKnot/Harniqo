@@ -1,3 +1,4 @@
+import { type HarnessId } from '../../../packages/client/harness-id.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
@@ -23,7 +24,7 @@ export type RunTarget = {
 type WorkbenchDeploymentTarget = Omit<RunTarget, 'workspace_id' | 'execution_target_id' | 'deployment_id' | 'deployment_name'> & {
   id: string;
   name: string;
-  harness: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness: HarnessId;
   can_submit?: boolean;
   can_stop?: boolean;
   can_upload?: boolean;

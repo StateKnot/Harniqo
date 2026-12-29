@@ -1,0 +1,10 @@
+{
+  "id": "cline",
+  "argv": [
+    "cline",
+    "--auto-approve",
+    "false",
+    "$prompt"
+  ],
+  "stdin": false
+}

@@ -1,3 +1,4 @@
+import {isHarness} from '../../packages/client/harness-id.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -62,7 +63,7 @@ function matchReport(saved,report) {
   for(const [i,c] of plan.candidates.entries()) {
     const result=report.items[i];
     assert.ok(c.session_id===result.root_id);
-    const harness=['hermes','openclaw','opencode','octop'].includes(c.harness)?c.harness:'other';
+    const harness=isHarness(c.harness)?c.harness:'other';
     assert.ok(harness===result.harness && c.integration_mode===result.integration_mode);
     assert.ok(c.deployment_id===result.deployment_id && c.deployment_revision_id===result.deployment_revision_id &&
       c.configuration_sha256===result.configuration_sha256 && c.release_id===result.release_id);

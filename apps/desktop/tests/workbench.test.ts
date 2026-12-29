@@ -585,7 +585,7 @@ test('runtime catalog binds capabilities to evidence, target revision and the su
   assert.equal(posts,1);
 });
 
-test('an ambiguous submit looks up its original receipt after refresh and reads the persisted reply', async () => {
+for (const harness of ['hermes','plugin-lab-new'] as const) test(harness+' an ambiguous submit looks up its original receipt after refresh and reads the persisted reply', async () => {
   let session = firstSession;
   let posts = 0;
   let lookups = 0;
@@ -604,7 +604,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
         return Response.json({ platform_id: org, platform_epoch: revision,
           ...platformBuild, selected_contract_version: '0.1.0', supported_contract_versions: ['0.1.0'] });
       case '/v1/workbench/deployments':
-        return Response.json({ deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes',
+        return Response.json({ deployments: [{ id: deployment, name: harness, harness,
           organization_id: org, project_id: project, session_id: session, configuration_revision_id: revision,
           deployment_revision_id: revision, input_snapshot_id: revision, budget_policy_id: revision }] });
       case sessionPath + '/runs':
@@ -623,7 +623,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
       case runPath + '/events':
         assert.equal(target.searchParams.get('after'), '0');
         return Response.json({ run_id: run, next_after: 3, has_more: false, events: [
-          { run_id: run, seq: 1 }, { run_id: run, seq: 2, source: { run_id: run, type: 'text.delta', payload: { text: 'Hermes reply' } } },
+          { run_id: run, seq: 1 }, { run_id: run, seq: 2, source: { run_id: run, type: 'text.delta', payload: { text: harness+' reply' } } },
           { run_id: run, seq: 3 },
         ] });
       default:
@@ -632,7 +632,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
   };
   const guard = new SmokeSubmissions();
   const workspace = new DesktopWorkbench(origin, 'fixture-token', Date.now() + 60_000, guard.observe(transport), build);
-  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: 'Hermes', harness: 'hermes', sessionId:firstSession, organizationId:org, projectId:project }] });
+  assert.deepEqual(await workspace.list(), { ok: true, deployments: [{ id: deployment, name: harness, harness, sessionId:firstSession, organizationId:org, projectId:project }] });
   guard.allowTurn();
   assert.deepEqual(await workspace.start(deployment, 'fixture instruction', key), { ok: false, error: 'business_unavailable' });
   session = otherSession;
@@ -645,7 +645,7 @@ test('an ambiguous submit looks up its original receipt after refresh and reads 
     ok: true, run: { id: run, deploymentId: deployment, state: 'accepted' },
   });
   assert.deepEqual(await workspace.read(run), {
-    ok: true, run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', reply: 'Hermes reply' },
+    ok: true, run: { id: run, deploymentId: deployment, revision: 6, state: 'succeeded', reply: harness+' reply' },
   });
   assert.equal(guard.count(), 1);
   assert.equal(posts, 1);

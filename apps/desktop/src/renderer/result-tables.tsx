@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { HARNESS_LABELS } from '../shared/interface';
+import { isHarness, harnessLabel } from '@harniqo/client/harness-id';
 import type { ComparisonCandidate, ExperimentReport, TrialOutcome } from '@harniqo/client/runtime';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 
@@ -45,11 +45,10 @@ export function ResultRates({summary:s,name:candidateName,showCandidate}:{
   );
 }
 
-const harnessNames:Record<string,string>={...HARNESS_LABELS,other:'其他 Harness'};
 
 export function conditionName(pin:LocalReport['candidates'][number]|ComparisonCandidate) {
   if(!pin) return '未固定';
-  const harness=Object.hasOwn(harnessNames,pin.harness)?harnessNames[pin.harness]:pin.harness;
+  const harness=isHarness(pin.harness)?harnessLabel(pin.harness):pin.harness==='other'?'其他 Harness':pin.harness;
   return 'name' in pin?pin.name+' · '+harness:harness;
 }
 

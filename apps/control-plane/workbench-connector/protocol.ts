@@ -1,3 +1,4 @@
+import { isPluginHarness, type HarnessId } from '../../../packages/client/harness-id.ts';
 import { validManifest, validChunk, validOffset, validArtifacts } from './file-protocol.ts';
 import type { InputManifest, FileProgress, ExecutionFile } from './file-protocol.ts';
 import { validNativeCursor, validNativeEventPage } from './event-protocol.ts';
@@ -16,7 +17,7 @@ export class RetiredRefusal extends Error {
 export class RejectedOutput extends Error {}
 
 export const HERMES_CONNECTOR_PATH = '/connector/v1/hermes';
-export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',outputApproval=false) {
+export function connectorPaths(harness:HarnessId='hermes',outputApproval=false) {
   if (outputApproval) {
     if (harness==='octop') return {command:'/connector/v1/octop/approved',ready:'/connector/v1/octop/approved/ready'};
     if (harness==='opencode') return {command:'/connector/v1/opencode/approved',ready:'/connector/v1/opencode/approved/ready'};
@@ -26,6 +27,10 @@ export function connectorPaths(harness:'hermes'|'openclaw'|'opencode'|'octop'='h
   if (harness==='opencode') return {command:'/connector/v1/opencode',ready:'/connector/v1/opencode/ready'};
   if (harness==='octop') return {command:'/connector/v1/octop',ready:'/connector/v1/octop/ready'};
   if (harness==='openclaw') return {command:'/connector/v1/openclaw',ready:'/connector/v1/openclaw/ready'};
+  if (isPluginHarness(harness)) {
+    const command='/connector/v1/plugins/'+harness;
+    return {command,ready:command+'/ready'};
+  }
   if (harness!=='hermes') throw Error('invalid_connector_harness');
   return {command:HERMES_CONNECTOR_PATH,ready:'/connector/v1/ready'};
 }

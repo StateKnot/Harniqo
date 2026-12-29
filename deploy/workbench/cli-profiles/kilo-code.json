@@ -1,0 +1,9 @@
+{
+  "id": "kilo-code",
+  "argv": [
+    "kilo",
+    "run",
+    "$prompt"
+  ],
+  "stdin": false
+}

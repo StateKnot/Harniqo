@@ -1,3 +1,4 @@
+import { type HarnessId } from '../../../packages/client/harness-id.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath, rename, rmdir, unlink } from 'node:fs/promises';
@@ -78,7 +79,7 @@ export class ConnectorFiles {
   readonly #opencode:boolean;
   readonly #octop:boolean;
   readonly #approved: ((attempt:string,file:ExecutionFile)=>boolean)|undefined;
-  constructor(workspaceDirectory: string, stateDirectory: string, harness:'hermes'|'openclaw'|'opencode'|'octop'='hermes',
+  constructor(workspaceDirectory: string, stateDirectory: string, harness:HarnessId='hermes',
     approved?:(attempt:string,file:ExecutionFile)=>boolean, secrets:OutputSecrets=()=>[]) {
     this.#secrets=secrets;
     this.#approved=approved;

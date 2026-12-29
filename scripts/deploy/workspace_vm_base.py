@@ -38,7 +38,7 @@ ADAPTER = 'packages/adapters/hermes/adapter.ts'
 # Node runs stripped TypeScript directly. Only built-ins and these committed
 # runtime modules are needed. Do not copy a developer installation or HOME.
 RUNTIME = (
-    'package.json', 'LICENSE', ADAPTER, 'packages/contracts/native-log.generated.mjs',
+    'package.json', 'LICENSE', ADAPTER, 'packages/client/harness-id.ts', 'packages/contracts/native-log.generated.mjs',
     'deploy/runner/workspace-guest.mjs', 'deploy/qualification/hermes/entrypoint.py',
     'deploy/runner/workspace-guest.service', 'apps/control-plane/runner-registration/authority.ts',
     *(f'deploy/workbench/{name}.mjs' for name in ('configuration-option','managed-host','managed-materialization')),

@@ -18,6 +18,12 @@ Harniqo 是面向 macOS、Windows 和 Linux 的开源客户端。你在桌面上
 
 **工程预览** · 本分支包含多 Harness 工作台、单任务对比和批量评测。当前从源码构建，尚无正式支持的版本组合。请先核对[版本说明](RELEASE_NOTES.md)。
 
+## 接入你的 Harness
+
+预览分支内置 **Hermes、OpenClaw、OpenCode 和 Octop** 四种原生驱动。管理员在服务端注册新插件后，桌面端刷新部署列表即可选择。[插件指南](deploy/workbench/plugins.md) 提供 13 份 HTTP 模板和 13 份进程模板，覆盖 Dify、Pi、OAO、DeepSeek Harness、tRPC-Agent 等。插件当前支持单轮文本任务。Pi 已用真实 CLI 和受控模型响应验证，其余模板待逐项联调。
+
+[浏览接入目录](https://stateknot.github.io/Harniqo/#directory) · [体验工作台](https://stateknot.github.io/Harniqo/#tour)
+
 ## 一次真实实验
 
 哪怕答案一样，完成任务的过程也可能不同。我们在安装版里选了三个 Harness，给它们同一份 [orders.txt](examples/evaluation/comparison/orders.txt) 和一条指令。

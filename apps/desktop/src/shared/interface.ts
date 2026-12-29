@@ -382,15 +382,13 @@ export interface HarnessDeployment {
   projectId: string;
   id: string;
   name: string;
-  harness: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness: import('@harniqo/client/harness-id').HarnessId;
   canSubmit?: boolean;
   canStop?: boolean;
   canUpload?: boolean;
 }
 
-export const HARNESS_LABELS: Record<HarnessDeployment['harness'],string> = {
-  hermes:'Hermes', openclaw:'OpenClaw', opencode:'OpenCode', octop:'Octop',
-};
+export { HARNESS_LABELS, harnessLabel } from '@harniqo/client/harness-id';
 
 export const HARNESS_RUN_STATES = [
   'accepted', 'queued', 'provisioning', 'running', 'waiting_approval', 'waiting_input', 'stopping',

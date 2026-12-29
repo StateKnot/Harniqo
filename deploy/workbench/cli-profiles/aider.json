@@ -1,0 +1,10 @@
+{
+  "id": "aider",
+  "argv": [
+    "aider",
+    "--no-auto-commits",
+    "--message",
+    "$prompt"
+  ],
+  "stdin": false
+}

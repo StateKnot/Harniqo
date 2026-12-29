@@ -96,6 +96,16 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       // verifyDeploymentDirectory applied 015 with legacy data present.
       for (const step of steps.slice(16)) await sql.raw(step.sql).execute(tx);
     });
+    await t.test('only external text plugin releases with evidence can satisfy a new session',async()=>{
+      const doc={harness:'plugin-lab-new',integration_mode:'external_native',profile:'external',stage:'preview',
+        stop_guarantee:'none',features:{new_session:{status:'supported'},files:{status:'supported'}}};
+      for(const [change,allowed] of [[{},true],[{harness:'plugin-../x'},false],[{stage:'stable'},false],
+        [{integration_mode:'managed_native'},false],[{features:{}},false]] as const) {
+        const check=await sql<{missing:string[]}>`SELECT harniqo.missing_features(
+          ${JSON.stringify({...doc,...change})}::jsonb, ARRAY['files','new_session','native_resume'],false) AS missing`.execute(admin);
+        assert.deepEqual(check.rows[0]?.missing,allowed?['files','native_resume']:['files','native_resume','new_session']);
+      }
+    });
     const legacy = await registerFixture(ownerUrl, {harness_release_id:randomUUID(),adapter_release_id:randomUUID(),
       image_digest:'sha256:'+'a'.repeat(64)}, 'dedicated');
     await sql`INSERT INTO harniqo.hermes_execution_bindings
@@ -122,6 +132,32 @@ test('PostgreSQL 17 stores one authorized command and rolls back the whole faile
       expected, { ...expected, id: secondDeployment, name: 'Hermes 2', session_id: secondSession },
     ]);
     assert.deepEqual(await listRunTargets(runtime, other), []);
+    await t.test('operator pins an external plugin release, then the authorized desktop can submit',async()=>{
+      const sid=randomUUID(),dep=randomUUID(),rid=randomUUID(),release=randomUUID(),target=randomUUID();
+      await sql`INSERT INTO harniqo.run_targets
+        (organization_id,project_id,principal_id,session_id,workspace_id,deployment_id,deployment_name,harness,
+         deployment_revision_id,configuration_revision_id,input_snapshot_id,budget_policy_id,execution_target_id,enabled)
+        SELECT organization_id,project_id,principal_id,${sid},gen_random_uuid(),${dep},'Sample','plugin-lab-new',
+        ${rid},configuration_revision_id,input_snapshot_id,budget_policy_id,${target},true
+        FROM harniqo.run_targets WHERE session_id=${session}`.execute(admin);
+      await sql`INSERT INTO harniqo.hermes_execution_bindings
+        (organization_id,project_id,principal_id,execution_target_id,deployment_revision_id,workspace_id,
+          runtime_instance_id,harness_release_id,platform_epoch,instance_generation,enabled)
+        SELECT organization_id,project_id,principal_id,execution_target_id,deployment_revision_id,workspace_id,
+          gen_random_uuid(),${release},gen_random_uuid(),1,true FROM harniqo.run_targets WHERE session_id=${sid}`.execute(admin);
+      await registerFixture(ownerUrl,{harness_release_id:release,adapter_release_id:randomUUID(),
+        image_digest:'sha256:'+'e'.repeat(64)},'external',[scope.organizationId,scope.projectId,sid,rid],'plugin-lab-new');
+      assert.equal((await listRunTargets(runtime!,scope)).find(d=>d.id===dep)?.harness,'plugin-lab-new');
+      assert.deepEqual(await listRunTargets(runtime!,other),[]);
+      await assert.rejects(acceptRun(runtime!,scope,sid,randomUUID(),{...request,deployment_revision_id:rid,
+        required_capabilities:['native_resume']},async()=>assert.fail('resume admitted')),{code:'CAPABILITY_UNSUPPORTED'});
+      let submitted=false;
+      await acceptRun(runtime!,scope,sid,randomUUID(),{...request,deployment_revision_id:rid},async(_tx,run)=>{
+        assert.equal(run.target.execution_target_id,target);
+        submitted=true;
+      });
+      assert.ok(submitted);
+    });
     let reservations = 0;
     const reserveAndEnqueue: Parameters<typeof acceptRun>[5] = async (tx, run) => {
       reservations++;

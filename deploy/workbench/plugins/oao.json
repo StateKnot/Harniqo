@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "plugin-oao",
+  "version": "1.0.0",
+  "protocol": "oao",
+  "path": "/v1/projects/REPLACE/sessions",
+  "health": "/v1/projects/REPLACE/agents",
+  "agentVersionId": "REPLACE"
+}

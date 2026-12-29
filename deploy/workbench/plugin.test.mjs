@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {readdir,readFile,mkdtemp,mkdir,writeFile,chmod,realpath,rm} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+import test from 'node:test';
+import {isHarness,harnessLabel} from '../../packages/client/harness-id.ts';
+import {bindingKeys,parseWorkerTarget} from '../../apps/control-plane/workbench-worker/managed-targets.ts';
+import {loadHermesConnector} from '../../apps/control-plane/workbench-connector/index.ts';
+import {connectorPaths} from '../../apps/control-plane/workbench-connector/protocol.ts';
+import {openHermesConnector} from '../../apps/runner/hermes-connector/index.ts';
+import {externalPlugin} from '../../apps/runner/hermes-connector/external-plugin.ts';
+import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
+import {parseManifest,decode,payload} from '../../packages/adapters/plugin/protocol.ts';
+import {connectPlugin,publish} from './dedicated-provision.mjs';
+import {invocation} from './cli-provider.mjs';
+
+const custom={schema:1,id:'plugin-lab-new',version:'1.0.0',path:'/ask',health:'/health',protocol:'json',
+  body:{question:'$prompt',session:'$session',run:'$run'},result:'answers.0.text'};
+const sse=(...frames)=>frames.map(f=>'data: '+JSON.stringify(f)+'\r\n\r\n').join('');
+async function fixture(t) {
+  const root=await realpath(await mkdtemp(join(tmpdir(),'harniqo-plugin-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  return root;
+}
+async function serve(t,handler,port) {
+  const server=createServer(handler);
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  return 'http://127.0.0.1:'+port;
+}
+async function inspect(adapter,id,session) {
+  for (let i=0;i<100;i++) {
+    const run=await adapter.inspect(id,session);
+    if (run.status!=='running') return run;
+    await delay(15);
+  }
+  assert.fail('unresolved turn');
+}
+
+test('all bundled recipes serialize user data once and read only a terminal answer',async()=>{
+  const ids=new Set();
+  for (const file of await readdir(new URL('./plugins/',import.meta.url))) {
+    const manifest=parseManifest(JSON.parse(await readFile(new URL('./plugins/'+file,import.meta.url))));
+    assert.equal(manifest.id,'plugin-'+file.slice(0,-5));assert.ok(!ids.has(manifest.id));ids.add(manifest.id);
+    const prompt='--option 中文 $run',request=payload(manifest,prompt,'s','r');
+    assert.ok(JSON.stringify(request).includes(prompt));
+    let body;
+    switch(manifest.protocol) {
+      case 'oao':assert.equal(request.initialMessage,prompt);continue;
+      case 'ag-ui':
+        body=sse({type:'RUN_STARTED',threadId:'s',runId:'r'},
+          {type:'TEXT_MESSAGE_START',messageId:'m',role:'assistant'},
+          {type:'TEXT_MESSAGE_CONTENT',messageId:'m',delta:'ok'},
+          {type:'TEXT_MESSAGE_END',messageId:'m'},
+          {type:'RUN_FINISHED',threadId:'s',runId:'r'});
+        assert.throws(()=>decode(manifest,body,'another','s')); break;
+      case 'dify-stream':body=sse({event:'agent_message',answer:'ok'},{event:'message_end'});break;
+      case 'trueforge':body=sse({type:'turn.created'},{type:'model.message.delta',thread_id:'main',content:'ok'},
+        {type:'turn.done',state:{status:'done'}});break;
+      case 'letta':body=JSON.stringify({messages:[{message_type:'assistant_message',content:'ok'}]});break;
+      case 'langgraph':body=JSON.stringify({messages:[{type:'ai',content:'ok'}]});break;
+      case 'json':
+        if (request.driver) {
+          const profile=JSON.parse(await readFile(new URL('./cli-profiles/'+file,import.meta.url)));
+          assert.equal(profile.id,request.driver);
+          const cmd=invocation(profile,prompt);
+          assert.ok(!cmd.args.includes(prompt));
+          assert.ok([cmd.stdin,...cmd.args].some(item=>item.endsWith(prompt)));
+        }
+        body=JSON.stringify({text:'ok',output:'ok',choices:[{message:{content:'ok'}}]});break;
+    }
+    assert.equal(decode(manifest,body,'r','s'),'ok');
+    assert.throws(()=>decode(manifest,body.slice(0,body.length/2),'r','s'));
+  }
+  assert.ok(ids.size>=26);
+});
+
+test('registration rejects path escapes, file and process privileges and malformed IDs',()=>{
+  for (const id of ['x','plugin-','plugin-x/../admin','plugin-constructor.','plugin-x--y','plugin-'+'x'.repeat(43)]) {
+    assert.equal(isHarness(id),false);
+    assert.throws(()=>connectorPaths(id));
+  }
+  assert.equal(harnessLabel(custom.id),'插件 · lab-new');
+  assert.throws(()=>connectorPaths(custom.id,true));
+  for (const patch of [{path:'//outside'},{health:'/../private'},{path:'/x%2fy'},{auth:'command'},
+    {origin:'https://outside'},{command:'x'},{body:{prompt:'$env'}},{result:'__proto__'}])
+    assert.throws(()=>parseManifest({...custom,...patch}));
+});
+
+test('a new manifest connects, publishes and executes a text turn over mutual TLS without a registry edit',async t=>{
+  const root=await fixture(t);
+  const put=(name,data)=>writeFile(join(root,name),data,{mode:0o600});
+  const json=async name=>JSON.parse(await readFile(join(root,name)));
+  const secret=randomUUID();let posts=0;
+  const nativeOrigin=await serve(t,async(req,res)=>{
+    assert.equal(req.headers.authorization,'Bearer '+secret);
+    if (req.url==='/health') return res.end('ok');
+    assert.equal(req.url,'/ask');posts++;
+    let raw='';for await(const ch of req) raw+=ch;
+    const body=JSON.parse(raw);
+    assert.equal(body.session,profile.sessionId);assert.equal(body.question,'汇总 55+60');
+    assert.equal(body.run,req.headers['idempotency-key']);
+    res.end(JSON.stringify({answers:[{text:'115'}]}));
+  },10083);
+  const openssl=(...args)=>execFileSync(process.env.HARNIQO_TEST_OPENSSL??'openssl',args,{cwd:root,stdio:'ignore'});
+  openssl('req','-new','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes',
+    '-subj','/CN=test','-days','1','-keyout','ca.key','-out','ca.pem','-addext','basicConstraints=critical,CA:TRUE');
+  await put('ext','subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n');
+  for (const name of ['connector','worker']) {
+    openssl('req','-new','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-subj','/CN='+name,
+      '-keyout',name+'.key','-out','req');
+    openssl('x509','-req','-in','req','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-extfile','ext','-out',name+'.pem');
+  }
+  for (const name of ['ca.pem','worker.pem','connector.pem']) await chmod(join(root,name),0o600);
+  const profile={...Object.fromEntries(bindingKeys.filter(k=>k!=='instanceGeneration').map(k=>[k,randomUUID()])),
+    sessionId:randomUUID(),deploymentId:randomUUID(),inputSnapshotId:randomUUID(),name:'test',harness:custom.id};
+  await put('seed-input.json',JSON.stringify({profile,identities:[{issuer:'https://example.invalid',subject:'subject',
+    principalId:profile.principalId,canRead:true,canSubmit:true}],budget:{organizationRunLimit:2,projectRunLimit:2,concurrentLimit:1}}));
+  await put('native-api-token',secret);
+  const manifestSha256=createHash('sha256').update(JSON.stringify(custom)).digest('hex');
+  await put('deployment.json',JSON.stringify({nativeOrigin,connectorPort:10084,manifestSha256}));
+  await put('plugin.json','{}');await assert.rejects(connectPlugin(root),/PLUGIN_PIN/);
+  await put('plugin.json',JSON.stringify(custom));await connectPlugin(root);
+  const config=await json('connector.json'),target=await json('worker-target.json');
+  assert.equal(config.modelKeyFile,config.nativeTokenFile);
+  assert.throws(()=>parseWorkerTarget({...target,outputApproval:true}));
+  const options={manifest:config.plugin,origin:nativeOrigin,token:secret,stateDirectory:config.stateDirectory,
+    sensitive:x=>x.includes(secret),sessionId:config.pluginSessionId};
+  const adapter=new PluginAdapter(options);
+  const authority=externalPlugin(adapter);
+  const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
+  const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
+    stateDirectory:config.stateDirectory,hermes:adapter,harness:custom.id,authority});
+  const identity={...target.binding,attemptId:randomUUID(),inputSnapshotId:profile.inputSnapshotId,runId:randomUUID(),
+    commandId:randomUUID(),leaseGeneration:1,nativeSessionId:'plugin:'+profile.sessionId};
+  const input={nativeSessionId:identity.nativeSessionId,text:'汇总 55+60',idempotencyKey:identity.attemptId};
+  try {
+    const registry=join(root,'registry');
+    await mkdir(registry,{mode:0o700});
+    await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
+    assert.equal((await publish(custom.id,root,registry)).registered,true);
+    const open=await loadHermesConnector(target),signal=AbortSignal.timeout(7000);
+    assert.equal(await open({...identity,nativeSessionId:'plugin:'+randomUUID()},signal),null);
+    const exec=await open(identity,signal);assert.ok(exec);
+    await exec.hermes.attach(identity.nativeSessionId,undefined,signal);
+    const {nativeRunId}=await exec.hermes.start(input,signal);
+    await assert.rejects(exec.hermes.start(input,signal),/access_denied/);
+    const sha=createHash('sha256').update(JSON.stringify([input.nativeSessionId,input.text,input.idempotencyKey])).digest('hex');
+    assert.deepEqual(await open.lookupStart(identity,sha,signal),{nativeRunId});
+    const run=await inspect(exec.hermes,nativeRunId,input.nativeSessionId);
+    assert.equal(run.output,'115');
+    assert.equal(await exec.hermes.readReply(run,signal),'115');
+    assert.equal((await exec.confirmTerminal(nativeRunId,signal)).writerExited,true);
+  } finally {await service.close();await authority.close();}
+  const restored=new PluginAdapter(options);
+  try {
+    assert.equal((await restored.start(input)).replayed,true);
+    await assert.rejects(restored.start({...input,text:'different'}),/conflict/);
+    assert.equal(posts,1);
+  } finally {await restored.close();}
+});
+
+test('secret echo fails closed and an ambiguous upstream reply cannot authorize a second POST or stop proof',async t=>{
+  const root=await fixture(t),secret=randomUUID();let posts=0;
+  const origin=await serve(t,(req,res)=>{
+    posts++;
+    if (posts===1) res.end(JSON.stringify({answers:[{text:secret}]}));
+    else {res.writeHead(307,{location:'/redirected'});res.end();}
+  },10082);
+  const a=new PluginAdapter({manifest:custom,sessionId:randomUUID(),token:secret,sensitive:s=>s.includes(secret),stateDirectory:root,origin});
+  const nativeSessionId=a.nativeSessionId;
+  try {
+    for (const expected of ['failed','unknown']) {
+      const attemptId=randomUUID(),input={nativeSessionId,idempotencyKey:attemptId,text:'test'};
+      const {nativeRunId}=await a.start(input);
+      const result=await inspect(a,nativeRunId,nativeSessionId);
+      assert.equal(result.status,expected);
+      assert.ok(!JSON.stringify(result).includes(secret));
+      if (expected==='unknown') {
+        assert.equal(await externalPlugin(a).requestStop({nativeSessionId,attemptId},nativeRunId,AbortSignal.timeout(1000)),null);
+        await assert.rejects(a.start({...input,idempotencyKey:randomUUID()}),/unavailable/);
+      }
+    }
+    assert.equal(posts,2);
+  } finally {await a.close();}
+});
+
+test('OAO polls a single durable run, validates the cursor and reads the final assistant message',async t=>{
+  const root=await fixture(t),token=randomUUID(),id=randomUUID(),project=randomUUID();
+  let posts=0,reads=0;
+  const origin=await serve(t,(req,res)=>{
+    assert.equal(req.headers.authorization,'Bearer '+token);
+    const base='/v1/projects/'+project;
+    if (req.method==='POST') {
+      posts++;assert.equal(req.url,base+'/sessions');res.statusCode=202;
+      res.end(JSON.stringify({latestRunId:id,run:{id}}));return;
+    }
+    const run=base+'/runs/'+id;
+    if (req.url===run) res.end(JSON.stringify({id,state:reads++?'completed':'running'}));
+    else if (req.url===run+'/messages') res.end(JSON.stringify({data:[{role:'user',content:'q'}],pageInfo:{hasMore:true,nextCursor:'a&b'}}));
+    else {
+      assert.equal(req.url,run+'/messages?cursor=a%26b');
+      res.end(JSON.stringify({data:[{role:'assistant',content:'answer',runId:id}],pageInfo:{hasMore:false}}));
+    }
+  },10091);
+  const manifest={schema:1,id:'plugin-oao',version:'1.0.0',protocol:'oao',path:'/v1/projects/'+project+'/sessions',
+    agentVersionId:randomUUID(),health:'/health'};
+  const adapter=new PluginAdapter({manifest,origin,sessionId:randomUUID(),token,stateDirectory:root,sensitive:()=>false});
+  try {
+    const {nativeSessionId}=adapter;
+    const {nativeRunId}=await adapter.start({nativeSessionId,idempotencyKey:randomUUID(),text:'q'});
+    const result=await inspect(adapter,nativeRunId,nativeSessionId);
+    assert.equal(result.output,'answer');assert.equal(posts,1);assert.equal(reads,2);
+  } finally {await adapter.close();}
+});
+
+test('public Harness RPC waits for a matching idle end_turn and ignores thought chunks',async()=>{
+  const {EventEmitter}=await import('node:events');
+  const {turn}=await import('./tencent-turn.mjs');
+  for (const stopReason of ['end_turn','cancelled']) {
+    const sent=[],ws=Object.assign(new EventEmitter(),{send:line=>sent.push(JSON.parse(line)),terminate(){}});
+    const pending=turn(ws,'input');
+    const frame=m=>ws.emit('message',Buffer.from(JSON.stringify({jsonrpc:'2.0',...m})));
+    const update=u=>frame({method:'session/update',params:{sessionId:'s',update:u}});
+    ws.emit('open');
+    frame({id:1,result:{protocolVersion:1}});frame({id:2,result:{sessionId:'s'}});frame({id:3,result:{}});
+    assert.deepEqual(sent.map(m=>m.method),['initialize','initialized','session/new','session/prompt']);
+    assert.equal(sent[3].params.prompt[0].text,'input');
+    update({sessionUpdate:'state_update',state:'running'});
+    update({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'ignore'}});
+    update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'ok'}});
+    update({sessionUpdate:'state_update',state:'idle',stopReason});
+    if (stopReason==='end_turn') assert.equal(await pending,'ok');
+    else await assert.rejects(pending,/unverified/);
+  }
+});

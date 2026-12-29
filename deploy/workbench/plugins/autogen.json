@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "plugin-autogen",
+  "version": "1.0.0",
+  "protocol": "json",
+  "path": "/turns",
+  "health": "/health",
+  "body": {
+    "prompt": "$prompt",
+    "run": "$run",
+    "session": "$session",
+    "driver": "autogen"
+  },
+  "result": "output"
+}

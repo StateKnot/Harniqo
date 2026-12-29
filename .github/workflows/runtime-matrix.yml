@@ -59,7 +59,7 @@ jobs:
           node scripts/release/support.mjs --check
           node --test scripts/release/drill.test.mjs
       - name: Hermes, OpenClaw, OpenCode, Octop and shared fault cases
-        run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/{runtime-matrix,opencode-model-guard,openclaw-model-guard,openclaw-provision}.test.mjs scripts/qualification/evaluation/check-scale.test.mjs
+        run: node --test --test-concurrency=1 packages/adapters/hermes/adapter.test.ts apps/runner/hermes-connector/{openclaw,opencode,octop}.test.ts apps/runner/hermes-connector/{index,terminal-recovery,files-lifecycle}.test.ts deploy/workbench/{plugin,runtime-matrix,opencode-model-guard,openclaw-model-guard,openclaw-provision}.test.mjs scripts/qualification/evaluation/check-scale.test.mjs
       - name: PostgreSQL dispatch, stop and event replay races
         env:
           HARNIQO_TEST_POSTGRES_URL: postgresql://postgres:fixture@127.0.0.1:10083/harniqo_workbench_execution_test

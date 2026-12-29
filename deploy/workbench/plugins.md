@@ -1,0 +1,122 @@
+# 安装外部 Harness 插件
+
+Harniqo 在预览分支提供四个原生驱动和两类外部插件。服务端注册一个授权部署后，桌面客户端在 **指令 → Harness 部署** 中显示部署名和插件名。选择它，输入文本并发送。操作历史仍由 Harniqo 保存。账号只能看到项目授权的部署。
+
+原生驱动保留各自的会话、工具、文件和停止语义。外部插件 v1 只声明 `new_session`，用于单轮文本任务。每个账号和部署使用独立上游资源。让另一个人使用时重新分配独立实例、凭据、目录和会话。切勿将同一上游会话跨项目复用。需要附件、审批、强停止、原生续聊、精确计费或记忆隔离的任务不能据此通过准入。对比或批测还需要独立的候选配置、容量和对应证据。
+
+## 当前验证范围
+
+- 已用新增的非内置 ID 测试桌面目录与发指令、回执恢复、PostgreSQL 17 注册与准入、双向 TLS 连接器和实际 HTTP 收发。测试服务提供受控回答。
+- Pi 1.12.0 的真实 CLI 在本地模型固定响应下完成了单轮收发。其他模板通过协议或参数测试，尚未逐个完成真实上游、云端隔离和安装版验收。模板能被解析也不意味着目标服务已配置。
+- [原生驱动及其证据要求](runtime-catalog.md)独立维护。工程预览不构成正式发行承诺。
+
+## 选择插件
+
+下表是可复制、修改和固定摘要的服务器模板。按部署版本核对路由、鉴权、健康检查和输入输出。把所有 `REPLACE` 换成实际值。`health` 必须是同一来源、无写入的 GET 路由。服务没有合适路由时，由提供方在自己的受控网关提供。服务注册不会启动、修改或下载第三方 Harness。
+
+| HTTP 服务 | 模板 | 部署条件或上游接口 |
+| --- | --- | --- |
+| Dify | [dify](plugins/dify.json) | [应用 API](https://docs.dify.ai/en/api-reference/guides/get-started)，Chatflow 或 Agent，SSE 结束事件 |
+| Letta | [letta](plugins/letta.json) | [Agent messages](https://docs.letta.com/api/resources/agents/subresources/messages/methods/create)，独立 Agent ID |
+| LangGraph 与 deepagents | [langgraph](plugins/langgraph.json) | [Agent Server](https://docs.langchain.com/langsmith/agent-server) 的 runs/wait，配置 assistant 或图名称 |
+| Mastra | [mastra](plugins/mastra.json) | [Agent](https://mastra.ai/reference/agents/agent) 的 generate 路由，返回 text |
+| Haystack | [haystack](plugins/haystack.json) | [Hayhooks](https://github.com/deepset-ai/hayhooks/blob/main/docs/features/openai-compatibility.md) 发布的实际 Agent pipeline 名称 |
+| TrueForge | [trueforge](plugins/trueforge.json) | [独立会话](https://github.com/truefoundry/trueforge/blob/main/docs/api/use-agent.mdx)，等待主线程 turn.done |
+| OAO | [oao](plugins/oao.json) | [HTTP API](https://github.com/vectrix-ai/oao/blob/main/docs/reference/http-api.mdx)，替换项目及 Agent 版本 UUID，轮询同一 Run 并分页取最终消息 |
+| SOAT | [soat](plugins/soat.json) | [Agent generation](https://soat.ttoss.dev/docs/modules/agents)，固定 agent ID 并使用 wait=true |
+| Strands | [strands](plugins/strands.json) | [AG-UI 服务](https://github.com/ag-ui-protocol/ag-ui/tree/main/integrations/aws-strands) |
+| AG2 | [ag2](plugins/ag2.json) | [AG-UI 适配器](https://docs.ag2.ai/docs/user-guide/ag-ui/overview/) |
+| CrewAI | [crewai](plugins/crewai.json) | 自托管的 [AG-UI](https://docs.ag-ui.com/concepts/events) 兼容路由 |
+| tRPC-Agent | [trpc-agent](plugins/trpc-agent.json) | [Go AG-UI 服务](https://trpc-group.github.io/trpc-agent-go/agui/) |
+| Microsoft Agent Framework | [agent-framework](plugins/agent-framework.json) | [AG-UI 服务](https://github.com/microsoft/agent-framework/tree/main/dotnet/src/Microsoft.Agents.AI.AGUI)，单独列出 |
+
+AG-UI 需要可直接接收 RunAgentInput 并输出标准 SSE 的服务。仅安装一个开发库或配置一个模型端点无法接收这里的任务。按实际服务改 path 和 health。每个部署只用一种协议。
+
+| 进程插件 | 模板 | 提供方需要准备 |
+| --- | --- | --- |
+| DeepSeek Harness | [dsh](plugins/dsh.json) | [headless profile](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) |
+| 腾讯 agent-harness | [tencent-harness](plugins/tencent-harness.json) | [独立 JSON-RPC 进程](https://www.npmjs.com/package/@tencent-ai/agent-harness)，见下文 |
+| OpenWorkBuddy | [openworkbuddy](plugins/openworkbuddy.json) | [社区 CLI](https://github.com/CatCatUncle/openworkbuddy/blob/main/README.en.md) 的安静模式。自行核对[上游授权](https://github.com/CatCatUncle/openworkbuddy/blob/main/COMMERCIAL-LICENSE.md)，不随 Harniqo 分发 |
+| OpenHarness | [openharness](plugins/openharness.json) | [oh 单轮输出](https://github.com/HKUDS/OpenHarness) |
+| Pi | [pi](plugins/pi.json) | [Pi](https://github.com/earendil-works/pi) 的 print 模式 |
+| CoPaw / QwenPaw | [copaw](plugins/copaw.json) | [agents chat](https://github.com/agentscope-ai/QwenPaw/blob/main/website/public/docs/cli.en.md)，在提供方进程配置中填入两个 Agent ID |
+| OpenHands | [openhands](plugins/openhands.json) | [headless CLI](https://github.com/OpenHands/OpenHands-CLI) |
+| Goose | [goose](plugins/goose.json) | [goose run](https://github.com/aaif-goose/goose/blob/main/documentation/docs/guides/goose-cli-commands.md) |
+| Cline | [cline](plugins/cline.json) | [CLI](https://github.com/cline/cline/blob/main/apps/cli/README.md)，关闭自动批准，仅限不需要审批的任务 |
+| Aider | [aider](plugins/aider.json) | [单次消息](https://aider.chat/docs/config/options.html)，关闭自动提交 |
+| Kilo Code | [kilo-code](plugins/kilo-code.json) | [kilo run](https://kilo.ai/docs/code-with-ai/platforms/cli) |
+| AutoGen | [autogen](plugins/autogen.json) | 已配置的 [AgentChat](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/agents.html) 实例 |
+| Semantic Kernel | [semantic-kernel](plugins/semantic-kernel.json) | 有 get_response 方法的 Python ChatCompletionAgent |
+
+WebArena、OSWorld、τ-bench、AgentBench、AgentCompass、MASEval、Kensa、PawBench、ClawBench、Arnes、Harness2、WorkBuddy-Bench 属于评测环境、数据集或评测工具。OpenLIT 和 ProofAgent 属于观测或专项评测。这里保留调研分类，未声明已导入这些基准。Open Design 是产品设计参考。
+
+## 从现有服务注册一个部署
+
+1. 使用 [工作台部署指南](README.md) 的私有目录、Node 版本和数据库迁移流程。准备一个新的专属部署目录 `$root`，目录 0700、配置和私钥 0600。服务和 Worker 各用独立证书，沿用 [OpenCode 外部连接器的证书布局](opencode.md)。准备 `ca.pem`、`connector.pem`、`connector.key`、`worker.pem`、`worker.key`。服务端证书包含 127.0.0.1。
+2. 用新的 Session、运行实例和版本 UUID 创建 `seed-input.json`，结构与工作台 seed 相同。`profile.harness` 与模板 id 一致，不填 outputApproval。准备 `native-api-token` 文件。服务方如有额外挂载的模型凭据，使用 `model-api-key` 保护回复，外部服务调用方无需复制上游模型密钥。
+3. 复制清单，调整服务路由和标识，检查摘要。只使用自己信任的上游。清单不含密钥或服务器来源。
+
+```sh
+umask 077
+node deploy/workbench/plugin.mjs list
+install -m 600 deploy/workbench/plugins/pi.json "$root/plugin.json"
+node deploy/workbench/plugin.mjs check "$root/plugin.json"
+```
+
+把输出中的 manifestSha256 和提供方地址写入 `$root/deployment.json`。以下端口仅为局域网开发配置的示例。明文上游限同机回环，异机上游使用受信的 HTTPS。桌面端的控制面发现保持支持 HTTP 与 HTTPS。
+
+```json
+{
+  "nativeOrigin": "http://127.0.0.1:10082",
+  "connectorPort": 10083,
+  "manifestSha256": "REPLACE"
+}
+```
+
+4. 在暂停任务准入时执行以下步骤。`$private` 是工作台私有引导目录，`$targets` 是 Worker 的私有目标目录。首次 connect 固定清单、身份和端口，生成 seed.json、connector.json、worker-target.json 及独立账本目录。已有目录不会被覆盖。
+
+```sh
+node deploy/workbench/plugin.mjs connect "$root"
+node deploy/workbench/bootstrap.mjs "$private" "$root/seed.json"
+```
+
+5. 按[运行时证据规范](runtime-catalog.md#register-evidence)为自己的上游版本、镜像、适配器和已验证任务创建 release.json 和报告。只允许 `stage=preview`、`integration_mode=external_native`、`profile=external`、`stop_guarantee=none`。只标记已有证据的 `new_session` 为 supported。`harness_release_id` 与 seed 的 harnessReleaseId 匹配。`$release` 是本次声明的 id，`$revision` 是部署版本 ID。由服务管理器启动连接器并保留进程。
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime import "$private/catalog/release.json"
+node deploy/workbench/bootstrap.mjs "$private" runtime connect-external "$org" "$project" "$session" "$revision" "$release"
+HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/main.ts
+```
+
+6. 在另一个进程执行 `node deploy/workbench/plugin.mjs publish "$root" "$targets"`。确认 Worker 已获得目标、健康租约有效、项目准入已恢复，再刷新桌面工作台。更新或回滚要新建部署并切换，保留旧账本。禁止将账本迁移到其他账号。
+
+## 进程型提供方
+
+仅在提供方预先隔离的非 root 沙箱中运行 [cli-provider.mjs](cli-provider.mjs)。每个部署单独分配工作目录、资源限额、网络出口和最小工具权限，连接器需能访问其回环服务。不要把项目源码、控制面目录或主机容器套接字挂到 Agent 的可写工作区。提供方负责隔离和进程回收。Harniqo 不会替外部服务创建沙箱。每次进程退出时标准输出必须只有答案，进度写到标准错误。
+
+```sh
+node deploy/workbench/cli-provider.mjs pi /run/harniqo/provider-token 10082
+```
+
+提供方令牌与连接器的 native-api-token 一致。程序读取受信的[进程配置](cli-profiles/)，一次接受一条任务。命令和参数由提供方安装，客户端只发送文本。腾讯模板要在沙箱中安装 `/opt/harniqo/tencent-turn.mjs`、锁定的 ws 8.x 依赖及独立的已登录 [agent-harness 0.1.6](https://www.npmjs.com/package/@tencent-ai/agent-harness/v/0.1.6)，使用仅当前用户可访问的 `/run/harniqo/agent-harness.sock`。它等待 ACP v2 前台完成事件。交互式审批和额外授权请求不会自动同意。此接入不包括腾讯托管产品。
+
+AutoGen 和 Semantic Kernel 模板需要提供方在 `/opt/harniqo/` 安装 [sdk-turn.py](sdk-turn.py) 及受信的 `harniqo_deployment.py`，后者导出无参数的 `create_agent()`，返回已配好模型、工具与权限的实例。进程在当前任务结束后退出。模型和工具的配置归提供方所有。
+
+## 自定义协议
+
+对于同步 JSON API，只需提供新清单即可注册。示例读取 `answers` 中第一项的 `text`。替换只发生在完整的 JSON 值位置，支持 `$prompt`、`$session` 和 `$run`。模板不执行表达式。服务鉴权默认使用 Bearer，另可指定 `"auth":"x-api-key"`。固定查询选项 `"wait":true` 用于等待同步生成。需要新的传输协议时，提供方可以用专用桥接服务将任务转换为这个接口。
+
+```json
+{
+  "schema": 1,
+  "id": "plugin-my-agent",
+  "version": "1.0.0",
+  "protocol": "json",
+  "health": "/health",
+  "path": "/ask",
+  "body": {"question": "$prompt", "session": "$session", "run": "$run"},
+  "result": "answers.0.text"
+}
+```
+
+服务端对每次执行先记录再下发，响应按大小、终态和凭据回显检查。超时、重定向、响应截断或进程重启可能留下 unknown。连接器拒绝重复下发或声称强停止。先由提供方核对原任务及副作用，必要时停止上游并建立新部署，保留原始证据。

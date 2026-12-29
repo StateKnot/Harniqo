@@ -1,0 +1,9 @@
+{
+  "id": "openharness",
+  "argv": [
+    "oh",
+    "-p",
+    "$prompt"
+  ],
+  "stdin": false
+}

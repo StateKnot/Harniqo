@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "plugin-trueforge",
+  "version": "1.0.0",
+  "protocol": "trueforge",
+  "path": "/api/v1/sessions/REPLACE/turns",
+  "health": "/api/v1/sessions/REPLACE"
+}

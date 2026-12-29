@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "plugin-mastra",
+  "version": "1.0.0",
+  "protocol": "json",
+  "path": "/api/agents/REPLACE/generate",
+  "health": "/api/agents",
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "$prompt"
+      }
+    ]
+  },
+  "result": "text"
+}

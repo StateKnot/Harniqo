@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { HARNESS_LABELS } from '../shared/interface';
+import { harnessLabel } from '../shared/interface';
 import { useTaskCapabilities } from './runtime-catalog';
 import type { RequiredCapability, BranchFile, BranchRef, BranchRequest, HarnessDeployment, SessionBranch } from '../shared/interface';
 import { PageButtons, usePages } from './directory-pages';
@@ -15,7 +15,7 @@ const unavailable = () => ({ ok: false, error: 'business_unavailable' }) as cons
 
 function route(item: BranchRef) {
   return item.sourceHarness && item.targetHarness
-    ? HARNESS_LABELS[item.sourceHarness] + ' → ' + HARNESS_LABELS[item.targetHarness] : '会话分支';
+    ? harnessLabel(item.sourceHarness) + ' → ' + harnessLabel(item.targetHarness) : '会话分支';
 }
 
 function Directory({ root, branch, select, disabled, message }: Props) {
@@ -92,11 +92,11 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
       <select value={destination} disabled={disabled} onChange={e => { setDestination(e.currentTarget.value); setChecked([]); setIssue(undefined); }}>
         {!target && <option value="" disabled>选择可用部署</option>}
         {candidates.map(item =>
-          <option key={item.id} value={item.id} disabled={!!reason(item)}>{item.name} · {HARNESS_LABELS[item.harness]}{reason(item) && ' · ' + reason(item)}</option>)}
+          <option key={item.id} value={item.id} disabled={!!reason(item)}>{item.name} · {harnessLabel(item.harness)}{reason(item) && ' · ' + reason(item)}</option>)}
       </select>
     </label>
     {!candidates.some(item => !reason(item)) && <p>本项目暂无可用目标。请选择允许新建分支的部署，或准备其他 Harness 的独立新会话。</p>}
-    {target && !reason(target) && <p>{HARNESS_LABELS[root.harness]} → {HARNESS_LABELS[target.harness]} · {reserve
+    {target && !reason(target) && <p>{harnessLabel(root.harness)} → {harnessLabel(target.harness)} · {reserve
       ? '将预留该部署从未执行过的独立会话。预留后只能用于本次交接。' : '将新建独立工作区和会话。'}</p>}
     {eligible && <>
       {!checks.data ? <p role="status">正在核对目标能力…</p>

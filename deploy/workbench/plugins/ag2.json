@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "plugin-ag2",
+  "version": "1.0.0",
+  "protocol": "ag-ui",
+  "path": "/ag-ui",
+  "health": "/health"
+}

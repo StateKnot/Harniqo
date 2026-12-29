@@ -1,0 +1,15 @@
+{
+  "id": "copaw",
+  "argv": [
+    "qwenpaw",
+    "agents",
+    "chat",
+    "--agent-id",
+    "REPLACE_SENDER",
+    "--to-agent",
+    "REPLACE_RECEIVER",
+    "--text",
+    "$prompt"
+  ],
+  "stdin": false
+}

@@ -1,3 +1,4 @@
+import { type HarnessId } from '../../../packages/client/harness-id.ts';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
@@ -16,7 +17,7 @@ export { HermesConnectorError } from './protocol.ts';
 
 export type HermesConnectorOptions = {
   outputApproval?:true;
-  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness?: HarnessId;
   origin: string;
   ca: Buffer;
   cert: Buffer;
@@ -26,7 +27,7 @@ export type HermesConnectorOptions = {
 
 export type HermesConnectorFiles = {
   outputApproval?:true;
-  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness?: HarnessId;
   origin: string;
   caFile: string;
   certFile: string;

@@ -1,3 +1,4 @@
+import { isPluginHarness, type HarnessId } from '../../../packages/client/harness-id.ts';
 import { containsSecret, CredentialOutput, protectPage, type OutputSecrets } from './output-credentials.ts';
 import { ConnectorFiles, hermesFileContext } from './files.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -48,7 +49,7 @@ export type ConnectorAuthority = {
 };
 
 export type HermesConnectorOptions = {
-  harness?: 'hermes'|'openclaw'|'opencode'|'octop';
+  harness?: HarnessId;
   tls: { key: string | Buffer; cert: string | Buffer; ca: string | Buffer };
   controllerFingerprint256: string;
   binding: ConnectorBinding;
@@ -139,6 +140,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   if (options.harness==='octop' && !options.hermes.nativeSessionId?.startsWith('octop:')) {
     throw new HermesConnectorError('invalid_configuration');
   }
+  if (isPluginHarness(options.harness) && options.workspaceDirectory) throw new HermesConnectorError('invalid_configuration');
   const outputApproval=options.hermes.outputApproval===true;
   if (outputApproval && ((options.harness!=='openclaw' && options.harness!=='opencode' && options.harness!=='octop') || !options.hermes.approvedFile || !options.hermes.respondApproval
     || !options.authority.authorizeInteraction)) throw new HermesConnectorError('invalid_configuration');
@@ -220,7 +222,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   let closing: Promise<void> | undefined;
 
   const bound = (assignment: AssignmentIdentity) =>
-    (options.harness!=='octop' || assignment.nativeSessionId===options.hermes.nativeSessionId) &&
+    ((options.harness!=='octop' && !isPluginHarness(options.harness)) || assignment.nativeSessionId===options.hermes.nativeSessionId) &&
     (Object.keys(binding) as (keyof ConnectorBinding)[]).every(key => key === 'inputSnapshotId' || assignment[key] === binding[key]);
   async function reclaimFiles(assignment: AssignmentIdentity, signal: AbortSignal): Promise<boolean> {
     if (!files || !bound(assignment)) return false;
@@ -301,7 +303,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
     }
     // Never admit or renew execution during a receipt lookup.
     if (message.operation === 'lookup_start') {
-      if ((options.harness==='openclaw' || options.harness==='opencode' || options.harness==='octop') && options.hermes.recoverStart && completed?.phase==='starting'
+      if ((options.harness==='openclaw' || options.harness==='opencode' || options.harness==='octop' || isPluginHarness(options.harness)) && options.hermes.recoverStart && completed?.phase==='starting'
         && completed.startHash===message.payload.requestSha256 && !completed.stopRequested && !completed.nativeRunId) {
         const expiry=await grantExpiry(assignment,signal,true);
         if (expiry===undefined) throw new HermesConnectorError('access_denied');
@@ -602,7 +604,7 @@ export function openHermesConnector(options: HermesConnectorOptions): HermesConn
   });
   const components = {
     agent: component('execution_agent', new URL(import.meta.url)),
-    adapter: component('adapter', new URL(`../../../packages/adapters/${options.harness ?? 'hermes'}/adapter.ts`, import.meta.url)),
+    adapter: component('adapter', new URL(`../../../packages/adapters/${isPluginHarness(options.harness) ? 'plugin' : options.harness ?? 'hermes'}/adapter.ts`, import.meta.url)),
   };
   const server = createServer({
     ...options.tls, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.2',

@@ -1,7 +1,7 @@
 import { lostAccess, useRunWithdrawal } from './use-run-page';
 import { PendingLink, PendingInbox } from './pending-navigation';
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { HARNESS_LABELS, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
+import { harnessLabel, TASK_FILTERS, type DeploymentPreparation, type HarnessRun, type TaskFilter, type TaskPage, type WorkTask } from '../shared/interface';
 import { diagnostics, labels as instanceLabels } from './deployment-preparations';
 import { PageButtons, usePages } from './directory-pages';
 import { RunActivity, RunProgress, RunTimeline } from './run-activity';
@@ -114,7 +114,7 @@ function TaskDetail({task,labels,message,changed,offline,stopControls,refreshHis
   },[task.id,task.revision,attempt,offline,discard]);
   const terminal = run && ['succeeded','failed','cancelled'].includes(run.state);
   return <section className="workbench-run" aria-label="任务详情">
-    <div className="workbench-heading"><h4>{HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi> · {task.id}</h4>
+    <div className="workbench-heading"><h4>{harnessLabel(task.harness)} · <bdi>{task.deploymentName}</bdi> · {task.id}</h4>
       <button type="button" disabled={offline} onClick={()=>setAttempt(n=>n+1)}>刷新详情</button></div>
     <p>项目 {task.projectId} · 会话 {task.sessionId}</p>
     {task.sharedBy && <p>项目共享 · 提交人 {task.sharedBy}</p>}
@@ -300,7 +300,7 @@ function TaskResults({navigation,projectId,labels,message,children,changed,stopC
       {page && <><ul aria-label="跨会话任务">
         {page.items.map(task=><li key={task.id} tabIndex={-1}>
           <button type="button" aria-pressed={task.id===selected} onClick={()=>setSelected(task.id===selected?'':task.id)}>
-            <strong>{task.sharedBy && '项目共享 · '}{task.unread && '未读 · '}{labels[task.state]} · {HARNESS_LABELS[task.harness]} · <bdi>{task.deploymentName}</bdi></strong>
+            <strong>{task.sharedBy && '项目共享 · '}{task.unread && '未读 · '}{labels[task.state]} · {harnessLabel(task.harness)} · <bdi>{task.deploymentName}</bdi></strong>
             <span><bdi>{task.promptPreview}</bdi></span>
             <small>{runDate.format(new Date(task.acceptedAt))} · 项目 {task.projectId.slice(0,8)} · 任务 {task.id.slice(0,8)}</small>
           </button>

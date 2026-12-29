@@ -8,7 +8,7 @@ import { ComparisonOverview, Measurements, ReviewEditor, useComparisonAnalysis }
 import { CandidateResult } from './comparison-results';
 import type { Baseline } from './artifact-list';
 import type { ComparisonPresets, ComparisonDirectory, ComparisonCommand, ComparisonProgress, Comparison, ComparisonPage, ComparisonPlan } from '@harniqo/client/runtime';
-import { HARNESS_LABELS, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
+import { harnessLabel, type ComparisonAction, type HarnessDeployment, type SelectedFile } from '../shared/interface';
 
 const reasons: Record<string,string> = {
   budget:'项目预算或并发上限不足。请减少候选或降低并发。',
@@ -221,7 +221,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
         {presets.next_cursor && <button type="button" onClick={()=>void act({action:'presets',cursor:presets.next_cursor})}>下一页预设</button>}
         {preset && <p>固定预设 {preset.source.name} · v{preset.version}，发布版本变化时将阻止保存。</p>}
       </>}
-      <label><input type="checkbox" checked disabled/> {target.name} · {HARNESS_LABELS[target.harness]}（当前）</label>
+      <label><input type="checkbox" checked disabled/> {target.name} · {harnessLabel(target.harness)}（当前）</label>
       {missing && <div role="alert">
         <p>有 {selected.length-others.length} 个候选已不可用或更换了会话。请移除失效候选，重新选择后再预览。</p>
         <button type="button" onClick={()=>{
@@ -232,7 +232,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
       {options.map(t=><label key={identity(t)}><input type="checkbox" checked={others.includes(t)}
         disabled={missing || t.id===preset?.deployment_id || (!others.includes(t) && (t.canSubmit===false || t.handoffMode==='reserved' || others.length>=15))}
         onChange={e=>setSelected(e.currentTarget.checked?[...selected,identity(t)]:selected.filter(key=>key!==identity(t)))}/>
-        {' '}{t.name} · {HARNESS_LABELS[t.harness]}</label>)}
+        {' '}{t.name} · {harnessLabel(t.harness)}</label>)}
       {!options.length && <p>此项目还需要一个已发布的部署。</p>}
       <label>比较方式 <select value={combination?'configuration':'harness'} onChange={e=>setCombination(e.currentTarget.value==='configuration')}>
         <option value="harness">固定条件比较 Harness</option><option value="configuration">比较完整配置组合</option>

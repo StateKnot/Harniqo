@@ -1,3 +1,4 @@
+import {isHarness} from '@harniqo/client/harness-id';
 import {executionRequirements,trialCapabilityIssues} from '@harniqo/client/execution-requirements';
 import { comparisonRerunCursor, submissionCursor, type CursorOwner } from './submission-cursor';
 import {removalCategory,reviewedConfirmation} from '../shared/disposition';
@@ -153,9 +154,6 @@ function identifier(value: unknown): string {
   return value;
 }
 
-function isHarness(value: unknown): value is HarnessDeployment['harness'] {
-  return value === 'hermes' || value === 'openclaw' || value === 'opencode' || value === 'octop';
-}
 
 function parseTarget(value: unknown): Target {
   const target = object(value);

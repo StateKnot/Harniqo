@@ -71,8 +71,9 @@ async function start(): Promise<HermesConnector> {
   // Provider-side only. A separate, closed configuration shape prevents
   // mixing an external session with Docker or workspace authority.
   const external = input?.external === true;
+  const pluginConfig=external && Object.hasOwn(input,'plugin');
   const config = record(input, external ? [
-    'external', 'binding', 'nativeOrigin', 'nativeTokenFile', 'modelKeyFile', 'opencodeModel', 'opencodeSessionId',
+    'external', 'binding', 'nativeOrigin', 'nativeTokenFile', 'modelKeyFile', ...(pluginConfig?['plugin','pluginSessionId']:['opencodeModel','opencodeSessionId']),
     'tls', 'controllerFingerprint256', 'stateDirectory', 'host', 'port',
   ] : [
     ...(persistent ? ['binding', 'runDeadlineMs'] : ['assignment', 'expiresAt']),
@@ -88,7 +89,7 @@ async function start(): Promise<HermesConnector> {
   ]);
   const tlsConfig = record(config.tls, ['keyFile', 'certFile', 'caFile']);
   const assignment = persistent ? undefined : parseAssignmentIdentity(config.assignment);
-  if ((external ? typeof config.opencodeModel !== 'string' || !config.opencodeModel
+  if ((external ? pluginConfig ? typeof config.pluginSessionId!=='string' : typeof config.opencodeModel !== 'string' || !config.opencodeModel
     : (persistent ? typeof config.runDeadlineMs !== 'number' : typeof config.expiresAt !== 'number')
       || typeof config.containerId !== 'string' || typeof config.imageId !== 'string')
     || typeof config.nativeOrigin !== 'string'
@@ -124,6 +125,10 @@ async function start(): Promise<HermesConnector> {
   const modelCredential=workspaceModelKey ??
     new TextDecoder('utf-8',{fatal:true}).decode(await configFile(modelFile,true,8192)).trim();
   const {secrets,sensitive}=outputGuard(nativeToken,modelCredential,!!config.opencodeModel);
+  const plugin=pluginConfig?new (await import('../../../packages/adapters/plugin/adapter.ts')).PluginAdapter({
+    manifest:config.plugin,sessionId:config.pluginSessionId as string,origin:config.nativeOrigin,token:nativeToken,
+    stateDirectory:config.stateDirectory,sensitive,
+  }):undefined;
   const octop=config.octop===undefined?undefined:(await import('./octop-runtime.ts')).openOctopRuntime(config.octop,{
     sensitive,binding:config.binding as ConnectorBinding,stateDirectory:config.stateDirectory,origin:config.nativeOrigin,
     ...(config.outputApproval===true?{outputApproval:true,...files}:{}),token:nativeToken,timeoutMs:config.runDeadlineMs as number,
@@ -146,7 +151,7 @@ async function start(): Promise<HermesConnector> {
     containerId: config.containerId as string, imageId: config.imageId as string,
     nativeOrigin: config.nativeOrigin, nativeToken, nativeTokenFile:config.nativeTokenFile as string, deadlineDirectory: config.stateDirectory,
   };
-  const authority = external ? (await import('./external-opencode.ts')).externalOpenCode(opencode!) : persistent ? createPersistentDockerAuthority({
+  const authority = plugin ? (await import('./external-plugin.ts')).externalPlugin(plugin) : external ? (await import('./external-opencode.ts')).externalOpenCode(opencode!) : persistent ? createPersistentDockerAuthority({
     ...common, ...(workspaceModelKey ? {workspaceModelKey} : {}), ...(configurationProfile ? { configurationProfile } : {}), binding: config.binding as ConnectorBinding, runDeadlineMs: config.runDeadlineMs as number,
     stateDirectory: config.stateDirectory,
   }) : createDockerHermesAuthority({ ...common, assignment: assignment!, expiresAt: config.expiresAt as number });
@@ -167,7 +172,8 @@ async function start(): Promise<HermesConnector> {
     ...(openclaw ? {harness:'openclaw' as const} : {}),
     ...(opencode ? {harness:'opencode' as const} : {}),
     ...(octop ? {harness:'octop' as const} : {}),
-    hermes: octop ?? opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
+    ...(plugin ? {harness:plugin.manifest.id} : {}),
+    hermes: plugin ?? octop ?? opencode ?? openclaw ?? new HermesAdapter({ origin: config.nativeOrigin, token: nativeToken, timeoutMs: 8000 }),
   });
   try {
     await new Promise<void>((resolve, reject) => {
@@ -182,11 +188,11 @@ async function start(): Promise<HermesConnector> {
     let closing: Promise<void> | undefined;
     return { server: connector.server, close: () => closing ??= (async () => {
       try { await connector.close(); }
-      finally { if ('close' in authority && typeof authority.close === 'function') authority.close(); }
+      finally { if ('close' in authority && typeof authority.close === 'function') await authority.close(); }
     })() };
   } catch (error) {
     await connector.close();
-    if ('close' in authority && typeof authority.close === 'function') authority.close();
+    if ('close' in authority && typeof authority.close === 'function') await authority.close();
     throw error;
   }
 }

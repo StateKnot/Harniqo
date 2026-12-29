@@ -1,3 +1,4 @@
+import {isHarness} from '@harniqo/client/harness-id';
 export { acceptsComponent, supportedPlatform, contractVersion } from '@harniqo/contracts/compatibility';
 import { contractValidator as compileContract } from '@harniqo/contracts/validation';
 
@@ -420,7 +421,7 @@ export function exchangeManifest(plan:ExperimentManifest,digest:(value:string)=>
     candidates:plan.candidates.map(({pin:p,deployment_id,issues,accepts_files,estimate})=>({
       deployment_id,issues,accepts_files,estimate,
       pin:p?{
-        harness:['hermes','opencode','openclaw','octop'].includes(p.harness)?p.harness:'other',
+        harness:isHarness(p.harness)?p.harness:'other',
         harness_release_id:p.harness_release_id,adapter_release_id:p.adapter_release_id,release_id:p.release_id,
         integration_mode:p.integration_mode,profile:p.profile,stage:p.stage,stop_guarantee:p.stop_guarantee,
         deployment_revision_id:p.deployment_revision_id,configuration_revision_id:p.configuration_revision_id,

@@ -1,3 +1,4 @@
+import {isPluginHarness} from '@harniqo/client/harness-id';
 import { useRunWithdrawal } from './use-run-page';
 import { PendingLink, PendingNavigation } from './pending-navigation';
 import { projectDirectory, projectLabels } from '../shared/workbench-projects';
@@ -18,7 +19,7 @@ import { ProjectInteractions } from './project-interactions';
 import { QuestionInbox } from './question-inbox';
 import { ToolApprovals } from './tool-approvals';
 import { SessionBranches } from './session-branches';
-import { HARNESS_LABELS } from '../shared/interface';
+import { harnessLabel } from '../shared/interface';
 import type { RequiredCapability, BranchRequest, SessionBranch, HarnessUploadProgress, SelectedFile, HarnessDeployment, HarnessRun, HarnessRunHistoryItem, HarnessStopReceipt } from '../shared/interface';
 
 import { ConfigurationFacts } from './configuration-facts';
@@ -904,8 +905,11 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <label htmlFor="harness-deployment">Harness 部署</label>
             <select id="harness-deployment" value={deploymentId} disabled={switching || submitting || fileBusy || hasDraft} required onChange={event => changeDeployment(event.currentTarget.value)}>
               <option value="" disabled>选择部署</option>
-              {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {HARNESS_LABELS[item.harness]}{item.pendingTicket && ' · 待核对'}</option>)}
+              {catalog.deployments.map(item => <option key={item.id} value={item.id}>{item.name} · {harnessLabel(item.harness)}{item.pendingTicket && ' · 待核对'}</option>)}
             </select>
+            {deployment && isPluginHarness(deployment.harness) && <p role="note">
+              外部插件 · {deployment.harness.slice(7)}　当前版本支持新会话中的单轮文本指令。文件、工具审批和原生续聊不可用。
+            </p>}
           </div>}
           {more && <button type="button" disabled={paging} onClick={() => void moreProjects()}>加载更多项目</button>}
           {pageError && <span role="alert">{errorMessage(pageError)}</span>}
@@ -1079,7 +1083,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             </div>}
             {run && <RunActivity run={run} />}
             {run?.reply && <div className="workbench-turn workbench-reply">
-              <h4>{deployment?HARNESS_LABELS[deployment.harness]:'Harness'} 回复</h4>
+              <h4>{deployment?harnessLabel(deployment.harness):'Harness'} 回复</h4>
               <p>{run.reply}</p>
             </div>}
           </div>

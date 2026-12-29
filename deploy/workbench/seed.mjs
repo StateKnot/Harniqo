@@ -1,3 +1,4 @@
+import {isHarness} from '../../packages/client/harness-id.ts';
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 function fields(value, required) {
@@ -19,7 +20,7 @@ export function validateSeed(seed,{beforeOpenCodeProvision=false,beforeOctopProv
     ...(['openclaw','opencode','octop'].includes(seed?.profile?.harness) && seed.profile.outputApproval===true ? ['outputApproval'] : []),
     ...(needsSession?['opencodeSessionId']:[]),
     ...(needsThread?['octopThreadId']:[]),
-    ...(['openclaw','hermes','opencode','octop'].includes(seed?.profile?.harness) ? ['harness'] : []),
+    ...(isHarness(seed?.profile?.harness) ? ['harness'] : []),
   ];
   if (!fields(seed, ['profile', 'identities', 'budget']) || !fields(seed.profile, profileFields)
     || (needsSession && (typeof seed.profile.opencodeSessionId!=='string' || !/^ses_[a-zA-Z0-9]{26}$/u.test(seed.profile.opencodeSessionId)))

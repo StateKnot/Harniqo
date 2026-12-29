@@ -1,3 +1,5 @@
+import {isPluginHarness} from '../../packages/client/harness-id.ts';
+import {parseManifest} from '../../packages/adapters/plugin/protocol.ts';
 import { execFile } from 'node:child_process';
 import { createHash, createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
@@ -92,6 +94,7 @@ export async function provision(harness,root,{run=docker,pair=pairOffline,verify
   const code=harness==='opencode';
   await privateDirectory(root);
   const octop=harness==='octop';
+  requireValue(code || octop || harness==='openclaw','INVALID_DEDICATED_HARNESS');
   const dedicatedSession=code || octop;
   const seed=await privateJson(join(root,dedicatedSession?'seed-input.json':'seed.json'));
   validateSeed(seed,{beforeOpenCodeProvision:code,beforeOctopProvision:octop});
@@ -208,7 +211,47 @@ export async function connectOpenCode(root) {
   return {runtimeInstanceId:binding.runtimeInstanceId,nativeSessionId:p.opencodeSessionId};
 }
 
+// A plugin occupies one existing external target. All paths and the origin
+// come from the provider, never from a project request or a release manifest.
+export async function connectPlugin(root) {
+  await privateDirectory(root);
+  const seed=await privateJson(join(root,'seed-input.json'));
+  validateSeed(seed);
+  const p=seed.profile;
+  const spec=await privateJson(join(root,'deployment.json'));
+  const {nativeOrigin,connectorPort,manifestSha256}=spec;
+  const raw=privateFile(join(root,'plugin.json'),8192);
+  requireValue(Object.keys(spec).length===3 && createHash('sha256').update(raw).digest('hex')===manifestSha256,'PLUGIN_PIN_MISMATCH');
+  const plugin=parseManifest(JSON.parse(raw));
+  const url=new URL(nativeOrigin);
+  requireValue(!JSON.stringify(plugin).includes('REPLACE') && p.harness===plugin.id && !p.outputApproval && port(connectorPort) && url.origin===nativeOrigin
+    && (url.protocol==='https:' || (url.protocol==='http:' && url.hostname==='127.0.0.1' && port(Number(url.port))
+    && Number(url.port)!==connectorPort)), 'INVALID_EXTERNAL_PLUGIN');
+  const reserved=['seed.json','connector-state','connector.json','worker-target.json','container-id'];
+  requireValue(!(await readdir(root)).some(name=>reserved.includes(name)),'DEPLOYMENT_ALREADY_INITIALIZED');
+  const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
+  const server=credentials(root,'connector'),controller=credentials(root,'worker');
+  requireValue(server.pin!==controller.pin,'INVALID_MTLS');
+  const target=parseWorkerTarget({binding,harness:p.harness,origin:'https://127.0.0.1:'+connectorPort,...controller.files});
+  const nativeTokenFile=join(root,'native-api-token');
+  // Some external services never expose a model credential to their callers.
+  // Always guard the service credential, plus a separately mounted one if available.
+  const modelKeyFile=(await readdir(root)).includes('model-api-key')?join(root,'model-api-key'):nativeTokenFile;
+  requireValue(privateFile(nativeTokenFile,1024).trim() && privateFile(modelKeyFile,8192).trim(),'INVALID_PLUGIN_CREDENTIALS');
+  const stateDirectory=join(root,'connector-state');
+  await mkdir(stateDirectory,{mode:0o700});
+  initializeConnectorState(stateDirectory);
+  const config={external:true,binding,stateDirectory,nativeOrigin,nativeTokenFile,modelKeyFile,
+    plugin,pluginSessionId:p.sessionId,host:'127.0.0.1',port:connectorPort,
+    tls:server.files,controllerFingerprint256:controller.pin};
+  await writeAtomic(join(root,'seed.json'),JSON.stringify(seed));
+  await writeAtomic(join(root,'connector.json'),JSON.stringify(config));
+  await writeAtomic(join(root,'worker-target.json'),JSON.stringify(target));
+  return {runtimeInstanceId:binding.runtimeInstanceId,harness:plugin.id,manifestSha256};
+}
+
 export async function publish(harness,root,directory) {
+  const plugin=isPluginHarness(harness);
   const octop=harness==='octop';
   const code=harness==='opencode';
   await privateDirectory(root);
@@ -218,9 +261,19 @@ export async function publish(harness,root,directory) {
   validateSeed(seed);
   const p=seed.profile;
   const external=config.external===true;
-  requireValue((!external || (code && !p.outputApproval && config.containerId===undefined && config.imageId===undefined
+  if (plugin) {
+    const spec=await privateJson(join(root,'deployment.json'));
+    const raw=privateFile(join(root,'plugin.json'),8192);
+    requireValue(external && config.plugin?.id===harness && config.pluginSessionId===p.sessionId
+      && createHash('sha256').update(raw).digest('hex')===spec.manifestSha256
+      && isDeepStrictEqual(config.plugin,parseManifest(JSON.parse(raw)))
+      && spec.nativeOrigin===config.nativeOrigin && spec.connectorPort===config.port,'PLUGIN_PIN_MISMATCH');
+  }
+  requireValue((!external || ((code || plugin) && !p.outputApproval && config.containerId===undefined && config.imageId===undefined
       && config.runDeadlineMs===undefined && config.workspaceDirectory===undefined
-      && config.nativeTokenFile===join(root,'native-api-token') && config.modelKeyFile===join(root,'model-api-key')))
+      && config.nativeTokenFile===join(root,'native-api-token')
+      && (config.modelKeyFile===join(root,'model-api-key') || (plugin && config.modelKeyFile===config.nativeTokenFile
+        && !(await readdir(root)).includes('model-api-key')))))
     && p.harness===harness && target.harness===harness
     && (!octop || (config.octop?.thread===p.octopThreadId && config.imageId===octopImage))
     && (!code || (config.opencodeSessionId===p.opencodeSessionId && (external || config.imageId===openCodeImage)))
@@ -234,7 +287,7 @@ export async function publish(harness,root,directory) {
     'TARGET_BINDING_MISMATCH');
   const client=await loadHermesConnector(target);
   const status=await client.ready(AbortSignal.timeout(5000));
-  requireValue(status.ready && (octop || status.supportsNativeEvents) && (octop || code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)
+  requireValue(status.ready && (plugin || octop || status.supportsNativeEvents) && (plugin || octop || code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)
     && isDeepStrictEqual(status.binding,target.binding),'TARGET_NOT_READY');
   await publishWorkerTarget(directory,target);
   return {runtimeInstanceId:p.runtimeInstanceId,registered:true};
