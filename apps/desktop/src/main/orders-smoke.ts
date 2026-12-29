@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inspectRemainingProject } from './matrix-smoke';
 import { SmokeFailure } from './policy';
 import type { comparisonDrill } from './smoke';
 
@@ -41,32 +42,6 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   };
   const name = 'Harniqo orders';
   if (!panel.open) panel.querySelector('summary')!.click();
-  if (step === 'SWITCH_PROJECT') {
-    // The evaluation directory stays pinned until the user changes workbench project.
-    const picker = () => document.querySelector<HTMLSelectElement>('#workbench-project');
-    const original = picker()?.value;
-    if (!original) throw new Error();
-    await click('刷新并选择工作台项目');
-    const select = await wait(() => {
-      const control = picker();
-      return control && !control.disabled && !control.value && control.options.length === 2 &&
-        document.body.textContent?.includes('原项目已不可见，请重新选择。') ? control : null;
-    });
-    const other = select.options[1]!.value;
-    if (!other || other === original || select.options[1]!.disabled) throw new Error();
-    select.value = other;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return wait(() => !panel.isConnected && picker()?.value === other && !!document.querySelector('details.datasets'));
-  }
-  if (step === 'EMPTY_PROJECT') {
-    await wait(() => {
-      const read = panel.querySelector<HTMLSelectElement>(':scope > label > select');
-      return read?.options.length === 1 && read.selectedOptions[0]?.textContent?.endsWith(' · 只读') &&
-        document.querySelector<HTMLSelectElement>('#workbench-project')?.value.endsWith('/' + read.value);
-    });
-    await click('查看项目实验');
-    return wait(() => panel.textContent?.includes('暂无已保存实验。') && !panel.textContent.includes(source!.id));
-  }
   if (step === 'OPEN') {
     await click('查看项目实验');
     const buttons = await wait(() => {
@@ -324,12 +299,15 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   const dialogs: Step[] = [];
   if (fixture.tag === 'orders-export' || fixture.tag === 'orders-withdraw' || fixture.tag === 'orders-reassign') {
     const actions: Step[] = fixture.tag === 'orders-export' ? ['CANCEL_SAVE','EXPORT','AUDIT','TRACE'] : ['WITHDRAW'];
-    if (fixture.tag === 'orders-reassign') actions.push('SWITCH_PROJECT', 'EMPTY_PROJECT');
     window.showInactive();
     try {
       for (const action of actions) {
         if (await step(action, action === 'TRACE' ? 2 : 0) !== true) throw new SmokeFailure('HARNESS_ORDERS_DIALOG');
         dialogs.push(action);
+      }
+      if (fixture.tag === 'orders-reassign') {
+        await inspectRemainingProject(window, report.experimentId);
+        dialogs.push('SWITCH_PROJECT', 'EMPTY_PROJECT');
       }
     } finally {
       window.hide();

@@ -72,7 +72,7 @@ async function nextChange(desktop) {
 
 let http, https, api, client, stream, files;
 const origin = 'https://127.0.0.1:10057';
-async function serve(metadata) {
+async function serve(metadata,profile) {
   const { loadWorkbench } = await import('../workbench-runtime.ts');
   const { createControlPlane } = await import('../discovery.ts');
   if (process.env.HARNIQO_TEST_EXTERNAL_FILES === '1') {
@@ -85,7 +85,7 @@ async function serve(metadata) {
   https = createControlPlane(metadata, tls, api);
   if (receiptApp) {
     const { disconnectReceipt } = await import('./qualify-receipt.mjs');
-    disconnectReceipt(https, observed, api.platform);
+    disconnectReceipt(https, observed, api.platform, admin, profile);
   }
   await http.listen({ host: '127.0.0.1', port: 10056 });
   await https.listen({ host: '127.0.0.1', port: 10057 });
@@ -136,13 +136,13 @@ async function qualify() {
     step = 'external site launch';
     const published = JSON.parse(await readFile(site + '/discovery.json', 'utf8'));
     assert.deepEqual(published, metadata);
-    await serve(published);
     // No worker is started. This disposable target exercises intake and
     // revocation on an accepted command without executing a model.
     const { seedDatabase, validateSeed } = await import('../../../deploy/workbench/bootstrap.mjs');
     const seed = JSON.parse(await readFile(site + '/seed.json', 'utf8'));
     seed.profile = JSON.parse(await readFile(site + '/profile.json', 'utf8'));
     validateSeed(seed);
+    await serve(published,seed.profile);
     await seedDatabase(admin, seed);
     const { registerFixture } = await import('../workbench-store/runtime-catalog.integration.ts');
     const { organizationId, projectId, sessionId, deploymentRevisionId, harnessReleaseId } = seed.profile;

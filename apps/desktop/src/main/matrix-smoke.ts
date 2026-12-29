@@ -6,7 +6,8 @@ type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
 
 // Preflight only. Publish the bundled MIT sample in an empty qualification
 // project, then save two unstarted exploratory manifests. No Run is submitted.
-type MatrixStep = 'IMPORT' | 'PUBLISH' | 'REVISE' | 'REUSE' | 'BASELINE' | 'EXPLORE' | 'SAVE' | 'RECHECK' | 'RESAVE';
+type MatrixStep = 'IMPORT' | 'PUBLISH' | 'REVISE' | 'REUSE' | 'BASELINE' | 'EXPLORE' | 'SAVE' | 'RECHECK' | 'RESAVE'
+  | 'LOSE_PROJECT' | 'SWITCH_PROJECT' | 'EMPTY_PROJECT';
 async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, source?: string) {
   const wait = async <T>(read: () => T) => {
     const end = performance.now() + 18000;
@@ -29,6 +30,40 @@ async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, so
     control.value = value;
     control.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  if (action === 'LOSE_PROJECT') {
+    // The isolated dataset site withdraws the grant on this authenticated read.
+    if (!source || !panel.querySelector('[aria-label="已选任务集版本"]')?.textContent?.includes(source)) throw new Error();
+    await click('查看项目实验');
+    return wait(() => !!button('刷新并选择工作台项目') && !panel.textContent?.includes(source) &&
+      !panel.querySelector('[aria-label="已选任务集版本"]') && !panel.querySelector('.experiment-editor'));
+  }
+  if (action === 'SWITCH_PROJECT') {
+    // The evaluation directory stays pinned until the user changes workbench project.
+    const picker = () => document.querySelector<HTMLSelectElement>('#workbench-project');
+    const original = picker()?.value;
+    if (!original || !source || panel.textContent?.includes(source) || panel.querySelector('.experiment-editor')) throw new Error();
+    await click('刷新并选择工作台项目');
+    const select = await wait(() => {
+      const control = picker();
+      return control && !control.disabled && !control.value && control.options.length === 2 &&
+        document.body.textContent?.includes('原项目已不可见，请重新选择。') ? control : null;
+    });
+    const other = select.options[1]!.value;
+    if (!other || other === original || select.options[1]!.disabled) throw new Error();
+    choose(select, other);
+    return wait(() => !panel.isConnected && picker()?.value === other && !!document.querySelector('details.datasets'));
+  }
+  if (action === 'EMPTY_PROJECT') {
+    if (!panel.open) panel.querySelector('summary')!.click();
+    await wait(() => {
+      const read = panel.querySelector<HTMLSelectElement>(':scope > label > select');
+      return read?.options.length === 1 && read.selectedOptions[0]?.textContent?.endsWith(' · 只读') &&
+        document.querySelector<HTMLSelectElement>('#workbench-project')?.value.endsWith('/' + read.value);
+    });
+    await click('查看项目实验');
+    return wait(() => panel.textContent?.includes('暂无已保存实验。') && !panel.textContent.includes(source!) &&
+      !panel.querySelector('textarea') && !document.querySelector('#harness-deployment'));
+  }
   const sample = 'Harniqo Starter 20 · v1 · 20 项';
   if (action === 'IMPORT') {
     if (!panel.open) panel.querySelector('summary')!.click();
@@ -135,6 +170,21 @@ async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, so
   if (keys.size !== 180) throw new Error();
 }
 
+async function inspectStep(window: BrowserWindow, targets: Fixture['targets'] | null, action: MatrixStep, source?: string) {
+  const args = JSON.stringify([targets, action, source]);
+  try {
+    return await window.webContents.executeJavaScript('(' + matrix.toString() + ')(...' + args + ')', true);
+  } catch {
+    throw new SmokeFailure('HARNESS_MATRIX_' + action);
+  }
+}
+
+export async function inspectRemainingProject(window: BrowserWindow, previous: string) {
+  for (const action of ['SWITCH_PROJECT','EMPTY_PROJECT'] as const) {
+    if (await inspectStep(window, null, action, previous) !== true) throw new SmokeFailure('HARNESS_MATRIX_' + action);
+  }
+}
+
 export async function inspectMatrix(window: BrowserWindow, fixture: Fixture | null) {
   const targets = fixture?.targets ?? null;
   const steps: MatrixStep[] = targets
@@ -142,15 +192,14 @@ export async function inspectMatrix(window: BrowserWindow, fixture: Fixture | nu
     : ['IMPORT', 'PUBLISH', 'REVISE', 'REUSE'];
   let original: string | undefined;
   for (const action of steps) {
-    const args = JSON.stringify([targets, action, original]);
-    try {
-      const id = await window.webContents.executeJavaScript('(' + matrix.toString() + ')(...' + args + ')', true);
-      if (action === 'REUSE' && id) return { dataset: id };
-      if (action === 'SAVE') original = id;
-      if (action === 'RESAVE' && original && id && id !== original) return { original, rerun: id };
-    } catch {
-      throw new SmokeFailure('HARNESS_MATRIX_' + action);
+    const id = await inspectStep(window, targets, action, original);
+    if (action === 'REUSE' && id) {
+      if (await inspectStep(window, null, 'LOSE_PROJECT', id) !== true) throw new SmokeFailure('HARNESS_MATRIX_LOSE_PROJECT');
+      await inspectRemainingProject(window, id);
+      return { dataset: id };
     }
+    if (action === 'SAVE') original = id;
+    if (action === 'RESAVE' && original && id && id !== original) return { original, rerun: id };
   }
   throw new SmokeFailure('HARNESS_MATRIX_MISSING_RECEIPT');
 }

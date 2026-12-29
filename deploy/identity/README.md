@@ -37,9 +37,11 @@ bash deploy/identity/qualify-keycloak.sh bash -c '
 bash deploy/identity/qualify-session.sh --installed-version "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
 ```
 
-### 安装版任务集复用（M6-01）
+### 安装版任务集复用与项目切换（M6-01 / M6-07）
 
 使用上面的临时外部身份站点和干净提交的安装包。脚本在空项目中发布项目可见的 v1 和保密的 v2，重新载入原示例后从预览打开 v1。核对界面、读取回执和数据库版本链，要求只有两次发布，实验、运行和预算预留均为零。
+
+打开 v1 后，临时站点在第一次读取实验列表时撤销原项目授权，并在同一事务中给测试账号授予另一空项目的只读权。原请求须返回 403，客户端清除已打开的任务集和实验编辑器。通过「刷新并选择工作台项目」显式选择剩余项目，核对只读标识、无个人部署和空实验列表。服务端须只观察到原项目 403、只读项目 200 两次实验列表读取。这个用例不需要 Worker 或模型。保存面板打开时的撤权仍用独立的 `orders-reassign` 验收。
 
 ```sh
 bash deploy/identity/qualify-session.sh --installed-dataset "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"

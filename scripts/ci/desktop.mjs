@@ -200,7 +200,7 @@ function ubuntuInstalled() {
   const external = readJson(path.join(evidence, 'ubuntu-login', 'external.json'));
   assert.deepEqual(external, { phase:'dataset', revision:smoke.sourceCommit,
     posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0,
-    publications:2, experiments:0, reopened:1, latest:2 });
+    publications:2, experiments:0, reopened:1, latest:2, reads:[['previous',403],['remaining',200]] });
   const readDrill = name => readJson(path.join(evidence, 'ubuntu-login', name+'.json'));
   const submissions = { restart:readDrill('receipt'), limited:readDrill('lookup'), incompatible:readDrill('version') };
   const accepted = { revision:smoke.sourceCommit, posts:1, commands:1, runs:1, events:1, jobs:1, holds:1 };

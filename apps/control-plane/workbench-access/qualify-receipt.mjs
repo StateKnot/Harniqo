@@ -1,19 +1,46 @@
 // AC-04. Disposable external site, one deployment, no worker or model.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WorkbenchAccessError } from './index.ts';
 
-export function disconnectReceipt(server, observed, platform) {
+export function disconnectReceipt(server, observed, platform, admin, profile) {
   if (process.env.HARNIQO_TEST_RECEIPT_MODE==='--installed-dataset') {
+    // This hook belongs to the disposable qualification site only. Change the
+    // grant atomically and let the actual route enforce it on the pending read.
+    const {organizationId,projectId,principalId}=profile;
+    const other=randomUUID();
+    const experiments=id=>`/v1/organizations/${organizationId}/projects/${id}/experiments`;
+    observed.reads=[];
+    server.addHook('preHandler',async request=>{
+      if(request.method!=='GET' || request.url.split('?')[0]!==experiments(projectId)) return;
+      assert.ok(observed.dataset && observed.publications===2 && !observed.reads.length);
+      const result=await admin.query(`WITH previous AS (
+        UPDATE harniqo.project_memberships SET can_read=false,can_submit=false,can_manage_deployments=false,can_approve=false
+        WHERE organization_id=$1 AND project_id=$2 AND principal_id=$3 AND can_read AND can_submit
+        RETURNING organization_id,principal_id
+      ), remaining AS (
+        INSERT INTO harniqo.workbench_project_budgets (organization_id,project_id,budget_policy_id,run_limit,concurrent_limit)
+        SELECT organization_id,$4,gen_random_uuid(),1,1 FROM previous RETURNING organization_id,project_id
+      )
+      INSERT INTO harniqo.project_memberships (organization_id,project_id,principal_id,can_read,can_submit,can_manage_deployments,can_approve)
+      SELECT r.organization_id,r.project_id,p.principal_id,true,false,false,false
+      FROM remaining r JOIN previous p USING (organization_id)`,[organizationId,projectId,principalId,other]);
+      assert.equal(result.rowCount,1);
+    });
     server.addHook('onSend',async (request,reply,payload)=>{
       const path=request.url.split('?')[0];
       if(request.method==='POST' && path.endsWith('/runs')) observed.posts++;
       if(request.method==='POST' && path.endsWith('/datasets')) observed.publications=(observed.publications??0)+1;
       if(request.method==='GET' && path.includes('/datasets/') && reply.statusCode===200)
         observed.dataset=path.split('/').at(-1);
+      if(request.method==='GET' && path.endsWith('/experiments')) {
+        const scope=path===experiments(projectId)?'previous':path===experiments(other)?'remaining':'unexpected';
+        observed.reads.push([scope,reply.statusCode]);
+      }
       return payload;
     });
     return;
@@ -119,13 +146,13 @@ export async function qualifyReceipt(admin,profile,observed,browser,app) {
       assert.equal(second.previous_id,first.id);
       assert.notEqual(first.sha256,second.sha256);
       assert.deepEqual(rows.map(v=>[v.version,v.confidential,v.task_count]),[[1,false,20],[2,true,20]]);
-      assert.deepEqual(observed,{posts:0,lookups:0,publications:2,dataset:first.id});
+      assert.deepEqual(observed,{posts:0,lookups:0,publications:2,dataset:first.id,reads:[['previous',403],['remaining',200]]});
       assert.deepEqual(counts,{commands:0,runs:0,events:0,jobs:0,holds:0});
       const {rows:[totals]}=await admin.query(`SELECT
         (SELECT count(*) FROM harniqo.dataset_publications)::int AS publications,
         (SELECT count(*) FROM harniqo.experiment_manifests)::int AS experiments`);
       assert.deepEqual(totals,{publications:2,experiments:0});
-      Object.assign(counts,totals,{reopened:first.version,latest:second.version});
+      Object.assign(counts,totals,{reopened:first.version,latest:second.version,reads:observed.reads});
     } else if (phase==='version') {
       assert.deepEqual(observed,{raised:true,rejected:true,explained:true,posts:0,lookups:0});
       assert.deepEqual(counts,{commands:0,runs:0,events:0,jobs:0,holds:0});
