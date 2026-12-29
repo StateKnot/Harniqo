@@ -10,6 +10,12 @@
 - 模板固定 `resource_profile=sealed-raw8g-q35-limited-v2`，无 network。`disk` 和 `seed` 分别为 `<images_root>/<resource_id>/active.raw` 和同目录 `seed.iso`。`channel` 和 `console` 指向 `channel_root` 直属、唯一且尚未占用的 Unix 套接字路径。每个模板使用自己的 UUID、template_id 和 libvirt 名称。
 - Supervisor 与 Broker 必须能访问各自所需的固定目录。Runner 在 `/opt/harniqo` 下运行，无需读取镜像和 Broker 私钥。平台 Runner API 通过 `HARNIQO_VM_BROKER_KEYS_FILE` 选择与 Broker 匹配的签发密钥。普通客户端沿用工作台的 HTTP 或 HTTPS 地址。
 
+### 离线启动与旧资源更新
+
+评分 VM 只使用回环接口 `lo` 和 virtio 通道。Ubuntu 24.04 的空网络配置会让 `systemd-networkd-wait-online` 等待不存在的网卡，评分程序可能在租约截止前无法启动。制备工具在 NoCloud 启动盘中明确配置了 `lo`，无需给 VM 添加网卡。
+
+更新工具不会修改已封存的启动盘。先停止向旧批次派发，核对已派发任务的停机证明，再按下文用新 UUID、密钥和磁盘制备、注册下一批资源。先用一条已知答案确认收到评分和停机证明，再启动批测。若记录持续为 `pending`，先查对应版本的评分槽注册和 Supervisor 领取记录。若已领取却返回 `VERIFIER_UNAVAILABLE`，再核对来宾启动及通道日志。
+
 ### 浏览器批次的离线基础镜像
 
 仅 [浏览器目标状态任务](../../apps/runner/evaluation/README.md#浏览器目标状态评分) 需要此批次。使用独立 Ubuntu 24.04 amd64 基础镜像，保留 cloud-init、Python 3.12 和既有无网 virtio 通道。固定 `/opt/harniqo-browser/chrome-headless-shell` 为 Chrome for Testing Headless Shell 156.0.8078.4。二进制、同版资源、运行库、字体和所需沙箱配置必须已在镜像内。以非 root 用户运行并启用浏览器沙箱，不能通过关闭沙箱或放开网络修复启动失败。

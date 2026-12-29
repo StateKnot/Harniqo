@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +35,16 @@ class GradingSlotTests(unittest.TestCase):
 
     def units(self):
         return grading.units(grading.service.parse_configuration(json.dumps(self.spec).encode()))
+
+    def test_offline_seed_only_waits_for_loopback(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(grading, 'command') as command:
+            grading.build_seed(Path(directory), self.rid, os.urandom(32), 'builtin')
+            args = command.call_args.args[0]
+            self.assertEqual(args[0], 'cloud-localds')
+            network = command.call_args.kwargs['cwd']/args[args.index('--network-config') + 1]
+            self.assertEqual(json.loads(network.read_bytes()), {
+                'version': 2, 'ethernets': {'lo': {'addresses': ['127.0.0.1/8', '::1/128']}}
+            })
 
     def test_secret_is_unique_to_guest_and_only_program_is_pinned(self):
         key = os.urandom(32)

@@ -61,6 +61,16 @@ def seed(resource, key, profile='builtin'):
     return ('#cloud-config\n' + json.dumps(config) + '\n').encode()
 
 
+def build_seed(tmp, rid, key, profile):
+    write_file(tmp/'user', seed(rid, key, profile))
+    # With an empty network config Noble waits for a NIC beyond the lease.
+    # Only lo exists in the guest. Make it the sole wait-online target.
+    write_file(tmp/'network', b'{"version":2,"ethernets":{"lo":{"addresses":["127.0.0.1/8","::1/128"]}}}')
+    write_file(tmp/'meta', json.dumps({'instance-id':rid, 'local-hostname':'harniqo-grader'}).encode())
+    command(['cloud-localds', '--network-config', 'network', '../seed.iso', 'user', 'meta'],
+            cwd=tmp, timeout=60)
+
+
 def roots(config):
     # Only the grading cohort needs Broker ownership. The Ubuntu base and other
     # workspaces can remain under their original operators' control.
@@ -155,11 +165,7 @@ def build(config, template, output, project, epoch, generation, profile):
                 copy_verified(base, tmp/'base.qcow2', template.source_base_sha256, capacity=broker.DISK_BYTES)
                 command(['qemu-img', 'convert', '-f', 'qcow2', '-O', 'raw', 'base.qcow2', '../active.raw'],
                         cwd=tmp, timeout=180)
-                write_file(tmp/'user', seed(rid, key, profile))
-                write_file(tmp/'network', b'{"version":2,"ethernets":{}}')
-                write_file(tmp/'meta', json.dumps({'instance-id':rid, 'local-hostname':'harniqo-grader'}).encode())
-                command(['cloud-localds', '--network-config', 'network', '../seed.iso', 'user', 'meta'],
-                        cwd=tmp, timeout=60)
+                build_seed(tmp, rid, key, profile)
             for path in (stage/'active.raw',stage/'seed.iso'):
                 path.chmod(0o600)
             with (stage/'active.raw').open('r+b') as disk:
