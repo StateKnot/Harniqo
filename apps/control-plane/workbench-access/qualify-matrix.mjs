@@ -1,5 +1,6 @@
 // M6-02 only. Three preview catalog entries in the disposable OIDC site.
 // No runners, provider credentials or release qualification.
+import support from '../../../deploy/workbench/runtime-support.json' with { type:'json' };
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { seedDatabase } from '../../../deploy/workbench/bootstrap.mjs';
@@ -26,7 +27,7 @@ export async function prepareMatrix(admin, owner, seed, hermes) {
     const scope = [p.organizationId,p.projectId,p.sessionId];
     const release = harness==='hermes' ? hermes : await registerFixture(owner,{
       harness_release_id:p.harnessReleaseId,adapter_release_id:randomUUID(),
-      image_digest:'sha256:'+(harness==='openclaw'?'c':'d').repeat(64),
+      image_digest:support.find(row=>row.harness===harness).image_digest,
     },'dedicated',[...scope,p.deploymentRevisionId],harness);
     await admin.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[p.sessionId]);
     await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'

@@ -47,6 +47,18 @@ bash deploy/identity/qualify-session.sh --installed-version "/absolute/path/to/H
 bash deploy/identity/qualify-session.sh --installed-dataset "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
 ```
 
+### 安装版实验矩阵和固定重跑（M6-02 / AC-18 部分）
+
+使用与当前提交对应的工程安装包，运行独立的临时站点。
+
+```sh
+bash deploy/identity/qualify-session.sh --installed-matrix "/absolute/path/to/Harniqo.app/Contents/MacOS/Harniqo"
+```
+
+安装版通过外部身份登录，发布 Starter 20 v1，选择 Hermes、OpenClaw 和 OpenCode 三个预览候选，每题重复三次。正式基线应逐项显示发布阶段不匹配并禁用保存。切换到探索实验后，保存清单并从原清单创建固定重跑。三次预检各核对六页。脚本比对预检摘要、界面返回的两个实验 ID 和数据库中的清单，独立计算每份清单的 180 组坐标，并检查没有产生执行命令、队列任务或预算预留。
+
+这里使用预览目录测试数据。OpenClaw 和 OpenCode 的兼容性检查读取 `deploy/workbench/runtime-support.json` 锁定的镜像摘要。测试不启动镜像，不接模型，也不产生评分。正式基线和故障实验须在获准的真实执行环境分别验收。
+
 ### 安装版跨重启找回提交（M1-06 / AC-04）
 
 按上面的外部身份环境准备，使用与当前干净提交一致、已核验来源的内部安装包。将参数换成安装版可执行文件的绝对路径。
