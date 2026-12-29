@@ -623,11 +623,10 @@ async function configureAssets(): Promise<void> {
     const owner=window;
     assertDesktopRequest(event,args,owner.webContents,owner.webContents.mainFrame);
     try {
-      const result=await dialog.showOpenDialog(owner,{title:'打开本地实验报告',properties:['openFile'],
-        filters:[{name:'Harniqo 实验报告',extensions:['json']}]});
+      const result=await dialog.showOpenDialog(owner,{title:'打开一份实验报告，可同时选择对应的脱敏轨迹',properties:['openFile','multiSelections'],
+        filters:[{name:'Harniqo 实验报告与轨迹',extensions:['json']}]});
       if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
-      if(result.filePaths.length!==1) throw Error();
-      return {ok:true,snapshot:await readLocalReport(result.filePaths[0]!)};
+      return {ok:true,snapshot:await readLocalReport(result.filePaths)};
     } catch {
       return {ok:false,error:'invalid_local_report'};
     }

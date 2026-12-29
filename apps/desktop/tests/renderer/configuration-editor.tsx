@@ -424,6 +424,11 @@ async function localLedger() {
     rows:items.map((item,i)=>({...item,verifier:'exact_text',judge:null,
       grade:progress.items[i]!.verification?.state??null,verification:progress.items[i]!.verification?.id??null}))};
   const examples=structuredClone(snapshot.rows);
+  snapshot.rows[0]!.trace={pruned:2,events:Array.from({length:21},(_,i)=>({
+    seq:i+3,at:'2026-12-29T10:00:00.000Z',type:i===20?'tool.completed':'text.delta',
+    origin:'retry',outcome:i===20?'succeeded':null,link:i===20?1:null,elapsed_ms:i===20?0:null,
+    characters:i===20?null:6,state:null,
+  }))};
   Object.assign(examples[0]!,{grade:'failed',archived:true,judge:'passed',final:'task_failed',delivery:'not_passed'});
   Object.assign(examples[1]!,{grade:'verifier_error',archived:true,final:'verifier_error'});
   Object.assign(examples[2]!,{grade:'passed',archived:false,final:'unknown'});
@@ -435,11 +440,21 @@ async function localLedger() {
   await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
   await until('archived binary result',()=>textIncludes('文本精确匹配 · 通过 · 1 分'));
   click('明细');
+  click('21 条事件');
+  await until('pruning and trace origin',()=>textIncludes('前 2 条事件已裁剪')&&textIncludes('6 字符')
+    &&!!root.querySelector('[aria-label="试验 1 的脱敏轨迹"] tbody'));
+  click('下一组事件');
+  await until('tool time and outcome',()=>textIncludes('工具结束 #1')&&textIncludes('成功 · 0 ms')&&!textIncludes('6 字符'));
   await until('both attempts and grade',()=>textIncludes('2 次尝试')&&textIncludes('更正前 0.75 USD')&&textIncludes('客观评分 · 已结算 0.03 USD'));
   const filter=root.querySelector<HTMLSelectElement>('dialog select')!;
   filter.value='2';
   filter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('billing selection cleared',()=>!textIncludes('更正前 0.75 USD')&&textIncludes('共 60 项'));
+  await until('billing and trace selection cleared',()=>!textIncludes('更正前 0.75 USD')&&textIncludes('共 60 项')&&!textIncludes('工具结束 #1'));
+  const traceFilter=root.querySelector<HTMLInputElement>('dialog .actions input[type="checkbox"]')!;
+  traceFilter.click();
+  await until('missing traces are not inferred',()=>textIncludes('未选择此候选的轨迹文件')&&!textIncludes('第 1–0 项'));
+  traceFilter.click();
+  await until('restore all trials',()=>textIncludes('共 60 项'));
   click('明细');
   await until('filtered trial uses absolute ordinal',()=>!!root.querySelector('[aria-label="试验 4 的执行与评分账单"]')&&textIncludes('未生成运行'));
   click('下一页');

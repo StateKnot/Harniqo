@@ -4,13 +4,17 @@ import {constants} from 'node:fs';
 import {reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
 import {validFaultTargets,observeFaults,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesTrialGrading} from './runtime.ts';
 
-// Offline reader. Report only aggregate numbers, never print the input or
-// execute anything referenced by a file.
+// Each selected file is read once. Never follow paths inside an export.
+const maxBytes=64*1024*1024;
 export async function read(path) {
+  return (await readFile(path)).value;
+}
+
+async function readFile(path) {
   const file=await open(path,constants.O_RDONLY|constants.O_NONBLOCK);
   try {
     const stat=await file.stat();
-    if(!stat.isFile() || stat.size>64*1024*1024) throw Error();
+    if(!stat.isFile() || stat.size>maxBytes) throw Error();
     // Pin the read to the selected file and its initial size, including if
     // another application is still writing a report.
     const bytes=Buffer.alloc(stat.size+1);
@@ -21,7 +25,7 @@ export async function read(path) {
       size+=bytesRead;
     }
     if(size!==stat.size) throw Error();
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)));
+    return {size,value:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)))};
   } finally {await file.close();}
 }
 
@@ -67,23 +71,58 @@ export function inspect(doc,trace) {
   } else if(m.draft.purpose!=='reliability'&&r.reliability) throw Error();
   if(r.ledger) reconcileLedger(doc);
   else reconcilePlanBudget(m);
-  if(trace!==undefined) {
-    if(!validTrialTrace(trace)) throw Error();
-    const t=r.items[trace.ordinal-1],v=rows[trace.ordinal-1];
-    if(!t||trace.manifest_sha256!==doc.manifest_sha256||trace.experiment_id!==m.draft.experiment_id||
-      trace.trial_id!==t.trial_id||trace.run_id!==v.run_id||trace.state!==v.state||
-      trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id) throw Error();
-    reconcileTrace(t,v,trace,r.reliability?.find(s=>s.ordinal===trace.ordinal));
-  }
+  if(trace!==undefined) checkTrace(doc,trace);
   return {purpose:m.draft.purpose,first:r.summary.first,final:r.summary.final,
     ...(trace&&{events:trace.events.length,pruned_through:trace.pruned_through})};
 }
 
+function checkTrace(doc,trace) {
+  if(!validTrialTrace(trace)) throw Error();
+  const {manifest:m,report:r}=doc;
+  const t=r.items[trace.ordinal-1],v=r.execution[trace.ordinal-1];
+  if(!t||trace.manifest_sha256!==doc.manifest_sha256||trace.experiment_id!==m.draft.experiment_id||
+    trace.trial_id!==t.trial_id||trace.run_id!==v.run_id||trace.state!==v.state||
+    trace.first_attempt_id!==t.first_attempt_id||trace.attempt_id!==v.attempt_id) throw Error();
+  reconcileTrace(t,v,trace,r.reliability?.find(s=>s.ordinal===trace.ordinal));
+}
+
+// Native pickers do not guarantee selection order. Accept exactly one report,
+// and at most one trace per trial. Bound the whole trace set like one export.
+async function selection(paths) {
+  if(!paths.length||paths.length>4097) throw Error();
+  let doc,events=0,bytes=0;
+  const traces=new Map();
+  for(const path of paths) {
+    const {value,size}=await readFile(path);
+    if(value?.format==='harniqo.exchange.v1') {
+      if(doc) throw Error();
+      inspect(value);
+      doc=value;
+    } else {
+      if(value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
+      events+=value.events.length;
+      bytes+=size;
+      if(events>250000||bytes>maxBytes) throw Error();
+      traces.set(value.ordinal,value);
+    }
+  }
+  if(!doc) throw Error();
+  for(const trace of traces.values()) checkTrace(doc,trace);
+  return {doc,traces};
+}
+
+function timeline(trace) {
+  return {pruned:trace.pruned_through,events:trace.events.map(
+    ({seq,at,attempt_id,type,state,link,outcome,elapsed_ms,characters})=>({
+      seq,at,type,state,link,outcome,elapsed_ms,characters,
+      origin:attempt_id===null?'platform':attempt_id===trace.first_attempt_id?'first':'retry',
+    }))};
+}
+
 // The renderer gets a read-only projection, never the file, local path,
 // experiment draft, underlying deployment identities or executable actions.
-export async function readLocalReport(path) {
-  const doc=await read(path);
-  inspect(doc);
+export async function readLocalReport(paths) {
+  const {doc,traces}=await selection(Array.isArray(paths)?paths:[paths]);
   const {manifest:m,report:r}=doc;
   return {
     purpose:m.draft.purpose,asOf:r.as_of,manifest:doc.manifest_sha256,
@@ -106,7 +145,7 @@ export async function readLocalReport(path) {
       const {verification,judge}=r.execution[index];
       return {ordinal,task,candidate,repetition,first,final,delivery,archived,wait_ms,startup_ms,execution_ms,human_ms,grading_ms,
         verifier:m.tasks[task-1].verifier,verification:verification?.id??null,grade:verification?.state??null,
-        judge:judge?.state??null};
+        judge:judge?.state??null,...(traces.has(ordinal)&&{trace:timeline(traces.get(ordinal))})};
     }),
   };
 }

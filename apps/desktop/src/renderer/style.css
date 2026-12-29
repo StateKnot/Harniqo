@@ -298,6 +298,11 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .local-report::backdrop {background:rgb(19 36 41 / .44);}
 .local-report .section-heading {position:sticky;top:0;background:white;border-bottom:1px solid #dce1e6;padding:14px 0;}
 .local-report h2 {font-size:19px;}
+.local-report td button, .local-report .actions button {margin:0;white-space:nowrap;}
+.local-report .actions input[type=checkbox] {width:auto;margin:0 5px 0 0;}
+.local-trace {padding:0 12px 12px;background:#f5f8f7;}
+.local-trace table {background:white;}
+.local-trace strong {color:#1f5149;}
 .local-report .actions {margin:12px 0;}
 .local-report summary,.candidate-conditions summary {cursor:pointer;color:#1f5149;}
 .candidate-conditions {background:#eef3f2;border-radius:8px;padding:10px 14px;margin:12px 0;}

@@ -2534,6 +2534,29 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(audited.summary.reviewed,0);
     assert.deepEqual(audited.summary.final,local.summary.final);
     assert.ok(!JSON.stringify(local).includes(exported.manifest.candidates[0].deployment_id));
+    const paired=await readLocalReport([timeline,audit]);
+    const pairedRow=paired.rows[0]!;
+    assert.equal(pairedRow.trace!.pruned,2);
+    assert.equal(pairedRow.trace!.events.length,17);
+    assert.equal(pairedRow.trace!.events[0]!.seq,3);
+    assert.equal(pairedRow.trace!.events.at(-1)!.origin,'retry');
+    assert.equal(pairedRow.trace!.events.at(-1)!.outcome,'succeeded');
+    assert.equal(pairedRow.trace!.events.at(-1)!.elapsed_ms,50);
+    assert.equal(paired.rows.filter(r=>r.trace).length,1);
+    assert.deepEqual((await readLocalReport([file,timeline])).rows,paired.rows);
+    assert.deepEqual(paired.accounting,audited.accounting);
+    assert.doesNotMatch(JSON.stringify(pairedRow.trace),/attempt_id|trial_id|run_id|payload/);
+    for(const paths of [[timeline,timeline,file],[audit,file],[timeline],[],[file,timeline,audit]])
+      await assert.rejects(readLocalReport(paths));
+    const altered=resolve(files,'foreign-trace.json');
+    for(const field of ['experiment_id','trial_id','run_id','first_attempt_id','attempt_id','manifest_sha256','ordinal']) {
+      writeFileSync(altered,JSON.stringify({...data,[field]:field==='ordinal'?2:field==='manifest_sha256'?'b'.repeat(64):crypto.randomUUID()}));
+      await assert.rejects(readLocalReport([audit,altered]),field);
+    }
+    const gap=structuredClone(data);
+    gap.events.splice(1,1);
+    writeFileSync(altered,JSON.stringify(gap));
+    await assert.rejects(readLocalReport([altered,file]));
     await assert.rejects(readLocalReport(timeline));
     await assert.rejects(readLocalReport(files));
     const shifted=structuredClone(exported);
