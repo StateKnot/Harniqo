@@ -12,9 +12,6 @@ test -x "$app"
 cd "$GITHUB_WORKSPACE"
 fixtures=packages/contracts/fixtures/cases.json
 export LC_ALL=C.UTF-8
-# Enable accessibility only for this disposable session, before GTK starts.
-gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 umask 077
 work=$(mktemp -d)
 pid=
@@ -36,7 +33,6 @@ for mode in matched rejected cancelled; do
     # Clear inherited smoke options, login state and XDG directory overrides.
     # Alt+Home always opens this case's two files, in either selection order.
     env -i PATH="$PATH" HOME="$home" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
-        DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" NO_AT_BRIDGE=0 \
         LANG=C.UTF-8 GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 \
         HARNIQO_SMOKE=1 HARNIQO_SMOKE_EXPECT_PACKAGED=1 HARNIQO_SMOKE_PROFILE="$home/.profile-data" \
         HARNIQO_SMOKE_LOCAL_PICKER=1 "$app" >"$work/receipt" 2>"$work/app.log" &
@@ -58,9 +54,22 @@ for mode in matched rejected cancelled; do
         xdotool key Escape
     else
         xdotool key alt+Home
-        # Focus can remain on Cancel even after Alt+Home. Check the actual
-        # selection and activate Open by its accessible name.
-        timeout 10 /usr/bin/python3 -B apps/desktop/scripts/ubuntu-picker.py "$pid"
+        # The default button can retain focus after changing folders.
+        # Focus the file pane below the two items before selecting them.
+        size=$(xdotool getwindowgeometry --shell "$chooser")
+        width=$(awk -F= '$1=="WIDTH"{print $2}' <<<"$size")
+        height=$(awk -F= '$1=="HEIGHT"{print $2}' <<<"$size")
+        sleep 0.6
+        test "$(xdotool getwindowfocus)" = "$chooser"
+        xdotool mousemove --window "$chooser" "$((width*2/3))" "$((height/2))" click 1
+        xdotool key --delay 80 ctrl+a ctrl+c
+        # Check only the two synthetic file URIs on this disposable Xvfb
+        # display. Never print or retain any clipboard contents.
+        selected=$(timeout 2 xclip -selection clipboard -o -target text/uri-list |
+            tr -d '\r' | sed '/^$/d' | sort)
+        test "$selected" = "$(printf 'file://%s/%s.json\n' "$home" report "$home" trace)"
+        echo "GTK selection verified: report.json and trace.json" >&2
+        xdotool key Return
     fi
     wait "$pid" || {
         grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
