@@ -123,21 +123,24 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
   if (step === 'USAGE') {
     await click('查看实验用量与费用');
     const usage = await wait(() => panel.querySelector('.experiment-usage table'));
-    const items = all(usage, 'tbody tr');
-    if (items.length !== pins.length) throw new Error();
+    const items = all(usage, ':scope > tbody > tr');
+    if (items.length !== pins.length) return { failure: 'ROWS' };
     return items.map((item, i) => {
       const [attempt, grade] = all(item, 'details');
-      if (item.querySelector('td')?.textContent !== String(i + 1) ||
-        attempt?.querySelector('summary')?.textContent !== '1 次尝试' ||
-        !grade?.querySelector('summary')?.textContent?.startsWith('客观评分')) throw new Error();
+      if (item.querySelector('td')?.textContent !== String(i + 1)) return { failure: 'ORDINAL' };
+      if (attempt?.querySelector('summary')?.textContent !== '1 次尝试') return { failure: 'ATTEMPT' };
+      if (!grade?.querySelector('summary')?.textContent?.startsWith('客观评分')) return { failure: 'GRADE' };
       for (const detail of [attempt, grade]) detail.querySelector('summary')!.click();
       const line = (root: HTMLElement, prefix: string) =>
         all(root, 'p').find(p => p.textContent?.startsWith(prefix))?.textContent;
       const tokens = line(attempt, '输入 ');
       const verification = line(grade, '评分 ID · ');
       const estimate = line(attempt, '估算 · ');
-      if (!tokens || !verification || (pins[i].rate_version
-        ? !estimate?.endsWith('价格版本 ' + pins[i].rate_version) : !!estimate)) throw new Error();
+      if (!tokens) return { failure: 'TOKENS' };
+      if (!verification) return { failure: 'VERIFICATION' };
+      if (pins[i].rate_version ? !estimate?.endsWith('价格版本 ' + pins[i].rate_version) : !!estimate) {
+        return { failure: !estimate ? 'MISSING_RATE' : pins[i].rate_version ? 'RATE_VERSION' : 'UNPINNED_RATE' };
+      }
       return { harness: pins[i].harness, tokens, verification, estimate: estimate ?? null };
     });
   }
@@ -169,5 +172,9 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   for (let i = 0; i < 3; i++) replies.push(await step('REPLY', i));
   const costs = await step('COSTS');
   const usage = await step('USAGE');
+  if (!Array.isArray(usage) || usage.length !== 3) throw new SmokeFailure('HARNESS_ORDERS_USAGE_ROWS');
+  for (const [i, row] of usage.entries()) {
+    if (row.failure) throw new SmokeFailure('HARNESS_ORDERS_USAGE_' + row.failure + '_' + i);
+  }
   return { ...report, replies, costs, usage, submitted: fixture.tag === 'orders-submit' };
 }
