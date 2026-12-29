@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Harniqo</title>
+  <desc id="desc">One task sent to Hermes, OpenClaw and OpenCode. All three outputs passed independent grading in the orders example.</desc>
+  <defs>
+    <linearGradient id="sky" x2=".9" y2="1">
+      <stop stop-color="#092c2a"/><stop offset=".55" stop-color="#103c36"/><stop offset="1" stop-color="#116251"/>
+    </linearGradient>
+    <radialGradient id="light"><stop stop-color="#60eead" stop-opacity=".22"/><stop offset="1" stop-color="#63ffcd" stop-opacity="0"/></radialGradient>
+    <clipPath id="crop"><rect width="1200" height="340" rx="22"/></clipPath>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.1" fill="#b2ffdd" opacity=".14"/></pattern>
+    <path id="pine" d="M0 0h4v10h4v6h4v6H8v4h5v6h5v5h-6v5h5v6h6v6H4v8H0v-8h-19v-6h6v-6h5v-5h-6v-5h5v-6h5v-4h-4v-6h4v-6h4z"/>
+    <path id="star" d="M-6 0h12M0-6V6" stroke="#bbffda" stroke-width="2"/>
+    <g id="row">
+      <rect width="268" height="62" rx="14" fill="#0c312e" stroke="#6bb9a0" stroke-opacity=".65" stroke-width="1.5"/>
+      <path d="M23 23l8 8-8 8m12 0h9" stroke="#caffdc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <circle cx="233" cy="31" r="13" fill="#99f6bf"/>
+      <path d="M227 31l4 4 8-9" fill="none" stroke="#104c3d" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <g clip-path="url(#crop)">
+    <path fill="url(#sky)" d="M0 0h1200v340H0z"/>
+    <ellipse cx="703" cy="280" rx="580" ry="305" fill="url(#light)"/>
+    <path fill="url(#dots)" d="M526 0h674v340H526z"/>
+    <g fill="#7bd2b0" opacity=".21">
+      <path d="M0 219h23v12h26v9h21v14h26v10h31v8h20v12h52v8h23v2h92v10h136v-9h43v-8h33v-9h17v-14h27v-11h32v10h21v9h21v9h89v-7h52v-6h64v9h79v-8h51v-12h36v-9h19v-12h41v-10h20v-13h25v-7h41v-10h29v-6h30v151H0z"/>
+    </g>
+    <path fill="#136052" d="M0 244h26v8h28v12h18v8h34v7h30v11h40v8h41v8h41v6h97v7h91v-5h38v-8h40v-8h34v-7h40v-6h33v-5h18v5h26v9h31v13h66v10h147v-7h50v-11h35v-7h20v-10h39v-14h39v-12h25v-11h33v-13h40v108H0z"/>
+    <g fill="#0a443c"><use xlink:href="#pine" x="30" y="220"/><use xlink:href="#pine" x="111" y="264"/><use xlink:href="#pine" x="193" y="286"/><use xlink:href="#pine" x="1060" y="257"/><use xlink:href="#pine" x="1144" y="202"/><use xlink:href="#pine" x="1170" y="229"/>
+      <path d="M0 265h50v20h39v10h69v11h52v12h113v7h151v8h296v-6h149v-13h78v-12h66v-16h55v-12h27v-12h55v78H0z"/>
+    </g>
+    <g fill="#082f2c">
+      <use xlink:href="#pine" transform="translate(3 177) scale(2.65)"/><use xlink:href="#pine" transform="translate(55 245) scale(1.7)"/><use xlink:href="#pine" transform="translate(86 276) scale(1.3)"/><use xlink:href="#pine" x="149" y="285"/>
+      <use xlink:href="#pine" transform="translate(1114 265) scale(1.35)"/><use xlink:href="#pine" transform="translate(1154 222) scale(2.1)"/><use xlink:href="#pine" transform="translate(1201 147) scale(3.3)"/>
+      <path d="M0 277h57v23h45v8h30v9h54v6h22v6h35v7h119v4H0zm1200-4h-56v11h-31v12h-34v12h-45v12h-52v8h-117v12h335z"/>
+    </g>
+    <g opacity=".8"><use xlink:href="#star" x="66" y="71"/><use xlink:href="#star" x="626" y="54"/><use xlink:href="#star" x="1152" y="94"/><use xlink:href="#star" x="481" y="277"/></g>
+    <g transform="translate(102 112) scale(1.8)">
+      <rect width="48" height="48" rx="12" fill="#a5f8c2"/>
+      <path d="M10 10h8v11h4l8-8v-3h8v28h-8V24l-6 6h-6v8h-8z" fill="#20866a"/>
+      <path d="M10 10h8v11h4l8-8v-3h8v7L25 30h-7v8h-8z" fill="#0a3731"/>
+    </g>
+    <g font-family="Inter,Helvetica Neue,Arial,sans-serif">
+      <text x="209" y="184" font-size="88" font-weight="700" letter-spacing="-4" fill="#f6fff8">Harniqo</text>
+      <text x="103" y="239" font-size="27" letter-spacing=".2" fill="#c0eeda">One task. Multiple harnesses.</text>
+      <g stroke="#9ff8c5" stroke-width="3" fill="none">
+        <path d="M563 170H828"/>
+        <path d="M624 170C716 170 662 86 753 86H828M624 170C716 170 662 254 753 254H828"/>
+        <circle cx="566" cy="170" r="10" fill="#103f37"/><circle cx="566" cy="170" r="3" fill="#9ff8c5"/>
+      </g>
+      <g fill="#b4ffce"><circle cx="772" cy="86" r="5"/><circle cx="732" cy="170" r="5"/><circle cx="795" cy="254" r="5"/></g>
+      <g font-size="25" fill="#f4fff9" font-weight="600">
+        <use xlink:href="#row" x="824" y="55"/><text x="887" y="95">Hermes</text>
+        <use xlink:href="#row" x="824" y="139"/><text x="887" y="179">OpenClaw</text>
+        <use xlink:href="#row" x="824" y="223"/><text x="887" y="263">OpenCode</text>
+      </g>
+    </g>
+  </g>
+</svg>

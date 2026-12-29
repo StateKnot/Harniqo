@@ -1,51 +1,90 @@
-# Harniqo
+<p align="center">
+  <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo 将同一份订单任务分给 Hermes、OpenClaw 和 OpenCode，三份结果均通过独立评分">
+</p>
 
-**The open-source control center for agent harnesses.**
+<p align="center"><strong>一个桌面工作台，连接你的云端 Agent，比较它们完成同一任务的表现。</strong></p>
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#一次真实实验">实跑结果</a> ·
+  <a href="#自托管">自托管</a> ·
+  <a href="docs/planning/ROADMAP.md">路线图</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-开源的 Agent Harness 控制中心：通过 macOS、Windows、Linux 客户端，在自有云部署、使用和比较不同 Agent Harness。
+Harniqo 是面向 macOS、Windows 和 Linux 的开源客户端。你在桌面上选部署、发指令，Agent 在自己的服务器上执行。负责调用模型、使用工具和保存会话的运行环境，叫作 **Harness**。
 
-## 项目状态
+**工程预览** · `main` 已实测连接平台、选择 Hermes 并收发指令。下文展示的多 Harness 工作台来自 [预览分支（PR #10）](https://github.com/StateKnot/Harniqo/pull/10)，尚未合入 `main`。[查看主分支安装记录](docs/operations/m206-installed-hermes-2026-11-25.json)。
 
-开发主线是 **M0 技术准入 → M1 客户端与控制面底座 → M2 首个 Harness 真实闭环 → 多 Harness、比较与批量评测**。[会话执行规则](AGENTS.md)要求每轮核对原任务、交付、退出条件和最小验证；[当前主线](docs/planning/MAINLINE.md)列出有限的 M0 收尾项与本轮范围。
+## 一次真实实验
 
-M0 的 8 项中 4 项已验收，完整生产执行准入仍在进行。M1-01 的独立工程工作面已开始：固定 workspace/工具链、Electron/React/TypeScript 可构建入口、只读桌面 Interface 与原生打包检查。本机 macOS arm64 与四组合[实际原生 CI](https://github.com/StateKnot/Harniqo/actions/runs/41595744654)的打包启动/渲染已验证，指定服务器构建通过；[工程结果](docs/operations/m1-engineering-2026-11-03.json)和[CI范围](docs/operations/m1-desktop-ci-2026-11-03.json)分别记录。登录、平台连接及真实 Harness 会话尚未实现，工程入口不代表可用产品或正式支持。
+哪怕答案一样，完成任务的过程也可能不同。我们在安装版里选了三个 Harness，给它们同一份 [orders.txt](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/examples/evaluation/comparison/orders.txt) 和一条指令。
 
-既有 Harness、VM、网络、限额和故障回收的结果、失败历史及范围见 [M0 执行证据索引](docs/planning/M0-RESULTS.md)。已有 Runner/transport/spool 实现按原 M2/M7 任务复用，整项和阶段状态以 [BACKLOG](docs/planning/BACKLOG.md) 为准。
+> 只统计已付款订单，按地区汇总金额。只回复一行，格式为 `East=整数,West=整数`。
 
-## 客户端工程
+| Harness | 实际回复 | 独立评分 | 模型请求 | 总 Token |
+| :--- | :--- | :---: | ---: | ---: |
+| Hermes | `East=55,West=60` | 通过 | 3 | 9,734 |
+| OpenClaw | `East=55,West=60` | 通过 | 4 | 15,439 |
+| OpenCode | `East=55,West=60` | 通过 | 3 | 13,369 |
 
-使用 [.node-version](.node-version) 和 [package.json](package.json) 中固定的 Node/pnpm，运行：
+评分器在隔离环境中逐字核对答案。东区的两笔付款是 47 和 8，退款 17 不计入。西区是 31 和 29。三份答案都算对了。
+
+[查看实验记录](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/docs/operations/m607-installed-save-2026-12-29.json) · 每种 Harness 仅运行一次，参数配置有差异。用量仅描述本次实验，不能据此判断性能排名或实际费用。
+
+## 快速开始
+
+以下命令使用多 Harness 预览分支。只体验主分支的 Hermes 对话，可按[主分支工作台指南](deploy/workbench/README.md)配置。
 
 ```sh
-pnpm install --frozen-lockfile
+git clone --branch m2/session-history https://github.com/StateKnot/Harniqo.git
+cd Harniqo
+```
+
+准备 [Node.js 24.22.1](.node-version) 和 [pnpm 11.5.2](package.json)，在仓库根目录运行。
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+node scripts/qualification/comparison-cases.mjs check
+```
+
+看到 `file`、`code`、`approval` 和 `offline inputs only`，说明[文件、代码、审批三类样例](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/examples/evaluation/comparison/README.md)通过了本地检查。这一步无需账号或模型密钥，也不会下发任务。
+
+### 发出第一条指令
+
+已有 Harniqo 站点和部署权限时，继续在同一目录启动桌面端。只有源码的用户可以先看[自托管](#自托管)。
+
+```sh
 pnpm --filter @harniqo/desktop exec install-electron
-pnpm --filter @harniqo/desktop typecheck
-pnpm --filter @harniqo/desktop test
 pnpm build:desktop
 pnpm --filter @harniqo/desktop start
 ```
 
-打包、原生冒烟和构建来源见 [桌面工程说明](apps/desktop/README.md)。macOS arm64 的[内部安装流程](docs/operations/DESKTOP-INTERNAL-INSTALL.md)已在真实 Mac 验证。正式签名、公证、其他目标系统安装及完整用户流程按里程碑验收。
+1. 在 **平台连接** 输入 Harniqo 控制面地址，点击 **测试连接**。这里填写站点地址，模型 API 地址由服务端配置。
+2. 点击 **在浏览器登录**，返回工作台，选择 **工作台项目** 和 **Harness 部署**。
+3. 在 **文本指令** 输入 `只回复 READY`，点击 **下发指令**。在任务详情查看执行状态和回复。部署支持原生会话时，点 **继续对话** 追问。
 
-生产目标同时覆盖团队私有部署和多租户 SaaS；执行环境首版限定为 Linux，客户端覆盖三端。
+> [!TIP]
+> **登录后看不到工作台？** 使用 HTTP 发现站点时，登录前还需填写管理员提供的 HTTPS 身份服务地址、公开客户端 ID 和 HTTPS 业务接口地址。缺少业务接口地址时只能登录。使用 HTTPS 发现时，工作台默认使用同一地址。
 
-| 文档 | 用途 |
+### 在工作台里继续
+
+| 你想做什么 | 从哪里开始 |
 | --- | --- |
-| [产品规格](docs/product/PRD.md) | 首版权限、导航、六条完整用户流程和验收口径 |
-| [机器契约](packages/contracts/README.md) | JSON Schema、OpenAPI、状态迁移和可复现验证 |
-| [技术架构](docs/architecture/ARCHITECTURE.md) | 技术栈、七个业务 Module、数据与接口、执行隔离、双部署和关键决策 |
-| [开发主线与收尾清单](docs/planning/MAINLINE.md) | 每轮任务选择、退出条件、资源约束及已有代码复用归属 |
-| [开发方案与里程碑](docs/planning/ROADMAP.md) | 产品范围、架构、阶段依赖与发布门槛 |
-| [开发任务清单](docs/planning/BACKLOG.md) | 67 项任务，含交付物和验收条件 |
-| [M0 执行证据索引](docs/planning/M0-RESULTS.md) | 已验收状态、真实验证摘要、失败历史和未覆盖边界 |
-| [验收与执行规则](docs/planning/ACCEPTANCE.md) | 真实环境验收、失败场景与证据要求 |
-| [领域术语](GLOSSARY.md) | 后续文档、API 与代码采用的统一概念 |
-| [预研报告](research/multi-harness-client-research.md) | 候选运行时、协议、复用边界和资料来源 |
+| 追踪执行，批准工具调用，取回文件 | 打开 **任务与审批**，选中对应运行 |
+| 把同一份输入交给不同部署 | 在 **对比与评测** 中发起单任务对比 |
+| 批量跑任务集，复核失败项 | 在 **对比与评测** 中打开 **批量评测**，查看评分、轨迹和可导出的报告 |
+| 管理版本、工作区和团队权限 | 打开 **部署与管理**，按项目权限操作 |
 
-## 命名
+## 自托管
 
-Harniqo 读作「哈尼科」，取意于 Harness 与 IQ。建议仓库名 `harniqo`，未来命令名使用同一拼写，界面品牌使用 `Harniqo`。
+**桌面客户端** 负责交互，**控制面** 管理账号、部署和任务，**Linux 执行节点** 运行 Harness。客户端启动后不会自动创建云端服务。
 
-2026-10-29 对 GitHub 仓库名称及公开搜索进行了重名初筛，未发现明显同名软件项目；域名、包名与商标尚未核验或注册。当前文档采用此项目名。
+- **搭建站点** · 选择[团队私有部署](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/private/README.md)或[多租户部署](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/saas/README.md)。可自建身份服务，也可接入外部 OIDC。
+- **接入执行节点** · 按[执行节点指南](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/private/execution.md)和[工作台配置](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/README.md)设置项目、成员、预算与部署。
+- **选择 Harness** · [Hermes](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/managed-host.md) · [OpenClaw](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/openclaw.md) · [OpenCode](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/opencode.md) · [Octop](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/octop.md)。各版本支持的工具与会话能力见[支持矩阵](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/RELEASE_NOTES.md)。
 
-正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)。项目采用 **MIT** 许可证；第三方依赖、数据和集成运行时分别遵循各自许可。镜像存放规范见 [images](images/README.md)。
+## 参与开发
+
+[桌面构建与排错](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/apps/desktop/README.md) · [产品设计](docs/product/PRD.md) · [技术架构](docs/architecture/ARCHITECTURE.md) · [接口契约](packages/contracts/README.md) · [贡献指南](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/CONTRIBUTING.md) · [安全报告](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/SECURITY.md)
+
+Harniqo 采用 [MIT 许可](LICENSE)。[第三方依赖](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/THIRD_PARTY_NOTICES.md)和各 Harness 保留各自的许可。
