@@ -1,0 +1,234 @@
+{
+  "date_utc": "2026-12-29",
+  "source": "1bfd733f8183fbda14e363e683824d1c89ca6240",
+  "previous": "m407-installed-identity-access-2026-12-29.json",
+  "tasks": [
+    "M4-07",
+    "M2-05",
+    "M2-06"
+  ],
+  "cases": [
+    "AC-15",
+    "AC-04",
+    "AC-06"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "scope": "集中验收子项。三个专用预览部署各用一个新会话。对同一版本的真实订单实验单独核对已存档的评分和界面回执。",
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "4f3b9f3a01637bab6b76a26d41855dd628f264c00cfc52d563fa5f03f5444618",
+    "commit": "1bfd733f8183fbda14e363e683824d1c89ca6240",
+    "platform": "darwin",
+    "source_input_sha256": "b46a4b65711c3627b135ad3c22c873bc211b7a6685e9050392a3f0d8ffb1f375",
+    "version": "0.1.0"
+  },
+  "environment": "macOS arm64 独立安装工程包，签名和 ASAR 与打包输入核对。HTTP 平台发现和 HTTPS 浏览器登录，经仅回环的转发连接指定 Ubuntu amd64 隔离 HTTPS 工作台。三个原生容器、独立工作区、PostgreSQL、Worker 与 mTLS 连接器。未升级日常客户端或常驻平台。",
+  "regression": {
+    "typescript": [
+      "main and tests",
+      "renderer"
+    ],
+    "tests": 83,
+    "failed": 0,
+    "initial": "受限环境中一项 MCP 回环授权回调失败。允许回环的同一构建重跑全部 83 项通过。"
+  },
+  "recovery": {
+    "native_cases": [
+      "new_session",
+      "event_history"
+    ],
+    "provider": "隔离网络中的受控响应，每个唯一标记请求延迟 32 秒。无外部模型请求。",
+    "profiles": 6,
+    "submit": "验收进程在收到实际 202 后对工作台模拟回执丢失。点击按原编号重试下发，GET 查询原会话、原幂等键得到相同命令与 Run。客户端显示原指令、运行中后退出。每个目标仅一次 POST。未强行重发第二个 POST。",
+    "restore": "独立空配置重新登录，自动打开同一个仍在运行的 Run，等待原回复成功并比对完整标记。展开时间线，逐页点击较早事件至序号 1，未重新下发。relaunch_lead_ms 从第二次启动到服务器释放执行的时间差。重登时的运行状态另由界面确认。",
+    "checks": "独立登录后使用 verifyRecordedRuns 按项目和版本核对三条任务的快照、能力、原生会话、历史和事件。再按每页两条读取并与数据库按序号排列的事件 ID 摘要逐项核对。分别校验指令、回执、工作区、版本、Attempt、原生执行、用量和提供方请求。",
+    "events": 25,
+    "desktop_pages": 7,
+    "readonly_pages": 13,
+    "lookup_successes": 3,
+    "duplicate_starts": 0,
+    "additional_submissions_on_restore": 0
+  },
+  "matrix": {
+    "eligible": 0,
+    "rows": {
+      "hermes": {
+        "adapter": "0.1.0",
+        "desktop_pages": 2,
+        "eligible": false,
+        "events": 8,
+        "evidence": "checked",
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "missing_core": [
+          "reliable_stop",
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_required_blocked"
+        ],
+        "native_trace_sha256": "213c9e44e9b0aa49b31e78f782b8f55da4e7139303b4b027702371554bbbf8ae",
+        "readonly_pages": 4,
+        "release_sha256": "da0b1cdef70d699f8cb36c5351d01a08938c8e56807502ebfbea1c84310d15c7",
+        "reviewed_release_sha256": "3a5bc139d8037f33461cc8e50bc9d5c7f662f8294dcd220ab4058f3777eaca16",
+        "stage": "preview",
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc",
+        "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+        "model_support": "missing_model_evidence",
+        "timeline_states": [
+          "accepted",
+          "queued",
+          "provisioning",
+          "running",
+          "succeeded"
+        ],
+        "command_count": 1,
+        "attempt_count": 1,
+        "native_run_count": 1,
+        "provider_calls": 1,
+        "relaunch_lead_ms": 35968
+      },
+      "openclaw": {
+        "adapter": "0.1.0",
+        "desktop_pages": 3,
+        "eligible": false,
+        "events": 9,
+        "evidence": "checked",
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "missing_core": [
+          "reliable_stop",
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_denied",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "bb887994003b836ff848d5606f856b6f0dff71bdfdfb894e25cf4e800071ad68",
+        "readonly_pages": 5,
+        "release_sha256": "e74f6cdefec9718431a625ae3f7fb8be7ad41021bafb4a77fc43eb211b23c599",
+        "reviewed_release_sha256": "ac8fb71f7919e6ae8ef0fdf524600f14bcd7cf262102f30a0aa655ae4e03e32b",
+        "stage": "preview",
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "2026.10.8",
+        "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+        "model_support": "missing_model_evidence",
+        "timeline_states": [
+          "accepted",
+          "queued",
+          "provisioning",
+          "running",
+          "reconciling",
+          "succeeded"
+        ],
+        "command_count": 1,
+        "attempt_count": 1,
+        "native_run_count": 1,
+        "provider_calls": 1,
+        "relaunch_lead_ms": 37175
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "desktop_pages": 2,
+        "eligible": false,
+        "events": 8,
+        "evidence": "checked",
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "missing_core": [
+          "reliable_stop",
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_denied",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "e6ce533071d225001a7f7aa842a86d4cc760a555c0e05944f7b9ed119ae624b2",
+        "readonly_pages": 4,
+        "release_sha256": "65b6f9e2b348e6616f48a6a097a26f7fcd9411fef712929a391ffd54984f4b1f",
+        "reviewed_release_sha256": "27d2c572f2dbc085597e450978235310e2176c4c976f7eb7f6345abd67024780",
+        "stage": "preview",
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "1.19.5",
+        "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+        "model_support": "missing_model_evidence",
+        "timeline_states": [
+          "accepted",
+          "queued",
+          "provisioning",
+          "running",
+          "succeeded"
+        ],
+        "command_count": 1,
+        "attempt_count": 1,
+        "native_run_count": 1,
+        "provider_calls": 1,
+        "relaunch_lead_ms": 33942
+      }
+    },
+    "checks": "隔离目录先核对上次预览声明、原始报告和轨迹摘要。用同版本、镜像和适配器注册新的预览声明。工作台实际矩阵和指定版本支持矩阵分别核对。各项缺少的核心能力从五项降至三项。没有写入正式目录。"
+  },
+  "experiment_recheck": {
+    "index": "m606-installed-versioned-orders-2026-12-29.json",
+    "source": "74f5888cd8e91e07b12ad8e45d0a2f0fc8fb5037",
+    "fresh_paid_runs": 0,
+    "reason": "客户端仅改验收流程，三种原生版本、适配器、镜像、实验业务代码与评分服务未变。复核原始实验，不重复计入样本。",
+    "verified_server_files": 17,
+    "verified_installed_receipts": 2,
+    "expected": "East=55,West=60",
+    "verified_scores": 3,
+    "checks": "重新从订单附件汇总已付款数据。按已登记的摘要复核服务端计划、任务、评分、归档、报告和网关记录。三份精确评分与三份停机归档分别对应三条试验。安装版提交与重登回执仅提交标识不同，实验 ID、清单、评分 ID、结果、交付、token 和估价一致。",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "requests": 10,
+    "tokens": 38785,
+    "report_sha256": "d0bbda3a259c454dc359d3c02ac3c287740948c53954f4ed87ca47b587b0efc7"
+  },
+  "private_evidence_sha256": {
+    "admitted.json": "eee7dd31399883e59af45d33786af2b30d3002aa678dfc637a399028387e0f35",
+    "matrix.json": "c6324462be4cc1c51f29be201fe6aa34c6c6d0f477bd5a5fd20cd677b7fb3a06",
+    "plan.json": "7bbe3cc0d6206bc42af0097722a286e93bba277ffbd3ec9b563e7a47d82caf79",
+    "previous.json": "5abf85c60b78615f71911cee333db37a6227749001ab98085110e1c4fcedbace",
+    "proof.json": "60d5bc51b8f2d8a84ddc7e7c2e7b38c6c17e473e06207ee77b3c38563b9d3c90",
+    "provider.jsonl": "042a91bc0cd027cd032356bc34b47207c3bfa17c8afd008d56b6460f0ba1a5fb",
+    "relay.py": "2e51d45c07ec9e9c1834830e50aff724115968ed2e735e9dd54d52eb76630e07",
+    "restore.json": "84650013ffde96cb12a32e31d6afd85a40fed6ce5eefb9326a5221f0d2a19603",
+    "site.py": "1110765ada88804504667d7d66f79808f568021a1599f9d1ce1c3ad672c5e485",
+    "start.py": "f66dd63de716bc7b4066ef113adfe3fd356697d183d5e2c321ff6db05805bd1f",
+    "support.json": "12361c67e00af5bbb3a49d4b79e3c0fbd4c0c861bbd67d22ab0716db73d7de3f",
+    "target.id": "3d0af15eebe00d40241110b79c69e72c6b12e428ba0c6e448e6a2c3bd6efe45e",
+    "summary.json": "f0ac5a755833fb0c7b42ccd3b7d50852f110b16cee4e1e58a56c1ea17b664578",
+    "local_regression": "695321261f45aa93faed0df71c44a1ef4fbcbb9fe0e8f268e879d8ff5faf107f"
+  },
+  "limitations": [
+    "独立故障样本不计入真实效果榜单。未覆盖并发重复 POST、失效窗口、API 重启或故障下的完整预算核对。",
+    "三个预览组合仍缺可靠停止、产物和模型配置。外部服务、错误模型、审批故障与可选能力按原任务保留。网关模型组未证明底层实际模型。",
+    "真实实验只覆盖单个订单任务和一次重复。未验正式 180 项基线、同清单重跑、结算和另两端实装。"
+  ],
+  "cleanup": {
+    "test_containers_removed": 5,
+    "temporary_network_removed": true,
+    "temporary_site_removed": true,
+    "local_forward_closed": true,
+    "temporary_app_removed": true,
+    "build_stage_removed": true
+  }
+}
