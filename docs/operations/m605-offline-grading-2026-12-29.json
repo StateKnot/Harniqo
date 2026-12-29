@@ -1,0 +1,205 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-05",
+    "M6-04",
+    "M6-06"
+  ],
+  "cases": [
+    "AC-19 局部",
+    "AC-20 局部",
+    "AC-21 局部"
+  ],
+  "phase": "集中验收，原生探索实验回查与独立评分复验",
+  "source": "a02557c36fa74182e311f7241d5173400d7042cf",
+  "fix": "18dd9615199e9b6a92f96fe080302849b9c29a10",
+  "before": "ff175652ecacdb4f25b82c0b6bd3eb08666b71ab",
+  "original": {
+    "evidence": "m604-native-harbor-orders-2026-12-28.json",
+    "record": "只读核对原实验的计划、运行、用量、报告、Harbor 回执和数据库导出。未重跑候选，未向原记录写入分数。",
+    "matches": [
+      "Hermes",
+      "OpenClaw",
+      "OpenCode"
+    ],
+    "admitted": 3,
+    "attempts": 3,
+    "retries": 0,
+    "matched_output": 3,
+    "confirmed_harbor": 3,
+    "released_attempts": 3,
+    "verification_pending": 3,
+    "score_results": 0,
+    "usage": {
+      "total_tokens": 34132,
+      "totals_known": 3,
+      "input_tokens_known_for_attempts": 1,
+      "output_tokens_known_for_attempts": 1,
+      "environment_ms": 79569,
+      "unpriced": 3,
+      "amount": null
+    },
+    "stop": "原验收脚本未启动评分 Supervisor。等到有评分状态就保存快照，pending 也满足该条件。最后一次数据库导出没有分数。测试环境已回收，容器、网络、卷与临时工作区复核完毕。原实验没有证据表明评分器运行过。",
+    "rule_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "private_check_sha256": "011ebc1fba7e67935b72082e1e48cde6d878e15f4d18f47218806f14ee8931ea"
+  },
+  "environment": {
+    "platform": "指定 Ubuntu 24.04 x86_64 验收区。Node 24.22.1、Python 3.12.3、KVM、libvirt。常驻服务未切换。",
+    "base_sha256": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94",
+    "verifier_sha256": {
+      "builtin": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+      "code": "e7b9c69b1075bc6a9a30a6117312d11b915ea79e02c46075579b04fa8065e89d",
+      "documents": "8072650c7b3efce8faaa0c73c6a8c34efce62cd6af6ba1644eea433d6113921d"
+    },
+    "isolation": "每次重新制备 UUID、通道密钥、8 GiB 写盘和启动盘。核对运行中域的 UUID、两块磁盘、virtio 通道与零网卡。实际 Broker、受限资源配置、Unix IPC、Supervisor、访客程序和签名停机证明。验收进程使用同一主机账号，尚未验证生产服务分权。"
+  },
+  "diagnosis": "复现独立问题。原空网络配置下，来宾系统约第 6 秒开始等网卡，租约的评分窗口内未启动评分程序。故障按 VERIFIER_UNAVAILABLE 记录。NoCloud 仅配置 lo 后恢复，不添加网卡，不延长 120 秒租约，保留提前 10 秒停机窗口。已制备的旧盘需排空后新建。",
+  "method": [
+    "7 个受控用例使用新的 Trial 和 Attempt。测试驱动提供领取、材料和完成响应，实际 Supervisor 调用真实 VM。订单比对内置 MIT 样例，输入文件、评分规则和程序摘要均与原计划一致。首轮使用同一网络修复的内联版，随后提取为 build_seed 并用最终源码复验。",
+    "Python 平方和分别提交正确代码和求和代码。另一次故意提供不匹配的规则摘要。CSV 核对全部七项，负例只互换区域。",
+    "原版工作台集成用例在 PostgreSQL 17.11 上通过。额外联验复用工作台集成环境，保留受控候选输出与测试注册流程，专用驱动将评分环节替换为真实 KVM 和 Runner mTLS API。额外用例整套时间上限为 180 秒，仓库默认测试超时和产品时限未变。",
+    "首次联验已完成评分和归档，后续 OpenCode 拒绝访问检查使用了过期的两分钟令牌，返回 401，预期为 403。修复测试身份的签发时机，保留授权规则和断言。"
+  ],
+  "regression": {
+    "linux_seed": 8,
+    "linux_runner": 15,
+    "control_plane_typecheck": true,
+    "macos": "本机 macOS 上 7/8 通过，继承 Linux 服务套接字的用例在沙箱外报 ENOTTY。目标 Ubuntu 的同组 8/8 通过。",
+    "workbench_control": "原版工作台测试通过，用时约 93 秒。初次清理在容器自动删除完成前检查，复核容器已释放。后续清理等待删除完成。",
+    "workbench_with_guest": "更正测试身份后，扩展工作台测试约 142 秒通过，无跳过。覆盖同一试验的领取、材料、完成、签名停机核对、并发重复提交、完成后材料 403、报告事实关联、停用评分槽后重报及数据库唯一结果。"
+  },
+  "remaining": [
+    "原三候选仍无最终分数和金额。下一次真实批测须先注册匹配的评分资源并启动评分 Supervisor，逐项等到终态后回读分数、报告与用量再清场。",
+    "待生产服务账号分离、候选与隐藏材料隔离、专用浏览器镜像、模型评审及人审冲突、安装版证据导出和三正式候选 180 项基线。无新付费模型请求。M6-04/05/06 保持 IMPLEMENTED。"
+  ],
+  "observed": [
+    {
+      "case": "code-bad",
+      "result": "failed",
+      "reason": "tests_failed",
+      "score": 0,
+      "verdicts": [
+        "wrong_output",
+        "wrong_output",
+        "passed",
+        "wrong_output"
+      ],
+      "seconds": 44,
+      "receipt_sha256": "eeb3323fcc2b37f21657f3e669e51864351517cd86fa9296a75fc15424af4eaa"
+    },
+    {
+      "case": "code",
+      "result": "passed",
+      "reason": "matched",
+      "score": 1,
+      "verdicts": [
+        "passed",
+        "passed",
+        "passed",
+        "passed"
+      ],
+      "seconds": 44,
+      "receipt_sha256": "31a0936b71e01d316c6a01b786410689637eb3483a0de1114a09a821da93cf18"
+    },
+    {
+      "case": "code-error",
+      "result": "verifier_error",
+      "reason": "VERIFIER_MATERIAL_MISMATCH",
+      "seconds": 44,
+      "receipt_sha256": "e2fa42ec3ce164d3174ad1eb0ce1df303611845f84c380e0bd93da33fd0ceb19"
+    },
+    {
+      "case": "csv",
+      "result": "passed",
+      "reason": "matched",
+      "score": 1,
+      "checks": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "seconds": 43,
+      "receipt_sha256": "e324f89c58c697a4b1c58ebc700356a500f6dd2415378cd337a38ac79abf790c"
+    },
+    {
+      "case": "csv-bad",
+      "result": "failed",
+      "reason": "structure_mismatch",
+      "score": 0,
+      "checks": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true
+      ],
+      "seconds": 44,
+      "receipt_sha256": "096333e5ca893d4d2c291e637fd6565ea280dff51eb3d996acff3d2f5c725aef"
+    },
+    {
+      "case": "api",
+      "result": "passed",
+      "reason": "matched",
+      "score": 1,
+      "seconds": 44,
+      "receipt_sha256": "280cb0f797f97e9f76f6f55db530179fcad238953b8dc5c569384c60ccc757af"
+    },
+    {
+      "case": "api-before-token-refresh",
+      "result": "passed",
+      "reason": "matched",
+      "score": 1,
+      "seconds": 44,
+      "receipt_sha256": "c67a54a3ff194ac5a048dc73619ea08273ae6c4f2b9af43e3d1affd5d2b463b1"
+    },
+    {
+      "case": "match",
+      "result": "passed",
+      "reason": "matched",
+      "score": 1,
+      "seconds": 44,
+      "receipt_sha256": "f9e638c0456d1c2bc0e27d3a9aa68dbf2e4d444f0a89a2f1b60a36217487272f"
+    },
+    {
+      "case": "before",
+      "reason": "VERIFIER_UNAVAILABLE",
+      "result": "verifier_error",
+      "receipt_sha256": "e68ac6742950d0075b8ba20ea0d7c5d735223edbaf405e62976be4b710d02605"
+    },
+    {
+      "case": "wrong",
+      "result": "failed",
+      "reason": "text_mismatch",
+      "score": 0,
+      "seconds": 44,
+      "receipt_sha256": "d5389d19ad074eca56f696412cbbc308045f7d959c49b9e51f3470842ca3cdea"
+    }
+  ],
+  "api": {
+    "status": "passed",
+    "score": 1,
+    "stop": "libvirt_destroy_then_absent",
+    "receipt": "22a319dba892df021bdc71b84f8f8fb261f481048ffc385b61f1c7b1bde40f2d",
+    "archives": 1,
+    "results": 1,
+    "afterRetirement": true,
+    "materialDenied": true,
+    "reportFacts": true
+  },
+  "cleanup": {
+    "confirmed_absent": 10,
+    "removed_disks": 10,
+    "removed_seeds": 10,
+    "removed_base_copies": 1,
+    "remaining_test_databases": 0,
+    "df_available_kib_before": 1568367704,
+    "df_available_kib_after": 1652864936
+  },
+  "private_index_sha256": "bc7d7d6ba906a84e0a730ebb64adb0397f1d27a900ce66c462501d81d89dc048"
+}
