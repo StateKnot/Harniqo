@@ -45,9 +45,8 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     // The evaluation directory stays pinned until the user changes workbench project.
     const picker = () => document.querySelector<HTMLSelectElement>('#workbench-project');
     const original = picker()?.value;
-    const refresh = await wait(() => all(document, 'button:enabled').find(b => b.textContent === '刷新部署'));
-    if (!original || !navigator.userActivation.isActive) throw new Error();
-    refresh.click();
+    if (!original) throw new Error();
+    await click('刷新并选择工作台项目');
     const select = await wait(() => {
       const control = picker();
       return control && !control.disabled && !control.value && control.options.length === 2 &&
@@ -189,7 +188,8 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
         if (message === label + '已保存。') throw new Error();
         if (box.isConnected || panel.textContent?.includes(experimentId) ||
             !panel.textContent?.includes('已失去导出权限，文件未保存。')) return false;
-        return panel.textContent.includes('暂无可读取的项目。');
+        return panel.textContent.includes('当前工作台项目没有可读取的评测内容。') &&
+          all(panel, 'button').some(button => button.textContent === '刷新并选择工作台项目');
       }
       if (box.querySelector('[role=alert]') || !box.isConnected) throw new Error();
       return message === expected;

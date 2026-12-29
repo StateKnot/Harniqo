@@ -41,10 +41,17 @@ Each [organization has its own platform address](../../deploy/saas/README.md#多
 Use **切换环境** to change organizations. Team administration stays at the
 organization level.
 
-Choose **工作台项目** before selecting a deployment. The workbench selects
-a single available project automatically. Use **加载更多项目** to extend the
+Choose **工作台项目** before selecting a deployment. On first load, the workbench
+selects a single available project automatically. Use **加载更多项目** to extend the
 list and check the project ID when names are missing or identical. A project
 with no deployments still appears. Managers can open **项目部署管理** there.
+
+If the current project disappears during an export, check the save status.
+When **批量评测 · 任务集与实验** has no readable project, choose
+**刷新并选择工作台项目** to reload the account's project list. Select another
+project explicitly, then open **对比与评测** → **批量评测 · 任务集与实验** →
+**查看项目实验**. This also works for a read-only project with no deployments.
+The original export is never retried by switching projects.
 
 On early 0.1 platforms the desktop filters the first 100 authorized deployments
 by project and shows a notice. Upgrade the control plane if a deployment falls
@@ -273,6 +280,24 @@ Optionally set `HARNIQO_SMOKE_ORDER_SCREENSHOTS=1` to capture just the visible
 tables as `orders-rates.png`, `orders-trials.png` and, for linked runs,
 `orders-history.png` inside the private smoke
 profile. Keep these files private and inspect them before removing the profile.
+
+To check the native save panel, use a project with just the original completed
+experiment. Replace `orders-rerun` with one of the following tags and keep its
+four arguments. These checks reopen the pinned report without starting a run.
+
+- `orders-export` opens four save panels. Cancel the first, then save the
+  report, audit and third trial trace in the suggested private directory.
+  Verify the files there before the temporary profile is removed.
+- `orders-withdraw` expects the test author's access to be removed while
+  the save panel is open. Confirm the save and verify that no file appears.
+- `orders-reassign` also requires a second, empty, read-only project.
+  While the panel is open, switch the disposable account's sole grant to
+  that project. Confirm the save. The client checks the refusal, refreshes
+  the workbench, explicitly selects the remaining project and checks that
+  its experiment list is empty.
+
+Restore the test account's original grants after each access change.
+Use only a disposable account and isolated projects for these checks.
 
 For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
 `orders.txt@<sha256>` using the digest from `examples/evaluation/comparison/tasks.json`.

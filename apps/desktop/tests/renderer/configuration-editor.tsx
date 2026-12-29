@@ -4814,7 +4814,83 @@ async function configureDatasets() {
   Array.from(root.querySelectorAll('button')).find(b=>b.textContent.includes('Protected'))!.click();
   await until('confidential content hidden',()=>textIncludes('该版本保密') && !textIncludes('orders.txt'));
   if(retries!==2) throw Error('unexpected write');
+
+  // The workbench pins the evaluation directory to its current project. The
+  // account can retain a different project even when that directory empties.
+  const original={...api};
+  const primary=member+'/'+projectId, remaining=member+'/'+other;
+  const deployments=targets.map(t=>({...t,organizationId:member}));
+  let readable=primary, selected='';
+  const selectedScopes:string[]=[], afterLoss:string[]=[];
+  const scoped:Partial<DesktopInterface>={
+    listWorkbenchProjects:async()=>({ok:true,projects:readable?[readable]:[],nextCursor:null}),
+    selectWorkbenchProject:async scope=>{
+      selectedScopes.push(scope);
+      selected=scope;
+      return {ok:true,deployments:scope===primary?deployments:[]};
+    },
+    clearHarnessFiles:async()=>({ok:true,files:[]}),
+    listTasks:async()=>({ok:true,items:[],nextCursor:null,unreadCount:0,notificationsAvailable:false}),
+    listQuestions:async()=>({ok:true,items:[],nextCursor:null}),
+    listApprovals:async()=>({ok:true,items:[],nextCursor:null}),
+    dataset:async action=>{
+      if(action.action!=='projects') return extra.dataset!(action);
+      const editable=selected===primary;
+      return {ok:true,directory:{items:selected===readable?[{...ident,project_id:editable?projectId:other,
+        can_publish:editable,can_submit:editable}]:[],next_cursor:null}};
+    },
+    experiment:async action=>{
+      if(readable===primary) {
+        if(action.action==='exportExperiment') {
+          readable=remaining;
+          return {ok:false,error:'access_denied'};
+        }
+        return extra.experiment!(action);
+      }
+      afterLoss.push(action.action+'/'+action.projectId);
+      return {ok:true,page:{items:[],next_cursor:null}};
+    },
+  };
+  Object.assign(api,scoped);
+  tree.render(<Workbench/>);
+  const picker=()=>root.querySelector<HTMLSelectElement>('#workbench-project');
+  await until('scoped evaluation',()=>picker()?.value===primary && !!root.querySelector('.datasets') &&
+    root.querySelectorAll('#harness-deployment option:enabled').length===3);
+  root.querySelector<HTMLElement>('.datasets > summary')!.click();
+  await until('scoped history',()=>enabled('查看项目实验'));
+  click('查看项目实验');
+  await until('scoped original',()=>!!root.querySelector('.datasets .comparison-history button:nth-child(2)'));
+  openOriginal();
+  await until('scoped report',()=>enabled('查看实验报告'));
+  click('查看实验报告');
+  await until('scoped export',()=>enabled('导出清单与报告'));
+  click('导出清单与报告');
+  const change='刷新并选择工作台项目';
+  await until('revoked report offers workbench selection',()=>enabled(change) &&
+    textIncludes('已失去导出权限，文件未保存。') && !root.querySelector('.experiment-report') &&
+    !textIncludes(experiment.manifest.draft.experiment_id) && !textIncludes('暂无可读取的项目。'));
+  click(change);
+  await until('explicitly choose remaining project',()=>picker()?.value==='' && picker()?.options[1]?.value===remaining
+    && document.activeElement===picker() && !root.querySelector('.datasets'));
+  if(selectedScopes.join()!==primary) throw Error('implicitly switched workbench scope');
+  picker()!.value=remaining;
+  picker()!.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('new project starts closed',()=>picker()?.value===remaining && !root.querySelector('#harness-deployment') &&
+    !!root.querySelector('details.datasets:not([open])'));
+  root.querySelector<HTMLElement>('.datasets > summary')!.click();
+  await until('only read-only project visible',()=>textIncludes(other+' · 只读') && enabled('查看项目实验'));
+  click('查看项目实验');
+  await until('no old experiments in new scope',()=>textIncludes('暂无已保存实验。') &&
+    !textIncludes(experiment.manifest.draft.experiment_id) && !enabled('导出清单与报告'));
+  if(afterLoss.join()!=='list/'+other || selectedScopes.join()!==[primary,remaining].join()) throw Error('cross-project replay');
+  readable='';
+  click('刷新项目与权限');
+  await until('last project removed',()=>enabled(change));
+  click(change);
+  await until('account has no readable projects',()=>!picker() && !root.querySelector('.datasets') &&
+    textIncludes('当前账号没有可读取的工作台项目。'));
   tree.unmount();
+  Object.assign(api,original);
   return true;
 }
 

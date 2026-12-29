@@ -10,6 +10,7 @@ import documents from './dataset-documents.json';
 import starter from './dataset-starter.json';
 
 type Props={targets?:HarnessDeployment[];errorMessage:(code:string)=>string};
+type PickerProps=Props & {chooseProject?:()=>void;refreshDisabled?:boolean};
 const labels:Record<DatasetSample['verifier'],string>={
   exact_text:'文本匹配',artifact_sha256:'产物哈希',code:'代码测试',file:'文件结构',browser:'浏览器状态',judge:'模型评审',human:'人工复核',
 };
@@ -169,7 +170,7 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
   </>;
 }
 
-function ProjectPicker({errorMessage,targets=[]}:Props) {
+function ProjectPicker({errorMessage,targets=[],chooseProject,refreshDisabled}:PickerProps) {
   const [directory,setDirectory]=useState<EvaluationProjects>();
   const [selected,setSelected]=useState('');
   const [issue,setIssue]=useState('');
@@ -195,13 +196,16 @@ function ProjectPicker({errorMessage,targets=[]}:Props) {
     {notice&&<p role="alert">{notice}</p>}
     {directory && (directory.items.length?<label>评测项目<select value={selected} onChange={e=>{setNotice('');setSelected(e.currentTarget.value);}}>
       {directory.items.map(p=><option key={p.project_id} value={p.project_id}>{p.project_id} · {p.can_publish?'可发布':p.can_submit?'可运行':'只读'}</option>)}
-    </select></label>:<p>暂无可读取的项目。</p>)}
+    </select></label>:<>
+      <p role="status">当前工作台项目没有可读取的评测内容。</p>
+      {chooseProject && <button type="button" disabled={refreshDisabled} onClick={chooseProject}>刷新并选择工作台项目</button>}
+    </>)}
     <button type="button" disabled={!directory&&!issue} onClick={()=>void load(null)}>刷新项目与权限</button>
     {directory?.next_cursor && <button type="button" onClick={()=>void load(directory.next_cursor)}>下一页项目</button>}
     {project && <ProjectDatasets targets={targets} key={revision+':'+selected} project={project} errorMessage={errorMessage} refresh={notice=>void load(null,notice)}/>}
   </>;
 }
-export function Datasets(props:Props) {
+export function Datasets(props:PickerProps) {
   const [open,setOpen]=useState(false);
   return <details className="comparison datasets" onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open);}}>
     <summary>批量评测 · 任务集与实验</summary>

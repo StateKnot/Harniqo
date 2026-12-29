@@ -414,7 +414,10 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   useEffect(() => {
     if (!restoreFocus.current || directory.status === 'loading' || paging || fileBusy) return;
     restoreFocus.current = false;
-    if (document.activeElement === document.body) projectSelect.current?.focus();
+    if (document.activeElement === document.body) {
+      if (projectSelect.current && !projectSelect.current.disabled) projectSelect.current.focus();
+      else goTo('workbench-targets');
+    }
   }, [directory.status, paging, fileBusy]);
 
   async function moreProjects() {
@@ -629,8 +632,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     setHistoryAttempt(attempt => attempt + 1);
   }
 
+  const refreshDisabled = paging || switching || submitting || fileBusy || catalog.status === 'loading';
   function refreshCatalog() {
-    if (submitting || catalog.status === 'loading') return;
+    if (refreshDisabled) return;
     if (execution.status === 'rejected') setExecution({ status: 'idle' });
     setDirectory({ status: 'loading' });
     setCatalogAttempt(attempt => attempt + 1);
@@ -869,7 +873,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </>}
           <button type="button" onClick={()=>goTo('workspace-admin')}>部署与管理</button>
         </nav>
-        <button type="button" disabled={paging || switching || submitting || fileBusy || catalog.status === 'loading'} onClick={refreshCatalog}>刷新部署</button>
+        <button type="button" disabled={refreshDisabled} onClick={refreshCatalog}>刷新部署</button>
       </div>
       <div className="workbench-context" id="workbench-targets" role="group" tabIndex={-1} aria-label="工作台环境与项目">
         <div className="workspace-platform">
@@ -917,7 +921,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       {directory.status === 'loaded' && directory.legacyDirectory && <p role="status">
         旧版平台最多返回 100 个授权部署，由客户端筛选当前项目。查看完整项目目录需要升级控制面。
       </p>}
-      {directory.status === 'loaded' && (!projects.size || projects.has(project)) && directory.deployments.length === 0 && <p>{directory.legacyDirectory ? '旧版目录中未找到当前项目的部署。' : '当前账号没有可下发指令的个人部署。'}</p>}
+      {directory.status === 'loaded' && !projects.size && <p role="status">当前账号没有可读取的工作台项目。</p>}
+      {directory.status === 'loaded' && projects.has(project) && directory.deployments.length === 0 && <p>{directory.legacyDirectory ? '旧版目录中未找到当前项目的部署。' : '当前账号没有可下发指令的个人部署。'}</p>}
       {directory.status === 'loaded' && projects.size > 0 && !project && <p role="status">选择工作台项目后可查看任务、审批、比较、评测和部署。</p>}
       {catalog.status === 'loaded' && !deployment && hasDraft && <div className="workbench-form">
         <p role="alert">原部署已不可用。草稿和附件已保留，刷新部署可再次查找原目标。</p>
@@ -1130,7 +1135,8 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         <ProjectInteractions>
           {directory.status === 'loaded' && <section id="workspace-evaluation" tabIndex={-1} aria-label="对比与评测">
             <ComparisonHistory errorMessage={errorMessage}/>
-            <Datasets targets={directory.deployments} errorMessage={errorMessage}/>
+            <Datasets targets={directory.deployments} errorMessage={errorMessage} refreshDisabled={refreshDisabled}
+              chooseProject={() => { restoreFocus.current = true; refreshCatalog(); }}/>
           </section>}
           <div id="workspace-tasks" tabIndex={-1}>
             <TaskCenter projectId={currentProjectId} ready={directory.status === 'loaded'} archiveVersion={archiveVersion} removed={dispositionChanged}
