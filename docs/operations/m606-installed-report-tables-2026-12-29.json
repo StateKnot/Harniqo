@@ -1,0 +1,325 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-04",
+    "M6-05",
+    "M6-06",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-19",
+    "AC-20",
+    "AC-21",
+    "AC-22"
+  ],
+  "scope": "指定服务器的独立探索实验。一次下发、两次只读重开，共计三个 Trial。未计入正式基线。",
+  "previous": "m606-installed-versioned-orders-2026-12-29.json",
+  "source": "1397ec34c1f9d72de4edf43aac7379c5bea563aa",
+  "desktop": {
+    "submit_and_reopen": {
+      "arch": "arm64",
+      "asar_sha256": "67000781de36c31fafad3199624c5e7f3dfac38b66dafd2f05e199e59b04031a",
+      "commit": "2c1fa021ba1d90f72ba59ca7e81e784494b2ad49",
+      "platform": "darwin",
+      "source_input_sha256": "9d306b1263081aba683201fb65198302a37fca407e58e33aa56e7d9908fad163",
+      "version": "0.1.0"
+    },
+    "visual_reopen_only": {
+      "arch": "arm64",
+      "asar_sha256": "6a6057e6baf2865ea9b14ecdf6835e0e91d005b5f08bd02283670badb80d6c06",
+      "commit": "1397ec34c1f9d72de4edf43aac7379c5bea563aa",
+      "platform": "darwin",
+      "source_input_sha256": "86d09826d55e72c465b4e4c4dcf844e66499b1364d8ba1c7be91311a554b3af5",
+      "version": "0.1.0"
+    }
+  },
+  "environment": "macOS arm64 工程版独立安装。HTTP 平台发现，浏览器授权，回环转发至隔离的 HTTPS 工作台。安装版验收流程操作真实界面。日常安装与常驻服务未变。",
+  "catalog": "复用上一轮订单实验的三份预览声明，逐项核对声明、镜像、适配器及版本。该实验的声明冻结在之前的实验版本，独立于 M4-07 后续累积的资格矩阵。各候选均保留 missing_model_evidence。",
+  "experiment": {
+    "experiment_id_sha256": "0ac73c5ad263b3e1b47b7ddb12a7fb76cea950627bead16d379c2ac65bdd6d7b",
+    "manifest_sha256": "35bb559b2b2e778e87d619619a5d94c515b4483844381e2bf832ae807f07ea45",
+    "task_version_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "verifier_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "input_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "purpose": "exploratory",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "concurrency_limit": 3,
+    "max_runs": 3,
+    "auto_retry": false,
+    "commands": 1,
+    "trials": 3,
+    "attempts": 3,
+    "retries": 0
+  },
+  "execution": "安装版发布订单任务，三个独立工作区、会话和原生执行各一次。工具读取覆盖附件全部数据行。核对 Harbor 0.30.0 的 ATIF-v1.8 交接、原生回执、连续事件和附件快照。从仓库原始输入独立重算 paid 订单的地区总额。",
+  "upstream": {
+    "group": "qwen3.8-flash-group",
+    "requests": 10,
+    "http_200": 10,
+    "fallbacks": 0,
+    "retries": 0,
+    "physical_model_verified": false
+  },
+  "grading": {
+    "verifier": "exact_text",
+    "passed": 3,
+    "failed": 0,
+    "errors": 0,
+    "expected": "East=55,West=60",
+    "checks": "三个独立 KVM 域无网络接口。评分 ID 和归档逐条匹配，三个评分归档各不相同。核对租约、停止证明与域释放。"
+  },
+  "display": {
+    "first": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "final": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "read_only_reopens": 2,
+    "submitted_on_reopen": 0,
+    "checks": "安装版核对总计与三个候选的首次和最终八行，各检查成功率、交付率和评分覆盖率。逐一展开三条回复和账单。三份回执除下发标记外工作台字段一致，包含实验编号、清单摘要、评分 ID、价格、用量与交付。重开后再次读取服务端，仍为一份清单、一条实验命令、三条运行、三次评分和十笔模型请求。",
+    "capture": "首次截图落后一个画面，已丢弃该截图证据。1397ec34 只读复验，等待字体与滚动绘制后截取可见表格，逐张检查汇总八行及明细三条。两份原图仅本地保留。",
+    "screenshot_sha256": {
+      "rates": "c6f29b02a2864d075f037246cf5843ab47da82e4a6d447af5e005d04d7a330d1",
+      "trials": "7796ddd1a2e83c86c94302a99a97dff1ab6bc1a54e901dc3a3cb62fe9486a844"
+    }
+  },
+  "trials": [
+    {
+      "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+      "adapter_version": "0.1.0",
+      "cache_read_reported": [
+        0,
+        2048,
+        3072
+      ],
+      "catalog": "checked",
+      "delivery_verified": true,
+      "eligible": false,
+      "environment_estimate": "0.027989",
+      "environment_ms": 27989,
+      "events": 14,
+      "execution_ms": 16365,
+      "grading_ms": 44245,
+      "harness": "hermes",
+      "harness_version": "a382af23f4c067d23463b5781958684c2cda82bc",
+      "image_digest": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+      "input_tokens": 9573,
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_required_blocked"
+      ],
+      "model_estimate": "0.020686",
+      "model_support": "missing_model_evidence",
+      "output_tokens": 308,
+      "price_sha256": "7b5d159d3736603702fe156e4efc309df2ed6933cf2ad2a917602579e381aa97",
+      "reasoning_reported": [
+        51,
+        15,
+        60
+      ],
+      "release_sha256": "031fb89c0ba5cef708c48b20b98a32b7a1ab3faeaa55c13caf8ad7129f812704",
+      "reply": "East=55,West=60",
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "d493e2a740879a00afb27a0470ac53b9ee471217902786f281e1f631899fc4be",
+      "stage": "preview",
+      "total_tokens": 9881,
+      "unverified_claims": [
+        "new_session",
+        "files"
+      ],
+      "verified": "passed"
+    },
+    {
+      "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+      "adapter_version": "0.1.0",
+      "cache_read_reported": [
+        0,
+        2048,
+        3328,
+        3328
+      ],
+      "catalog": "checked",
+      "delivery_verified": true,
+      "eligible": false,
+      "environment_estimate": "0.031287",
+      "environment_ms": 31287,
+      "events": 15,
+      "execution_ms": 15157,
+      "grading_ms": 44490,
+      "harness": "openclaw",
+      "harness_version": "2026.10.8",
+      "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "input_tokens": 15042,
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_denied",
+        "approval_expired",
+        "approval_revoked",
+        "approval_replay_denied"
+      ],
+      "model_estimate": "0.04725",
+      "model_support": "missing_model_evidence",
+      "output_tokens": 354,
+      "price_sha256": "6f61615c278d882de53222da88502c0f395a6c9e52d92dd44312e8a7944853fa",
+      "reasoning_reported": [
+        11,
+        11,
+        21,
+        31
+      ],
+      "release_sha256": "beb51896f96765cc78765f8d140bc0ee5fd3b18daf4616a0635d090def526d62",
+      "reply": "East=55,West=60",
+      "requests": 4,
+      "score": 1,
+      "score_id_sha256": "2bfc5507365745a8d06a7f5425ef40c29d3e7d278962890d9d26e6d2a93c9132",
+      "stage": "preview",
+      "total_tokens": 15396,
+      "unverified_claims": [
+        "new_session",
+        "tool_approval",
+        "files"
+      ],
+      "verified": "passed"
+    },
+    {
+      "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+      "adapter_version": "0.1.0",
+      "cache_read_reported": [
+        0,
+        3328,
+        4096
+      ],
+      "catalog": "checked",
+      "delivery_verified": true,
+      "eligible": false,
+      "environment_estimate": "0.017947",
+      "environment_ms": 17947,
+      "events": 12,
+      "execution_ms": 11245,
+      "grading_ms": 44552,
+      "harness": "opencode",
+      "harness_version": "1.19.5",
+      "image_digest": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+      "input_tokens": 13159,
+      "missing_core": [
+        "new_session",
+        "event_history",
+        "reliable_stop",
+        "artifacts",
+        "identity_attribution",
+        "model_configuration"
+      ],
+      "missing_faults": [
+        "authorization_denied",
+        "wrong_model_rejected",
+        "foreign_session_denied",
+        "approval_denied",
+        "approval_expired",
+        "approval_revoked",
+        "approval_replay_denied"
+      ],
+      "model_estimate": "0.054624",
+      "model_support": "missing_model_evidence",
+      "output_tokens": 284,
+      "price_sha256": "0f5fb1c196429dedbedd034e5b3f4b393f7f1c6099e23731a10bcdfdb21e1335",
+      "reasoning_reported": [
+        40,
+        9,
+        60
+      ],
+      "release_sha256": "5feb5a2d67031a73e2f2442a6ab1237b329698244170ee73d379c5d982e86fea",
+      "reply": "East=55,West=60",
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "f90ff4bf527671a8943cb14926737204c8b933622a53b97c42d9c304f99451e0",
+      "stage": "preview",
+      "total_tokens": 13443,
+      "unverified_claims": [
+        "new_session",
+        "tool_approval",
+        "files"
+      ],
+      "verified": "passed"
+    }
+  ],
+  "usage": {
+    "attempts": 3,
+    "duration_known": 3,
+    "environment_ms": "77223",
+    "input_tokens": "37774",
+    "inputs_known": 3,
+    "output_tokens": "946",
+    "outputs_known": 3,
+    "retries": 0,
+    "tokens_known": 3,
+    "total_tokens": "38720"
+  },
+  "estimates": {
+    "currency": "CNY",
+    "environment": "0.077223",
+    "environments": 3,
+    "model": "0.12256",
+    "models": 3
+  },
+  "settlement": "使用测试价卡分别验证三个候选的用量与估算。模型和环境均未取得真实结算，不计为零元。",
+  "regression": "两次 macOS 桌面主进程及渲染层类型检查、工作台与安装版相关回归各 86 项通过，含总计正确但候选缺失、顺序或比例异常的拒绝用例。",
+  "private_evidence_sha256": {
+    "verified": "a73c466759ab30f89036f52814477636ade13b7c9b212f53c5a2be03cc9c412f",
+    "pins": "d72ad45b47ee059701c6afa22c04df8e3f09769fd2f77802c0aafbd4805165ec",
+    "summary": "8955932fc5f5cb0bd82fb3bd02c4a9588605f1b7fd2a23c49861e598dd3fcce3",
+    "receipts": {
+      "reopen": "942d9b218554f1bbd9f248a6fb1c877458ccfcdfc607e205c92fc26710f4a3b2",
+      "submit": "130604def4b9d99e445601ed36b1a0c60e051c495e79114b649be21c48dda4d7",
+      "visible_reopen": "bcf6fb8e1bd0c9d89c5793bf04f603a3a5a6d249f8487eeaf32e25c03638a3f1"
+    },
+    "server": {
+      "archives.tsv": "13a4ce8aa1a4b6ffb9726f8e9cabfcf4db2c470665ca0a428c2818e687e3ea85",
+      "bound.jsonl": "7acb44f403a82bc73b04ff9efe59484ad444e63b469151433066f52bc4230295",
+      "cards.json": "db6051ce915b915cd6c3651b334534bd4a23546b696d594620641b83c3b1605f",
+      "counts.tsv": "b69ac21f659335fd5c61c33e096b9813108f149001cad042feb0f126179a3372",
+      "exchanges.tsv": "c7f51de8cf6061a89227506c5c90e68cdaf4e701527c143f1b12e26a074dc887",
+      "grades.tsv": "8f806d0d43a4a5d76091714e97f3d02faf59c7f32dac7f56e8186e907bd653e7",
+      "jobs.tsv": "78ead8985b0472277091bfdefc03c0d3afaa56ba8fae0eab8d6128812aa51655",
+      "meter.tsv": "48327ad3c297d8a08f44bf13052089e11cc251624848d244fdd978216ec3f05c",
+      "plan.tsv": "bbd288700c74cfe4e054c0de2fe89a47acb5bce3bbcc7257a819f2bda36ae38a",
+      "report.json": "0ef3ffd8a22f7648e5558783b522f5593bea8349c46cb7ebca7a084e5bafcdfc",
+      "requests.jsonl": "6dc09f551aac0bd24335615aac6543df8af6969b2e4afba61d7fbc32bc94126d",
+      "stream-usage.jsonl": "864b9f16ddfbfd8b1d8f9148df2b874e794ed859a6a613033835931678b094c6",
+      "tool.jsonl": "e3ce79eeacfeda370cdd8752d3db62e837b640c63b0bb6ea43bbc6ca2117a91c"
+    }
+  },
+  "cleanup": "临时工作台、网络、转发、六个运行容器、三个评分域及其专用镜像和两份工程安装副本已清理。回执、截图和核对记录独立保留。",
+  "qualification_passed": false,
+  "remaining": [
+    "预览声明与模型组不能证明三种正式集成准入或每次请求的实际服务模型。",
+    "同一实验重新查看不计为固定清单重跑。180 项正式基线、独立故障实验、实际结算及另外两端安装验收仍待完成。"
+  ]
+}
