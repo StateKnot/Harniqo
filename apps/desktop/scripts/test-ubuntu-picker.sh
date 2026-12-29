@@ -11,6 +11,7 @@ app=/opt/harniqo-desktop/Harniqo
 test -x "$app"
 cd "$GITHUB_WORKSPACE"
 fixtures=packages/contracts/fixtures/cases.json
+export LC_ALL=C.UTF-8
 umask 077
 work=$(mktemp -d)
 pid=
@@ -19,6 +20,7 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
+trap 'echo "Picker check failed at line $LINENO" >&2' ERR
 
 for mode in matched rejected cancelled; do
     echo "Installed report picker: $mode" >&2
@@ -42,6 +44,7 @@ for mode in matched rejected cancelled; do
         exit 1
     }
     [[ "$chooser" =~ ^[0-9]+$ ]]
+    echo "Installed GTK chooser visible for $mode" >&2
     timeout 3 xdotool windowfocus --sync "$chooser"
     if [[ "$mode" = cancelled ]]; then
         xdotool key Escape
@@ -62,5 +65,8 @@ for mode in matched rejected cancelled; do
         jq -es --arg source "$GITHUB_SHA" --arg mode "$mode" '
           if length==1 and (.[0] | .status=="passed" and .sourceCommit==$source and .sourceDirty==false and
             .runtime.isPackaged and .runtime.packageFormat=="deb" and .probe.userActionRequired and .probe.localPicker==$mode)
-          then {source:$source,selection:$mode} else error("Unexpected installed picker result") end'
+          then {source:$source,selection:$mode} else error("Unexpected installed picker result") end' > "$work/$mode.json"
 done
+# Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
+jq -es 'if length==3 then . else error("Missing picker receipt") end' \
+    "$work/matched.json" "$work/rejected.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json
