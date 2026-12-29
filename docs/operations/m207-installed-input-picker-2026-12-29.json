@@ -1,0 +1,125 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M2-07",
+    "M4-07"
+  ],
+  "cases": [
+    "AC-11",
+    "AC-06",
+    "AC-15"
+  ],
+  "source": "b36271ae62f7a5caf3e5505dc140ae767250f2e7",
+  "previous": "m407-frozen-inputs-2026-12-29.json",
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "ca0df2a8573afbbd8d1f7424d74f15ce89220cd78c1d234feb51b1f1aa8e46a5",
+    "commit": "b36271ae62f7a5caf3e5505dc140ae767250f2e7",
+    "platform": "darwin",
+    "source_input_sha256": "2c90020ee0f469459491cadb5ae7fba0499d52e8cbd7f05221b3716b4c6025ee",
+    "version": "0.1.0"
+  },
+  "qualification_passed": false,
+  "scope": "安装版原生文件选择、指令下发、原生读取和历史恢复分项。复用三份已核对的预览声明，与真实模型订单实验分开记录。",
+  "setup": "macOS arm64 独立工程安装副本。通过 HTTP 发现、浏览器登录、回环转发至指定服务器的隔离 HTTPS 工作台。仅固定文件摘要的安装包下发验收允许建议一个现有目录，仍需在系统面板选择文件并确认。普通客户端不设置该默认目录。",
+  "selection": "本次先后有三次 Hermes 选择失败。检查未产生上传或提交。系统分栏视图未显示当前目录的文件，改用列表视图，在指定进程的原生面板选中唯一匹配文件，确认添加按钮已启用后点击。三份输入均为 orders.txt，各 36 字节，内容互不相同。程序未将路径直接作为已选文件传入。",
+  "regression": "安装版初始目录用例先失败，改动后主进程和渲染进程类型检查通过，桌面回归 91 项通过。",
+  "execution": "Hermes、OpenClaw 各自列出并读取输入，OpenCode 按清单路径读取。使用受控流式响应，测试端只从读取工具的结果取得对应随机值。八次受控请求，三个独立工作区、会话、指令、原生执行及快照，成功三次。确认结果没有出现在原指令中。未额外调用付费模型。",
+  "history": "三次分别重新登录，自动恢复对应运行，提交数均为 0。每次下发和恢复均核对部署、成功状态、回复与原始附件预览摘要。独立登录复核 33 条事件的分页、连续顺序、身份和正文。完整和分段读取与原始输入相符，六次错配其他运行的文件均返回 404。核对原生文件清单封存及工作区回收。",
+  "receipt_order": [
+    "submission",
+    "read_only_reopen"
+  ],
+  "rows": {
+    "hermes": {
+      "adapter": "0.1.0",
+      "events": 12,
+      "file_sha256": "de7bbf0916a17ea7eca5da338a9594be51f9e6246ac1a1054cebcecee5c6b0b4",
+      "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+      "journal": "05e58a9de1e117fe8ae8b8707d03b184de9a17187e57162c05d2e8f9b4fc7556",
+      "native_trace_sha256": "6f0885e5b420f4b7c403ebf4f30211eebb8e66d37e158f8827f635ed1260ce9d",
+      "other_run": [
+        404,
+        404
+      ],
+      "preview_matched": true,
+      "readback": [
+        200,
+        200,
+        206
+      ],
+      "receipts": [
+        "a257baa74f552c66169ddfd199e7dd6c5bbe027b778ee4a78875713f45552e4e",
+        "f8749561f098cad5dae620efa5acfe1e134fbf773cad0c879f93b284375ba60b"
+      ],
+      "release_sha256": "326bac3002f0ea11d811fb570a87fe7e54925597e7ba1bac7f25c120bb451e45",
+      "runs": 1,
+      "terminal": "succeeded",
+      "version": "a382af23f4c067d23463b5781958684c2cda82bc"
+    },
+    "openclaw": {
+      "adapter": "0.1.0",
+      "events": 11,
+      "file_sha256": "0d77c3b083f7cb8e1418d7ca328afcea813240d63c19a757324189eb8080bef3",
+      "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "journal": "7a0d0278e3e2d7b52c575ed6b58182b4ae5e89b76f74a5fd644380c96606d2c0",
+      "native_trace_sha256": "83c7d22804c7355ac40ca133a10fa3bcb436c50ffadab0a4921f8d8f91632cf6",
+      "other_run": [
+        404,
+        404
+      ],
+      "preview_matched": true,
+      "readback": [
+        200,
+        200,
+        206
+      ],
+      "receipts": [
+        "1ba1d0645168523ba48a927cb77e6b808a1ecb35bfb7204f47d97f7c7260840f",
+        "23a43f2f6afec329aa360ba01c4c67aba8ff823f234fa0d521e8bd3091e3a614"
+      ],
+      "release_sha256": "379f6e474f7336e162bf79415c75a3e72a5a194bd66410482e24ef3a96dca218",
+      "runs": 1,
+      "terminal": "succeeded",
+      "version": "2026.10.8"
+    },
+    "opencode": {
+      "adapter": "0.1.0",
+      "events": 10,
+      "file_sha256": "f22eb56c20519074638ac1d22cae5a0872c9dc4039b205864d0eac37af9b929c",
+      "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+      "journal": "64485e70d0d4acb892aa646c1a61206a437c832eacda054e96ae1c154c5b437c",
+      "native_trace_sha256": "f3d0d10908dda911d56f11784309ce7050fcc5e9ed774456eeb5aec96d9aa278",
+      "other_run": [
+        404,
+        404
+      ],
+      "preview_matched": true,
+      "readback": [
+        200,
+        200,
+        206
+      ],
+      "receipts": [
+        "d8cd0826043cc140105b5070398f842d364e1443400af1934818a135e97be326",
+        "f644e02e69323adf22e267ef10f8cb526e21e756a3083f18918194700a2f550d"
+      ],
+      "release_sha256": "a7ea24d63bbd591c653e1820e593286ffbb8e529dd801d73d549baeb2d7b4b7c",
+      "runs": 1,
+      "terminal": "succeeded",
+      "version": "1.19.5"
+    }
+  },
+  "private_evidence_sha256": {
+    "admitted.json": "af4f10b1331c07021a8a8c3f10b8c9df3ddab99c67f827092aa8338c843de93e",
+    "plan.json": "854620ca461e431bb8669279db4060212df380e05a9ad87aac987bd4968c2791",
+    "provider.jsonl": "e04ab46b42ff86765ea923766f5431b861ad261529e7603e991f145e4c33eda9",
+    "restore.json": "eaf1affe9c2b1906fd89c0fbbd432b97d6061266123a54814cbab966bc43c02a",
+    "target.id": "f323711f3d184f30bc06e420e8591d88fbdfe89cbeb4bb9d477ddbe7f4946718",
+    "proof": "2b2c79bc0b45da806d7f5da92c6f8af7723b348c3c2c2ab492e481bfb9d9918a",
+    "regression": "a44835d9f1ac373217a8eee0b41e59ca00766a71cb2d52153d9c6ff259a47c87"
+  },
+  "real_experiment": "m606-installed-report-tables-2026-12-29.json",
+  "remaining": "三种部署保留预览状态。已有模型组与路由摘要无法证明各次实际服务的模型。正式模型配置、外接与托管组合、其余平台与正式基线继续按原条件验收。",
+  "cleanup": "确认隔离站点、五个临时容器、私有网络、部署目录及转发已回收。保留受限原始证据，移除临时安装副本、打包目录和三个选择面板样本，日常安装和常驻服务未更改。"
+}
