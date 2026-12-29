@@ -122,7 +122,11 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
   }
   if (step === 'FRAME') {
     const table = index === 0 ? rates : rows[0]!.closest('table')!;
+    await document.fonts.ready;
     table.scrollIntoView({ block: 'center', behavior: 'instant' });
+    // Layout changes immediately. Wait for the scrolled frame to be painted
+    // before measuring the table for Electron's compositor.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     return wait(() => {
       const { left, top, right, bottom } = table.getBoundingClientRect();
       if (!table.checkVisibility() || left < 0 || top < 0 || right > innerWidth || bottom > innerHeight
@@ -194,11 +198,16 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   checkOrderRates(measures, names);
   const totals = measures.slice(0, 2).map((row: string[]) => row.slice(1));
   if (process.env.HARNIQO_SMOKE_ORDER_SCREENSHOTS === '1') {
-    for (const [i, name] of ['orders-rates.png','orders-trials.png'].entries()) {
-      const rect = await step('FRAME', i);
-      const image = await window.webContents.capturePage(rect, { stayHidden: true, stayAwake: true });
-      if (image.isEmpty()) throw new SmokeFailure('HARNESS_ORDERS_IMAGE');
-      await writeFile(join(process.env.HARNIQO_SMOKE_PROFILE!, name), image.toPNG(), { flag: 'wx', mode: 0o600 });
+    window.showInactive();
+    try {
+      for (const [i, name] of ['orders-rates.png','orders-trials.png'].entries()) {
+        const rect = await step('FRAME', i);
+        const image = await window.webContents.capturePage(rect);
+        if (image.isEmpty()) throw new SmokeFailure('HARNESS_ORDERS_IMAGE');
+        await writeFile(join(process.env.HARNIQO_SMOKE_PROFILE!, name), image.toPNG(), { flag: 'wx', mode: 0o600 });
+      }
+    } finally {
+      window.hide();
     }
   }
   const replies = [];
