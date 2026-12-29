@@ -432,11 +432,20 @@ async function localLedger() {
   Object.assign(examples[0]!,{grade:'failed',archived:true,judge:'passed',final:'task_failed',delivery:'not_passed'});
   Object.assign(examples[1]!,{grade:'verifier_error',archived:true,final:'verifier_error'});
   Object.assign(examples[2]!,{grade:'passed',archived:false,final:'unknown'});
-  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot:null})});
   const view=createRoot(root);
   view.render(<LocalReportReader/>);
   await until('local export reader',()=>enabled('打开本地实验报告'));
   click('打开本地实验报告');
+  await until('confirmed file picker cancellation',()=>textIncludes('已取消选择')&&enabled('打开本地实验报告')
+    &&!root.querySelector('dialog,[role=alert]'));
+  Object.assign(api,{readLocalReport:async()=>({ok:false,error:'invalid_local_report'})});
+  click('打开本地实验报告');
+  await until('file mismatch replaces cancellation',()=>textIncludes('无法核对所选文件')&&!textIncludes('已取消选择')
+    &&!root.querySelector('dialog'));
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
+  click('打开本地实验报告');
+  await until('report replaces error',()=>!!root.querySelector('dialog.local-report[open]')&&!root.querySelector('[role=alert]'));
   await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
   await until('archived binary result',()=>textIncludes('文本精确匹配 · 通过 · 1 分'));
   click('明细');

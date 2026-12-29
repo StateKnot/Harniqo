@@ -369,9 +369,17 @@ async function inspectLocalPicker(window:BrowserWindow) {
       if(!busy) return;
       const report=document.querySelector('dialog.local-report[open]');
       const error=document.querySelector('.local-reader [role=alert]');
-      if(!report) return error?'rejected':'cancelled';
+      // showModal runs in an effect after the button is re-enabled. Never
+      // treat a not-yet-open report as an OS cancellation.
+      const cancelled=document.querySelector('.local-reader [role=status]')?.textContent==='已取消选择，未打开报告。';
+      if(!report) {
+        if(document.querySelector('dialog.local-report')) continue;
+        if(error && !cancelled && error.textContent.includes('无法核对所选文件')) return 'rejected';
+        if(cancelled && !error) return 'cancelled';
+        continue;
+      }
       const trace=report.querySelector('button[aria-label="试验 1 的脱敏轨迹"]');
-      if(error || !trace || !report.textContent.includes('文本精确匹配 · 通过 · 1 分')) return;
+      if(cancelled || error || !trace || !report.textContent.includes('文本精确匹配 · 通过 · 1 分')) return;
       trace.click();
       while(performance.now()<deadline) {
         await new Promise(resolve=>setTimeout(resolve,40));
