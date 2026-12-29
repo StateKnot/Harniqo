@@ -202,7 +202,7 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const harness = transfer ? 'octop' : native?.[1] ?? write?.[1] ?? 'hermes';
   const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : write?.[2] ?? hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
-  const match = /^(cancel|deny|allow|revoke|expire)-([a-f0-9]{8})$/u.exec(tag);
+  const match = /^(cancel|deny|allow|revoke|expire|require-task|require-project)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
     || (match[1] === 'expire' && !write)
     || (witness !== undefined && (witness !== '1' || match[1] !== 'cancel' || handoff))
@@ -554,6 +554,13 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const selected = deploymentId ?? (catalog.deployments.length === 1 ? catalog.deployments[0] : undefined);
   if (!selected || !catalog.deployments.includes(selected) || !catalog.formPresent) {
     throw new SmokeFailure('HARNESS_SMOKE_DEPLOYMENT_REQUIRED');
+  }
+  if (drill?.action === 'require-task' || drill?.action === 'require-project') {
+    await openHistory(window, selected);
+    const mandatory = drill.action === 'require-project';
+    await checkMissingApproval(window, selected, drill.prompt, mandatory);
+    return {deploymentId:selected,approvalRequiredBy:mandatory?'project':'task',draftRetained:true,
+      blockedBeforeSubmit:true,submittedRuns:submissions.count()};
   }
   if (receipt) {
     if (catalog.deployments.length !== 1) throw new SmokeFailure('RECEIPT_CATALOG_MISMATCH');
@@ -989,6 +996,46 @@ function dialogueError(result: DialogueResult): Error {
   const runState = HARNESS_RUN_STATES.find(state => state === result.runState) ?? 'unavailable';
   const replyMatched = typeof result.replyMatched === 'boolean' ? String(result.replyMatched) : 'unavailable';
   return new SmokeFailure(`HARNESS_DIALOGUE_SMOKE_FAILED: status=${status}; runId=${runId}; runState=${runState}; replyMatched=${replyMatched}`);
+}
+
+// Leave submission disarmed. The server-side 422 is checked independently
+// against the same session, once with and once without a client requirement.
+async function checkMissingApproval(window: BrowserWindow, deploymentId: string, prompt: string, mandatory: boolean) {
+  const blocked = await window.webContents.executeJavaScript(`(async () => {
+    const draft = document.querySelector('#harness-input:enabled');
+    const submit = document.querySelector('#harness-submit');
+    const settings = document.querySelector('#command-settings');
+    const link = [...document.querySelectorAll('.command-form button')].find(b=>b.textContent==='任务能力与额度');
+    if (!draft || draft.value || !submit || !settings || !link) return false;
+    const prompt = ${JSON.stringify(prompt)};
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(draft,prompt);
+    draft.dispatchEvent(new Event('input',{bubbles:true}));
+    link.click();
+    const end = performance.now() + 12000;
+    let selected = false;
+    while (performance.now() < end) {
+      if (document.querySelector('#harness-deployment')?.value !== ${JSON.stringify(deploymentId)}
+        || !draft.isConnected || draft.value !== prompt || !submit.isConnected) return false;
+      const checks = settings.querySelector('.runtime-checks:enabled');
+      const label = checks && [...checks.querySelectorAll('label')].find(l=>l.textContent==='工具审批');
+      const box = label?.querySelector('input[type=checkbox]');
+      if (box && (selected || settings === document.activeElement) && label.checkVisibility()
+        && checks.querySelector('.runtime-release summary bdi')?.textContent.startsWith('hermes ')) {
+        if (!${mandatory} && !selected && !box.checked && !box.disabled && !submit.disabled) {
+          box.click();
+          selected = true;
+        } else if ((${mandatory} || selected) && box.checked && box.disabled === ${mandatory} && submit.disabled) {
+          const warning = checks.querySelector('[role="alert"]');
+          const status = draft.form.querySelector('.workbench-files [role="status"]');
+          return warning?.checkVisibility() && warning.textContent.includes('无法下发，未满足「工具审批」')
+            && status?.checkVisibility() && status.textContent.includes('未满足「工具审批」');
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`, true);
+  if (!blocked) throw new SmokeFailure('HARNESS_APPROVAL_REQUIREMENT_NOT_OBSERVED');
 }
 
 export async function openHistory(window: BrowserWindow, deploymentId: string): Promise<void> {

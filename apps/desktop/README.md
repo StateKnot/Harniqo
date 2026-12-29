@@ -152,7 +152,18 @@ For M2-05, M2-06 and M3-03, use a disposable project, a dedicated Hermes
 deployment and a controlled model responder. Configure the smoke login,
 `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` and `HARNIQO_SMOKE_HERMES_DRILL`.
 Use one action per invocation with a fresh eight-digit lowercase hex suffix.
-Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
+Omit other `HARNIQO_SMOKE_HARNESS_*` options. Only the two requirement checks
+below stop before submission. The remaining drills submit real Runs.
+
+- For AC-15, choose a dedicated Hermes deployment whose catalog lists tool
+  approval as unknown or unsupported. Use `require-task-<suffix>` to check
+  that selecting 工具审批 disables an otherwise enabled submit button.
+  Then set the deployment's project requirement to `tool_approval` and use
+  `require-project-<suffix>` to verify the locked selection. Require both
+  warnings, an unchanged draft and zero submissions. At each step independently
+  check the same session's Run API for 422 `CAPABILITY_UNSUPPORTED` with
+  `required_capabilities` set to `["tool_approval"]` and `[]` respectively.
+  Verify zero enqueues and native calls before restoring the fixture policy.
 
 - `deny-<suffix>` and `allow-<suffix>` send `APPROVAL-hermes-<action>-<suffix>`.
   The responder must request a single text/plain `result.txt` containing

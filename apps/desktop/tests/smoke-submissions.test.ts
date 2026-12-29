@@ -210,6 +210,25 @@ test('only a one-time allow requires a download for each native file drill', () 
   }
 });
 
+test('missing approval checks isolate a task selection from a mandatory project policy', () => {
+  const target = {HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()};
+  for (const scope of ['task','project']) {
+    const tag = 'require-'+scope+'-ab12ef34';
+    const env = {...target,HARNIQO_SMOKE_HERMES_DRILL:tag};
+    const test = nativeDrill(env);
+    assert.equal(test?.action,'require-'+scope);
+    assert.equal(test?.prompt,'APPROVAL-hermes-'+tag);
+    assert.equal(test?.output,undefined);
+    assert.equal(test?.followup,undefined);
+    for (const extra of [{HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:undefined},
+      {HARNIQO_SMOKE_HARNESS_PROMPT:'prompt'},{HARNIQO_SMOKE_STOP_WITNESS:'1'},
+      {HARNIQO_SMOKE_APPROVAL_DRILL:'opencode-allow-ab12ef34'}]) {
+      assert.throws(()=>nativeDrill({...env,...extra}),/CONFIGURATION_INVALID/);
+    }
+    assert.throws(()=>nativeDrill({...target,HARNIQO_SMOKE_APPROVAL_DRILL:'opencode-'+tag}),/CONFIGURATION_INVALID/);
+  }
+});
+
 test('installed approval drills require one dedicated deployment and an isolated file case', () => {
   const drill=(value:string,extra={})=>nativeDrill({HARNIQO_SMOKE_APPROVAL_DRILL:value,
     HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID(),...extra});
