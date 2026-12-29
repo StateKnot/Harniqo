@@ -1,66 +1,90 @@
-# Harniqo
+<p align="center">
+  <img src="docs/assets/harniqo.svg" width="100%" alt="Harniqo 将同一份订单任务分给 Hermes、OpenClaw 和 OpenCode，三份结果均通过独立评分">
+</p>
 
-**The open-source control center for agent harnesses.**
+<p align="center"><strong>一个桌面工作台，连接你的云端 Agent，比较它们完成同一任务的表现。</strong></p>
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#一次真实实验">实跑结果</a> ·
+  <a href="#自托管">自托管</a> ·
+  <a href="docs/planning/ROADMAP.md">路线图</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-开源的 Agent Harness 控制中心：通过 macOS、Windows、Linux 客户端，在自有云部署、使用和比较不同 Agent Harness。
+Harniqo 是面向 macOS、Windows 和 Linux 的开源客户端。你在桌面上选部署、发指令，Agent 在自己的服务器上执行。负责调用模型、使用工具和保存会话的运行环境，叫作 **Harness**。
 
-## 当前能力与验收状态
+**工程预览** · 本分支包含多 Harness 工作台、单任务对比和批量评测。当前从源码构建，尚无正式支持的版本组合。请先核对[版本说明](RELEASE_NOTES.md)。
 
-Harniqo 正在按 [M0—M8 里程碑](docs/planning/ROADMAP.md)开发。仓库已包含桌面客户端、控制面、Runner 和部署工具。客户端可连接 HTTP 或 HTTPS 控制面，登录后按权限选择已配置的部署，在会话里下发指令、跟进任务和处理文件与审批。比较、批量实验与独立评分已有实现。不同 Harness 的能力取决于部署版本和授权。
+## 一次真实实验
 
-**当前为工程版本。** [版本说明和支持矩阵](RELEASE_NOTES.md)列出候选组合、已知限制和测试入口。 [任务清单](docs/planning/BACKLOG.md)分别记录实现与验收。实际安装、模型、隔离、负载、故障恢复和正式发布按[集中验收条件](docs/planning/ACCEPTANCE.md)核对。已有原生构建记录仅覆盖对应提交、系统和操作。
+哪怕答案一样，完成任务的过程也可能不同。我们在安装版里选了三个 Harness，给它们同一份 [orders.txt](examples/evaluation/comparison/orders.txt) 和一条指令。
 
-## 从源码开始
+> 只统计已付款订单，按地区汇总金额。只回复一行，格式为 `East=整数,West=整数`。
 
-使用干净的 Git 检出，或按[源码包说明](scripts/release/README.md)还原带提交身份的工作区。准备 Node.js 24.22.1、pnpm 11.5.2。先在仓库根目录检查公开的[三类对比输入](examples/evaluation/comparison/README.md)，这一步无需登录、模型密钥或运行中的服务。
+| Harness | 实际回复 | 独立评分 | 模型请求 | 总 Token |
+| :--- | :--- | :---: | ---: | ---: |
+| Hermes | `East=55,West=60` | 通过 | 3 | 9,734 |
+| OpenClaw | `East=55,West=60` | 通过 | 4 | 15,439 |
+| OpenCode | `East=55,West=60` | 通过 | 3 | 13,369 |
+
+评分器在隔离环境中逐字核对答案。东区的两笔付款是 47 和 8，退款 17 不计入。西区是 31 和 29。三份答案都算对了。
+
+[查看实验记录](docs/operations/m607-installed-save-2026-12-29.json) · 每种 Harness 仅运行一次，参数配置有差异。用量仅描述本次实验，不能据此判断性能排名或实际费用。
+
+## 快速开始
+
+已检出此分支可跳过克隆步骤。使用源码发行包时，请按[还原指南](scripts/release/README.md)准备工作区。
+
+```sh
+git clone --branch m2/session-history https://github.com/StateKnot/Harniqo.git
+cd Harniqo
+```
+
+准备 [Node.js 24.22.1](.node-version) 和 [pnpm 11.5.2](package.json)，在仓库根目录运行。
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 node scripts/qualification/comparison-cases.mjs check
 ```
 
-输入检查只核对样例。实际任务需要先完成以下配置。
+看到 `file`、`code`、`approval` 和 `offline inputs only`，说明[文件、代码、审批三类样例](examples/evaluation/comparison/README.md)通过了本地检查。这一步无需账号或模型密钥，也不会下发任务。
 
-1. 根据场景选择[小型私有部署](deploy/private/README.md)或[多租户部署](deploy/saas/README.md)。独立部署随站点提供身份服务，也可配置外部 OIDC。按站点说明准备自己的数据库、存储、证书、账号和密钥。
-2. 按[工作台初始化](deploy/workbench/README.md)和[执行节点说明](deploy/private/execution.md)配置组织、项目、成员、预算、执行资源与至少一个部署。查看 [Hermes](deploy/workbench/managed-host.md)、[OpenCode](deploy/workbench/opencode.md)、[OpenClaw](deploy/workbench/openclaw.md) 或 [Octop](deploy/workbench/octop.md) 接入要求。
-3. 启动桌面客户端，输入控制面地址并登录。HTTP 连接还需管理员单独提供 HTTPS 身份服务地址和公开 Client ID。选择获授权部署，发送第一条指令，并在任务中心查看结果。
+### 发出第一条指令
 
-开发与故障反馈见[贡献指南](CONTRIBUTING.md)，涉及安全与隐私的问题使用[私密报告渠道](SECURITY.md)。
-
-## 客户端工程
-
-使用 [.node-version](.node-version) 和 [package.json](package.json) 中固定的 Node/pnpm，运行：
+已有 Harniqo 站点和部署权限时，继续在同一目录启动桌面端。只有源码的用户可以先看[自托管](#自托管)。
 
 ```sh
-pnpm install --frozen-lockfile
 pnpm --filter @harniqo/desktop exec install-electron
-pnpm --filter @harniqo/desktop typecheck
-pnpm --filter @harniqo/desktop test
 pnpm build:desktop
 pnpm --filter @harniqo/desktop start
 ```
 
-打包、原生冒烟和构建来源见 [桌面工程说明](apps/desktop/README.md)。macOS arm64 的[内部安装流程](docs/operations/DESKTOP-INTERNAL-INSTALL.md)已在真实 Mac 验证。正式签名、公证、其他目标系统安装及完整用户流程按里程碑验收。
+1. 在 **平台连接** 输入 Harniqo 控制面地址，点击 **测试连接**。这里填写站点地址，模型 API 地址由服务端配置。
+2. 点击 **在浏览器登录**，返回工作台，选择 **工作台项目** 和 **Harness 部署**。
+3. 在 **文本指令** 输入 `只回复 READY`，点击 **下发指令**。在任务详情查看执行状态和回复。部署支持原生会话时，点 **继续对话** 追问。
 
-生产目标同时覆盖团队私有部署和多租户 SaaS；执行环境首版限定为 Linux，客户端覆盖三端。
+> [!TIP]
+> **登录后看不到工作台？** 使用 HTTP 发现站点时，登录前还需填写管理员提供的 HTTPS 身份服务地址、公开客户端 ID 和 HTTPS 业务接口地址。缺少业务接口地址时只能登录。使用 HTTPS 发现时，工作台默认使用同一地址。
 
-| 文档 | 用途 |
+### 在工作台里继续
+
+| 你想做什么 | 从哪里开始 |
 | --- | --- |
-| [产品规格](docs/product/PRD.md) | 首版权限、导航、六条完整用户流程和验收口径 |
-| [机器契约](packages/contracts/README.md) | JSON Schema、OpenAPI、状态迁移和可复现验证 |
-| [技术架构](docs/architecture/ARCHITECTURE.md) | 技术栈、七个业务 Module、数据与接口、执行隔离、双部署和关键决策 |
-| [开发主线与收尾清单](docs/planning/MAINLINE.md) | 每轮任务选择、退出条件、资源约束及已有代码复用归属 |
-| [开发方案与里程碑](docs/planning/ROADMAP.md) | 产品范围、架构、阶段依赖与发布门槛 |
-| [开发任务清单](docs/planning/BACKLOG.md) | 67 项任务，含交付物和验收条件 |
-| [M0 执行证据索引](docs/planning/M0-RESULTS.md) | 已验收状态、真实验证摘要、失败历史和未覆盖边界 |
-| [验收与执行规则](docs/planning/ACCEPTANCE.md) | 真实环境验收、失败场景与证据要求 |
-| [领域术语](GLOSSARY.md) | 后续文档、API 与代码采用的统一概念 |
-| [预研报告](research/multi-harness-client-research.md) | 候选运行时、协议、复用边界和资料来源 |
+| 追踪执行，批准工具调用，取回文件 | 打开 **任务与审批**，选中对应运行 |
+| 把同一份输入交给不同部署 | 在 **对比与评测** 中发起单任务对比 |
+| 批量跑任务集，复核失败项 | 在 **对比与评测** 中打开 **批量评测**，查看评分、轨迹和可导出的报告 |
+| 管理版本、工作区和团队权限 | 打开 **部署与管理**，按项目权限操作 |
 
-## 命名
+## 自托管
 
-Harniqo 读作「哈尼科」，取意于 Harness 与 IQ。建议仓库名 `harniqo`，未来命令名使用同一拼写，界面品牌使用 `Harniqo`。
+**桌面客户端** 负责交互，**控制面** 管理账号、部署和任务，**Linux 执行节点** 运行 Harness。客户端启动后不会自动创建云端服务。
 
-2026-10-29 对 GitHub 仓库名称及公开搜索进行了重名初筛，未发现明显同名软件项目；域名、包名与商标尚未核验或注册。当前文档采用此项目名。
+- **搭建站点** · 选择[团队私有部署](deploy/private/README.md)或[多租户部署](deploy/saas/README.md)。可自建身份服务，也可接入外部 OIDC。
+- **接入执行节点** · 按[执行节点指南](deploy/private/execution.md)和[工作台配置](deploy/workbench/README.md)设置项目、成员、预算与部署。
+- **选择 Harness** · [Hermes](deploy/workbench/managed-host.md) · [OpenClaw](deploy/workbench/openclaw.md) · [OpenCode](deploy/workbench/opencode.md) · [Octop](deploy/workbench/octop.md)。各版本支持的工具与会话能力见[支持矩阵](RELEASE_NOTES.md)。
 
-正式仓库：[StateKnot/Harniqo](https://github.com/StateKnot/Harniqo)。项目采用 **MIT** 许可证；第三方依赖、数据和集成运行时分别遵循各自许可，见[源码包第三方声明](THIRD_PARTY_NOTICES.md)。镜像存放规范见 [images](images/README.md)。
+## 参与开发
+
+[桌面构建与排错](apps/desktop/README.md) · [产品设计](docs/product/PRD.md) · [技术架构](docs/architecture/ARCHITECTURE.md) · [接口契约](packages/contracts/README.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+
+Harniqo 采用 [MIT 许可](LICENSE)。[第三方依赖](THIRD_PARTY_NOTICES.md)和各 Harness 保留各自的许可。
