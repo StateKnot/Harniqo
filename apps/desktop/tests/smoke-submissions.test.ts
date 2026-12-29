@@ -2,9 +2,25 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ackDrill, comparisonDrill, inputDrill, inspectTimeline, nativeDrill, nativeSmokeTimeout, observeModelRefusal, openHistory, receiptDrill, SmokeSubmissions, switchTurns, waitForStopWitness } from '../src/main/smoke';
 import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { checkOrderRates } from '../src/main/orders-smoke';
+
+test('only a pinned input submission can suggest a native picker directory', () => {
+  const sha256 = 'a'.repeat(64);
+  const env = { HARNIQO_SMOKE: '1', HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(),
+    HARNIQO_SMOKE_HARNESS_EXPECT_REPLY: 'ok', HARNIQO_SMOKE_HARNESS_INPUT: 'orders.txt@' + sha256,
+    HARNIQO_SMOKE_HARNESS_INPUT_DIRECTORY: process.cwd() };
+  const send = { ...env, HARNIQO_SMOKE_HARNESS_PROMPT: 'read' };
+  assert.deepEqual(inputDrill(send), { name: 'orders.txt', sha256, restore: false, pickerDirectory: process.cwd() });
+  for (const invalid of [
+    { ...env, HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID: randomUUID() },
+    { ...send, HARNIQO_SMOKE: '0' }, { ...send, HARNIQO_SMOKE_HARNESS_INPUT: undefined },
+    { ...send, HARNIQO_SMOKE_HARNESS_INPUT_DIRECTORY: '.' },
+    { ...send, HARNIQO_SMOKE_HARNESS_INPUT_DIRECTORY: join(process.cwd(), 'package.json') },
+  ]) assert.throws(() => inputDrill(invalid), /CONFIGURATION_INVALID/);
+});
 
 test('the packaged model drill has time for both runs before the launcher deadline', () => {
   assert.equal(nativeSmokeTimeout({}), 25_000);

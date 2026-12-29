@@ -27,7 +27,7 @@ import type { LoginMetadata } from './oidc';
 import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
 import { electronUploadInit, suggestedDownload } from './files';
 import { createPreviewer } from './preview';
-import { inspectNativeWindow, bindSmokeSession, nativeSmokeTimeout } from './smoke';
+import { inspectNativeWindow, bindSmokeSession, inputDrill, nativeSmokeTimeout } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
@@ -590,7 +590,9 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event, args, window.webContents, window.webContents.mainFrame, 1);
     const owner = window;
     return workbench?.chooseFiles(args[0], async () => {
+      const defaultPath = smoke ? inputDrill(process.env)?.pickerDirectory : undefined;
       const result = await dialog.showOpenDialog(owner, { title: '选择运行输入文件', properties: ['openFile', 'multiSelections'],
+        ...(defaultPath && { defaultPath }),
         buttonLabel: '添加文件', message: '最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后保存本次内容。' });
       return result.canceled || owner.isDestroyed() ? [] : result.filePaths;
     }) ?? { ok: false, error: 'sign_in_required' };

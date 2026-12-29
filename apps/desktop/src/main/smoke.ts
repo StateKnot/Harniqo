@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
@@ -26,17 +28,25 @@ export function comparisonDrill(env: NodeJS.ProcessEnv) {
 }
 
 type TextFixture = { name: string; sha256: string };
-type InputFixture = TextFixture & { restore: boolean; output?: TextFixture };
+type InputFixture = TextFixture & { restore: boolean; output?: TextFixture; pickerDirectory?: string };
 const pinnedText = /^([a-zA-Z0-9_-]{1,80}\.txt)@([a-f0-9]{64})$/u;
 
 export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
   const value = env['HARNIQO_SMOKE_HARNESS_INPUT'];
   const save = env['HARNIQO_SMOKE_HARNESS_SAVE_OUTPUT'];
-  if (value === undefined && save === undefined) return;
+  const pickerDirectory = env['HARNIQO_SMOKE_HARNESS_INPUT_DIRECTORY'];
+  if (value === undefined && save === undefined && pickerDirectory === undefined) return;
   const match = pinnedText.exec(value ?? '');
   const output = pinnedText.exec(save ?? '');
   const restore = env['HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID'];
   const keys = ['INPUT','DEPLOYMENT_ID','EXPECT_REPLY',restore === undefined ? 'PROMPT' : 'RESTORE_RUN_ID'];
+  if (pickerDirectory !== undefined) {
+    if (env.HARNIQO_SMOKE !== '1' || restore !== undefined || !isAbsolute(pickerDirectory))
+      throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+    try {
+      if (lstatSync(pickerDirectory).isDirectory()) keys.push('INPUT_DIRECTORY');
+    } catch { throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID'); }
+  }
   if (restore !== undefined && output) keys.push('SAVE_OUTPUT');
   if (!match || (save !== undefined && !output) || !uuid.test(env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'] ?? '')
     || !env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'] || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
@@ -46,6 +56,7 @@ export function inputDrill(env: NodeJS.ProcessEnv): InputFixture | undefined {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
   return { name: match[1]!, sha256: match[2]!, restore: restore !== undefined,
+    ...(pickerDirectory && { pickerDirectory }),
     ...(output && { output: { name: output[1]!, sha256: output[2]! } }) };
 }
 

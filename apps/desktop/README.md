@@ -267,8 +267,11 @@ profile. Keep these files private and inspect them before removing the profile.
 For an installed M4-07 input check, set `HARNIQO_SMOKE_HARNESS_INPUT` to
 `orders.txt@<sha256>` using the digest from `examples/evaluation/comparison/tasks.json`.
 Use a dedicated deployment with files enabled, an explicit deployment ID,
-the file prompt and the exact expected reply. Select the public fixture in
-the native picker. The probe checks the filename and frozen digest before
+the file prompt and the exact expected reply. For a submission you can set
+`HARNIQO_SMOKE_HARNESS_INPUT_DIRECTORY` to the absolute path of an existing
+fixture directory. The native picker opens there, and you still select the
+file and confirm the selection. Omit the directory when reopening a Run.
+The probe checks the filename and frozen digest before
 forwarding upload preparation. It then opens the Run's input panel and checks
 the displayed digest and the UTF-8 preview against the fixture. Use small,
 nonempty plain text fixtures without a BOM or newline conversion.
