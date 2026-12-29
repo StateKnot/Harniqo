@@ -6,7 +6,7 @@ import type { comparisonDrill } from './smoke';
 
 type Fixture = NonNullable<ReturnType<typeof comparisonDrill>>;
 type Step = 'IMPORT' | 'PUBLISH' | 'PLAN' | 'SAVE' | 'START' | 'OPEN' | 'SCORES' | 'REPORT' | 'FRAME' | 'REPLY' | 'COSTS' | 'USAGE'
-  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE' | 'CANCEL_SAVE' | 'EXPORT' | 'AUDIT' | 'TRACE' | 'WITHDRAW' | 'EMPTY_PROJECT';
+  | 'PREFLIGHT' | 'SAVE_RERUN' | 'COMPARE' | 'CANCEL_SAVE' | 'EXPORT' | 'AUDIT' | 'TRACE' | 'WITHDRAW' | 'SWITCH_PROJECT' | 'EMPTY_PROJECT';
 
 export function checkOrderRates(rows: string[][], names: string[]) {
   const expected = ['全部', ...names].flatMap((name, i) =>
@@ -41,7 +41,30 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   };
   const name = 'Harniqo orders';
   if (!panel.open) panel.querySelector('summary')!.click();
+  if (step === 'SWITCH_PROJECT') {
+    // The evaluation directory stays pinned until the user changes workbench project.
+    const picker = () => document.querySelector<HTMLSelectElement>('#workbench-project');
+    const original = picker()?.value;
+    const refresh = await wait(() => all(document, 'button:enabled').find(b => b.textContent === '刷新部署'));
+    if (!original || !navigator.userActivation.isActive) throw new Error();
+    refresh.click();
+    const select = await wait(() => {
+      const control = picker();
+      return control && !control.disabled && !control.value && control.options.length === 2 &&
+        document.body.textContent?.includes('原项目已不可见，请重新选择。') ? control : null;
+    });
+    const other = select.options[1]!.value;
+    if (!other || other === original || select.options[1]!.disabled) throw new Error();
+    select.value = other;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return wait(() => !panel.isConnected && picker()?.value === other && !!document.querySelector('details.datasets'));
+  }
   if (step === 'EMPTY_PROJECT') {
+    await wait(() => {
+      const read = panel.querySelector<HTMLSelectElement>(':scope > label > select');
+      return read?.options.length === 1 && read.selectedOptions[0]?.textContent?.endsWith(' · 只读') &&
+        document.querySelector<HTMLSelectElement>('#workbench-project')?.value.endsWith('/' + read.value);
+    });
     await click('查看项目实验');
     return wait(() => panel.textContent?.includes('暂无已保存实验。') && !panel.textContent.includes(source!.id));
   }
@@ -151,8 +174,6 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     return { experimentId, manifest, measures, names: pins.map(p => p.name), candidates: pins.map(p => p.harness) };
   }
   if (step === 'EXPORT' || step === 'CANCEL_SAVE' || step === 'AUDIT' || step === 'TRACE' || step === 'WITHDRAW') {
-    const selected = () => panel.querySelector<HTMLSelectElement>(':scope > label > select');
-    const original = selected()?.value;
     const trace = step === 'TRACE';
     const label = trace ? '脱敏轨迹' : step === 'AUDIT' ? '对账报告' : '清单与报告';
     const button = await wait(() => all(trace ? rows[index]! : panel, 'button:enabled')
@@ -168,11 +189,6 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
         if (message === label + '已保存。') throw new Error();
         if (box.isConnected || panel.textContent?.includes(experimentId) ||
             !panel.textContent?.includes('已失去导出权限，文件未保存。')) return false;
-        if (tag === 'orders-reassign') {
-          const current = selected();
-          return !!original && current?.options.length === 1 && current.value !== original &&
-            current.selectedOptions[0]?.textContent?.endsWith(' · 只读');
-        }
         return panel.textContent.includes('暂无可读取的项目。');
       }
       if (box.querySelector('[role=alert]') || !box.isConnected) throw new Error();
@@ -308,7 +324,7 @@ export async function inspectOrders(window: BrowserWindow, fixture: Fixture) {
   const dialogs: Step[] = [];
   if (fixture.tag === 'orders-export' || fixture.tag === 'orders-withdraw' || fixture.tag === 'orders-reassign') {
     const actions: Step[] = fixture.tag === 'orders-export' ? ['CANCEL_SAVE','EXPORT','AUDIT','TRACE'] : ['WITHDRAW'];
-    if (fixture.tag === 'orders-reassign') actions.push('EMPTY_PROJECT');
+    if (fixture.tag === 'orders-reassign') actions.push('SWITCH_PROJECT', 'EMPTY_PROJECT');
     window.showInactive();
     try {
       for (const action of actions) {
