@@ -12,6 +12,9 @@ test -x "$app"
 cd "$GITHUB_WORKSPACE"
 fixtures=packages/contracts/fixtures/cases.json
 export LC_ALL=C.UTF-8
+# Enable accessibility only for this disposable session, before GTK starts.
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 umask 077
 work=$(mktemp -d)
 pid=
@@ -33,6 +36,7 @@ for mode in matched rejected cancelled; do
     # Clear inherited smoke options, login state and XDG directory overrides.
     # Alt+Home always opens this case's two files, in either selection order.
     env -i PATH="$PATH" HOME="$home" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+        DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" NO_AT_BRIDGE=0 \
         LANG=C.UTF-8 GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 \
         HARNIQO_SMOKE=1 HARNIQO_SMOKE_EXPECT_PACKAGED=1 HARNIQO_SMOKE_PROFILE="$home/.profile-data" \
         HARNIQO_SMOKE_LOCAL_PICKER=1 "$app" >"$work/receipt" 2>"$work/app.log" &
@@ -54,13 +58,9 @@ for mode in matched rejected cancelled; do
         xdotool key Escape
     else
         xdotool key alt+Home
-        # GTK enumerates the new directory asynchronously.
-        sleep 1
-        test "$(xdotool getwindowfocus)" = "$chooser"
-        # Select the range explicitly in a folder containing just these files.
-        test "$(find "$home" -mindepth 1 -maxdepth 1 ! -name '.*' -printf '%f\n' | sort)" = "$(printf 'report.json\ntrace.json')"
-        xdotool key --delay 100 Home shift+End
-        xdotool key Return
+        # Focus can remain on Cancel even after Alt+Home. Check the actual
+        # selection and activate Open by its accessible name.
+        timeout 10 /usr/bin/python3 -B apps/desktop/scripts/ubuntu-picker.py "$pid"
     fi
     wait "$pid" || {
         grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
