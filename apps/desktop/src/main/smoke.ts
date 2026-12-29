@@ -341,9 +341,52 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
   if (JSON.stringify(reportedMain) !== JSON.stringify(runtime) || runtime.appVersion !== runtime.version || runtime.isPackaged !== expectPackaged) throw new SmokeFailure('RUNTIME_IDENTITY_MISMATCH');
   if (!security.sandbox || !security.contextIsolation || security.nodeIntegration || !security.webSecurity || !security.requireUnavailable || !security.processUnavailable) throw new SmokeFailure('RENDERER_SECURITY_MISMATCH');
-  const probe = await inspectPlatformProbe(window);
+  const picker = process.env.HARNIQO_SMOKE_LOCAL_PICKER;
+  if (picker !== undefined && (process.platform !== 'linux' || !runtime.isPackaged ||
+    picker !== '1' || Object.keys(process.env).some(name => name.startsWith('HARNIQO_SMOKE_') &&
+      !['HARNIQO_SMOKE_PROFILE','HARNIQO_SMOKE_EXPECT_PACKAGED','HARNIQO_SMOKE_LOCAL_PICKER'].includes(name)))) {
+    throw new SmokeFailure('REPORT_PICKER_CONFIGURATION_INVALID');
+  }
+  const probe = { ...await inspectPlatformProbe(window),
+    ...(picker && {localPicker:await inspectLocalPicker(window)}) };
   submissions.count(); // Include late attempts during local sign-out.
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
+}
+
+// The isolated Linux installer test operates the OS picker. Do not inject a
+// path or a dialog response here. Only return observations of the public fixture.
+async function inspectLocalPicker(window:BrowserWindow) {
+  window.show();
+  const result = await window.webContents.executeJavaScript(`(async()=>{
+    const button=document.querySelector('.local-reader button');
+    if(!button || button.disabled || document.querySelector('.local-report')) return;
+    button.click();
+    const deadline=performance.now()+18000;
+    let busy=false;
+    while(performance.now()<deadline) {
+      await new Promise(resolve=>setTimeout(resolve,40));
+      if(button.disabled) {busy=true;continue;}
+      if(!busy) return;
+      const report=document.querySelector('dialog.local-report[open]');
+      const error=document.querySelector('.local-reader [role=alert]');
+      if(!report) return error?'rejected':'cancelled';
+      const trace=report.querySelector('button[aria-label="试验 1 的脱敏轨迹"]');
+      if(error || !trace || !report.textContent.includes('文本精确匹配 · 通过 · 1 分')) return;
+      trace.click();
+      while(performance.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,40));
+        const table=report.querySelector('.local-trace');
+        if(!table) continue;
+        const rows=table.querySelectorAll('tbody tr');
+        if(rows.length===1 && rows[0].cells[0].textContent==='2' &&
+          table.textContent.includes('前 1 条事件已裁剪') && table.textContent.includes('回复片段') &&
+          table.textContent.includes('3 字符')) return 'matched';
+        return;
+      }
+    }
+  })()`,true);
+  if(!['matched','cancelled','rejected'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
+  return result;
 }
 
 async function inspectPlatformProbe(window: BrowserWindow) {

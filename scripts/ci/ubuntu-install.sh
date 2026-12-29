@@ -42,6 +42,7 @@ xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app"
 (
     cd "$GITHUB_WORKSPACE"
     df -h .
+    xvfb-run -a bash apps/desktop/scripts/test-ubuntu-picker.sh | jq -es . > "$out/ubuntu-picker.json"
     export HARNIQO_TEST_CHROME
     HARNIQO_TEST_CHROME="$(command -v google-chrome)"
     "$HARNIQO_TEST_CHROME" --version

@@ -1,0 +1,66 @@
+#!/bin/bash
+# Called inside a new xvfb-run display after installing the test .deb.
+# Use only public contract examples. Nothing from a user profile is selected.
+set -euo pipefail
+test "$GITHUB_ACTIONS" = true
+test "$HARNIQO_RUNNER_ENVIRONMENT" = github-hosted
+test "$RUNNER_OS" = Linux
+test "$(id -u)" != 0
+test -n "$DISPLAY" && test -f "$XAUTHORITY"
+app=/opt/harniqo-desktop/Harniqo
+test -x "$app"
+cd "$GITHUB_WORKSPACE"
+fixtures=packages/contracts/fixtures/cases.json
+umask 077
+work=$(mktemp -d)
+pid=
+cleanup() {
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+for mode in matched rejected cancelled; do
+    echo "Installed report picker: $mode" >&2
+    home=$work/$mode
+    mkdir -p "$home/.profile-data"
+    jq -e '.cases[] | select(.id=="redacted-experiment-audit").instance' "$fixtures" > "$home/report.json"
+    jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
+        if $mode=="rejected" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
+        "$fixtures" > "$home/trace.json"
+    # Clear inherited smoke options, login state and XDG directory overrides.
+    # Alt+Home always opens this case's two files, in either selection order.
+    env -i PATH="$PATH" HOME="$home" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+        LANG=C.UTF-8 GSETTINGS_BACKEND=memory GTK_USE_PORTAL=0 \
+        HARNIQO_SMOKE=1 HARNIQO_SMOKE_EXPECT_PACKAGED=1 HARNIQO_SMOKE_PROFILE="$home/.profile-data" \
+        HARNIQO_SMOKE_LOCAL_PICKER=1 "$app" >"$work/receipt" 2>"$work/app.log" &
+    pid=$!
+    chooser=$(LC_ALL=C.UTF-8 timeout 12 xdotool search --sync --all --onlyvisible --pid "$pid" \
+        --name '打开一份实验报告') || {
+        grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
+        echo 'Installed GTK file chooser did not appear' >&2
+        exit 1
+    }
+    [[ "$chooser" =~ ^[0-9]+$ ]]
+    timeout 3 xdotool windowfocus --sync "$chooser"
+    if [[ "$mode" = cancelled ]]; then
+        xdotool key Escape
+    else
+        xdotool key alt+Home
+        # GTK enumerates the new directory asynchronously.
+        sleep 1
+        test "$(xdotool getwindowfocus)" = "$chooser"
+        xdotool key ctrl+a
+        xdotool key Return
+    fi
+    wait "$pid" || {
+        grep -oE '"error":"[A-Z_]+"' "$work/receipt" >&2 || true
+        exit 1
+    }
+    pid=
+    sed -n 's/^HARNIQO_SMOKE_RESULT=//p' "$work/receipt" |
+        jq -es --arg source "$GITHUB_SHA" --arg mode "$mode" '
+          if length==1 and (.[0] | .status=="passed" and .sourceCommit==$source and .sourceDirty==false and
+            .runtime.isPackaged and .runtime.packageFormat=="deb" and .probe.userActionRequired and .probe.localPicker==$mode)
+          then {source:$source,selection:$mode} else error("Unexpected installed picker result") end'
+done
