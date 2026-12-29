@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session, shell } from 'electron';
 import { desktopUpdater, pendingUpdate } from './updates';
 import type { UpdatePolicy } from './update-format';
-import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL } from '../shared/interface';
+import { readLocalReport } from '@harniqo/client/experiment-reader';
+import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL, READ_LOCAL_REPORT_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -616,6 +617,20 @@ async function configureAssets(): Promise<void> {
         filters:[{name:'JSON',extensions:['json']}],buttonLabel:'保存到本机'});
       return result.canceled||owner.isDestroyed()?undefined:result.filePath;
     }) ?? {ok:false,error:'sign_in_required'};
+  });
+  ipcMain.handle(READ_LOCAL_REPORT_CHANNEL,async (event,...args:unknown[])=>{
+    if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
+    const owner=window;
+    assertDesktopRequest(event,args,owner.webContents,owner.webContents.mainFrame);
+    try {
+      const result=await dialog.showOpenDialog(owner,{title:'打开本地实验报告',properties:['openFile'],
+        filters:[{name:'Harniqo 实验报告',extensions:['json']}]});
+      if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
+      if(result.filePaths.length!==1) throw Error();
+      return {ok:true,snapshot:await readLocalReport(result.filePaths[0]!)};
+    } catch {
+      return {ok:false,error:'invalid_local_report'};
+    }
   });
   ipcMain.handle(EXPERIMENT_CHANNEL,(event,...args:unknown[])=>{
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');

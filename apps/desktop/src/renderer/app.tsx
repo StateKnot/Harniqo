@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { SavedEnvironment, UpdateResult, PlatformProbe, RuntimeInfo, SignedInAccount, SignInResult } from '../shared/interface';
 import { DESKTOP_TELEMETRY } from '../shared/interface';
+import { LocalReportReader } from './local-report';
 import { Workbench } from './workbench';
 
 const probeErrors: Record<Extract<PlatformProbe, { error: string }>['error'], string> = {
@@ -372,6 +373,7 @@ export function App() {
       </section>
       {runtime?.updateChannel && <DesktopUpdates channel={runtime.updateChannel} recovery={runtime.updateRecovery} />}
       {showWorkspace && <Workbench key={JSON.stringify([connection?.origin, login.account.issuer, login.account.subject])} subject={login.account.subject} platform={connection?.origin ?? ''} />}
+      <LocalReportReader key={JSON.stringify([connection?.origin,account?.subject])}/>
       <section className="build" aria-labelledby="build-title">
         <div className="section-heading"><h2 id="build-title">关于此构建</h2><span>来自当前应用的真实信息</span></div>
         <div aria-live="polite">

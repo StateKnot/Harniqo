@@ -155,8 +155,8 @@ async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, so
   const keys = new Set<string>();
   for (let i = 0; i < 6; i++) {
     choose(pages, String(i));
-    await wait(() => plan.querySelector('tbody td')?.textContent === String(30 * i + 1));
-    const rows = plan.querySelectorAll<HTMLTableRowElement>('tbody tr');
+    await wait(() => plan.querySelector('table[aria-label="计划试验明细"] tbody td')?.textContent === String(30 * i + 1));
+    const rows = plan.querySelectorAll<HTMLTableRowElement>('table[aria-label="计划试验明细"] tbody tr');
     if (rows.length !== 30) throw new Error();
     rows.forEach((row, offset) => {
       const cells = Array.from(row.cells, cell => cell.textContent);

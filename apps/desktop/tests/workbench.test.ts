@@ -2511,11 +2511,29 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.deepEqual(offline.final,exported.report.summary.final);
     assert.deepEqual(JSON.parse(execFileSync(process.execPath,[reader,audit,timeline],{encoding:'utf8'})),offline);
     assert.equal(offline.events,17);
+    const {readLocalReport}=await import('@harniqo/client/experiment-reader');
+    const local=await readLocalReport(file);
+    assert.equal(local.hasLedger,false);
+    assert.equal(local.rows.length,180);
+    assert.equal(local.rows.filter(row=>row.final==='incompatible').length,60);
+    assert.deepEqual(local.summary,exported.report.summary);
+    assert.deepEqual(local.rows.map(r=>r.ordinal),Array.from({length:180},(_,i)=>i+1));
+    assert.equal(local.rows[0]!.verification,exported.report.execution[0].verification.id);
+    assert.equal(local.rows[0]!.grade,exported.report.execution[0].verification.state);
+    assert.equal(local.candidates[0]!.parameters_sha256,exported.manifest.candidates[0].pin.parameters_sha256);
+    const audited=await readLocalReport(audit);
+    assert.equal(audited.hasLedger,true);
+    assert.equal(audited.summary.reviewed,0);
+    assert.deepEqual(audited.summary.final,local.summary.final);
+    assert.ok(!JSON.stringify(local).includes(exported.manifest.candidates[0].deployment_id));
+    await assert.rejects(readLocalReport(timeline));
+    await assert.rejects(readLocalReport(files));
     const shifted=structuredClone(exported);
     shifted.report.execution[0].reviews=0;
     shifted.report.execution[144].reviews=2;
     const shiftedFile=resolve(files,'moved-reviews.json');
     writeFileSync(shiftedFile,JSON.stringify(shifted));
+    await assert.rejects(readLocalReport(shiftedFile));
     assert.throws(()=>execFileSync(process.execPath,[reader,shiftedFile],{stdio:'pipe'}));
     // Keep the denominator and all 60 incompatible outcomes intact. Neither
     // their frozen reasons nor their lack of admission can be rewritten.

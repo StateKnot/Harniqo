@@ -297,6 +297,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
       url: location.href,
       runtime: await window.harniqo.getRuntimeInfo(),
       apiKeys: Object.keys(window.harniqo),
+      localGate: await window.harniqo.readLocalReport(),
       updateGate: await window.harniqo.checkForUpdates(),
       environmentGate: await window.harniqo.environments({action:'leave'}),
       diagnosticGate: await window.harniqo.runDiagnostic({action:'preview',runId:'invalid'}),
@@ -305,7 +306,7 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
       connection: document.querySelector('[data-platform-state]').getAttribute('data-platform-state')
     };
   })()`) as {
-    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[]; updateGate:string; environmentGate:{ok:boolean;error?:string}; diagnosticGate:{ok:boolean;error?:string};
+    rendered: boolean; title: string; url: string; runtime: RuntimeInfo; apiKeys: string[]; localGate:{ok:boolean;error?:string}; updateGate:string; environmentGate:{ok:boolean;error?:string}; diagnosticGate:{ok:boolean;error?:string};
     requireType: string; processType: string; connection: string;
   };
   const security = {
@@ -323,10 +324,11 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
     },
   };
   if (!renderer.rendered || renderer.title !== 'Harniqo' || renderer.url !== APP_URL || renderer.connection !== 'disconnected') throw new SmokeFailure('RENDERER_IDENTITY_MISMATCH');
+  if (renderer.localGate.ok || renderer.localGate.error!=='user_action_required') throw new SmokeFailure('REPORT_GESTURE_REQUIRED');
   if (renderer.updateGate !== 'user_action_required') throw new SmokeFailure('UPDATE_GESTURE_REQUIRED');
   if (renderer.environmentGate.ok || renderer.environmentGate.error!=='user_action_required') throw new SmokeFailure('ENVIRONMENT_GESTURE_REQUIRED');
   if (renderer.diagnosticGate.ok || renderer.diagnosticGate.error!=='user_action_required') throw new SmokeFailure('DIAGNOSTIC_GESTURE_REQUIRED');
-  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,changeMcpAuthorization,changeTeam,checkForUpdates,clearHarnessFiles,comparison,createProjectDeployment,createSessionBranch,dataset,deploymentRollout,editHarnessUpload,environments,experiment,exportTaskData,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessInputs,listHarnessRuns,listManagementProjects,listMcpInstallations,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,listWorkbenchProjects,markTaskRead,mcpSecret,modelSecret,onLoginChanged,onTaskNotice,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readAudit,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentLifecycle,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readProjectRunBudget,readSessionBranch,readSessionCapabilities,readTeam,recoverHarnessSubmission,removeHarnessFile,requestModelCheck,rerunHarnessRun,respondApproval,retentionSettings,retireConfigurationOption,runDiagnostic,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,selectWorkbenchProject,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,taskDisposition,unfollowHarnessRun,usageLimits') {
+  if (renderer.apiKeys.sort().join(',') !== 'answerQuestion,changeDeploymentPreparation,changeMcpAuthorization,changeTeam,checkForUpdates,clearHarnessFiles,comparison,createProjectDeployment,createSessionBranch,dataset,deploymentRollout,editHarnessUpload,environments,experiment,exportTaskData,followHarnessRun,getRuntimeInfo,listApprovals,listDeploymentConfigurationHistory,listDeploymentConfigurationOptions,listDeploymentPreparations,listHarnessArtifacts,listHarnessDeployments,listHarnessInputs,listHarnessRuns,listManagementProjects,listMcpInstallations,listPreparationMembers,listProjectDeployments,listQuestions,listRuntimeReleases,listSessionBranches,listTasks,listWorkbenchProjects,markTaskRead,mcpSecret,modelSecret,onLoginChanged,onTaskNotice,previewHarnessArtifact,probePlatform,publishDeploymentRevision,readAudit,readBranchInputs,readDeploymentAdmission,readDeploymentConfiguration,readDeploymentLifecycle,readDeploymentPreparation,readHarnessRun,readHarnessRunEvents,readHarnessRunUsage,readHarnessUpload,readLocalReport,readProjectRunBudget,readSessionBranch,readSessionCapabilities,readTeam,recoverHarnessSubmission,removeHarnessFile,requestModelCheck,rerunHarnessRun,respondApproval,retentionSettings,retireConfigurationOption,runDiagnostic,saveDeploymentDraft,saveHarnessArtifact,selectHarnessFiles,selectWorkbenchProject,setDeploymentAdmission,signIn,signOut,startDeploymentPreparation,startHarnessRun,stopHarnessRun,taskDisposition,unfollowHarnessRun,usageLimits') {
     throw new SmokeFailure('PRELOAD_SURFACE_MISMATCH');
   }
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;

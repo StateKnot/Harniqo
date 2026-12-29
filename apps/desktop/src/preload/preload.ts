@@ -79,7 +79,10 @@ const listHarnessInputsChannel: typeof import('../shared/interface').LIST_HARNES
 const listHarnessArtifactsChannel: typeof import('../shared/interface').LIST_HARNESS_ARTIFACTS_CHANNEL = 'harniqo:list-harness-artifacts';
 const previewHarnessArtifactChannel: typeof import('../shared/interface').PREVIEW_HARNESS_ARTIFACT_CHANNEL = 'harniqo:preview-harness-artifact';
 const saveHarnessArtifactChannel: typeof import('../shared/interface').SAVE_HARNESS_ARTIFACT_CHANNEL = 'harniqo:save-harness-artifact';
+const localReportChannel:typeof import('../shared/interface').READ_LOCAL_REPORT_CHANNEL='harniqo:read-local-report';
 const desktop: DesktopInterface = Object.freeze({
+  readLocalReport: async () => navigator.userActivation.isActive
+    ? ipcRenderer.invoke(localReportChannel) : {ok:false,error:'user_action_required'} as const,
   checkForUpdates: async () => navigator.userActivation.isActive ? ipcRenderer.invoke(updateChannel) : 'user_action_required',
   getRuntimeInfo: async (): Promise<RuntimeInfo> => {
     const main: MainRuntimeInfo = await ipcRenderer.invoke(channel);

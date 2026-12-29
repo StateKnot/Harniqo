@@ -1,6 +1,7 @@
 import { useRunWithdrawal } from './use-run-page';
 import {useReportRemoved} from './report-removal';
-import {Fragment,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import { ResultRates, CandidateConditions, labels, grades, delivery } from './result-tables';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
@@ -16,25 +17,8 @@ type Props={plan:ExperimentManifest;projectId:string;denied:(notice?:string)=>vo
   progress:Progress|undefined;
   openReview:(ordinal:number,origin:HTMLButtonElement)=>void;
   states:Record<string,string>;reasons:Map<string,string>;gradeReasons:Map<string,string>};
-type Measure=ExperimentReport['summary']['final'];
-const labels:Record<TrialOutcome,string>={
-  passed:'评分通过',task_failed:'任务未通过',verifier_error:'评分异常',infrastructure_error:'启动或基础设施异常',
-  execution_error:'运行异常',skipped:'跳过（准入失败）',incompatible:'不兼容',cancelled:'已取消',
-  unknown:'状态未知',missing:'缺少评分',pending:'尚未完成',grading:'等待评分',
-};
-const grades={passed:'通过',failed:'未通过',pending:'等待评分',running:'评分中',verifier_error:'评分异常'};
-const delivery={verified:'交付已核验',unavailable:'交付内容缺失或损坏',unknown:'交付未确认',not_passed:'未计入交付'};
 const timers={wait_ms:'等待',startup_ms:'资源启动',execution_ms:'执行',human_ms:'人工等待',grading_ms:'独立评分'};
 const times=Object.keys(timers) as (keyof typeof timers)[];
-const pct=new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:2});
-const ratio=(a:number,b:number)=>b?a+' / '+b+' · '+pct.format(a/b):'无有效样本（0 / 0）';
-
-function Rates({name,value:v,onMixed}:{name:string;value:Measure;onMixed:()=>void}) {
-  return <tr><th scope="row">{name}</th><td>{ratio(v.passed,v.valid)}</td><td>{ratio(v.delivered,v.planned)}</td>
-    <td>{ratio(v.valid,v.planned)}</td><td>{v.repeated?v.mixed+' / '+v.repeated:'重复样本不足'}
-      {v.mixed>0&&<> · <button type="button" onClick={onMixed} aria-label={name+' · 查看分歧组'}>查看分歧组</button></>}</td></tr>;
-}
-
 function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:ReportTrial}) {
   const [busy,setBusy]=useState(false);
   const [message,notify]=useState('');
@@ -257,16 +241,8 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
   return <>
     <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
     {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
-    <table aria-label="首次与最终结果"><thead><tr><th>样本</th><th>有效评分成功率</th><th>全部计划交付率</th><th>有效评分覆盖率</th><th>重复结果波动</th></tr></thead>
-      <tbody>
-        <Rates name="全部 · 首次" value={s.first} onMixed={()=>showCandidate(0,'mixedFirst')}/>
-        <Rates name="全部 · 最终" value={s.final} onMixed={()=>showCandidate(0,'mixedFinal')}/>
-        {s.candidates.map(c=><Fragment key={c.candidate}>
-          <Rates name={candidateName(c.candidate)+' · 首次'} value={c.first} onMixed={()=>showCandidate(c.candidate,'mixedFirst')}/>
-          <Rates name={candidateName(c.candidate)+' · 最终'} value={c.final} onMixed={()=>showCandidate(c.candidate,'mixedFinal')}/>
-        </Fragment>)}
-      </tbody>
-    </table>
+    <CandidateConditions pins={plan.candidates.map(c=>c.pin)}/>
+    <ResultRates summary={s} name={candidateName} showCandidate={showCandidate}/>
     <p>首次按第一次执行统计，最终按最后一次获准执行的主评分统计。重试不增加分母，附加评审和人审不覆盖主评分。通过后仍需核验回复及任务要求的文件。</p>
     <p>重复波动按同一任务和候选分组，列出结果有分歧的组数与至少两次有效评分的组数。小样本仅供参考。</p>
     <p>审批或回答 {s.assisted} 项 · 抽样人审 {s.reviewed} 项 · 主评分与附加评审冲突 {s.conflicts} 项 · 通过但未确认交付 {s.final.passed-s.final.delivered} 项</p>

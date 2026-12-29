@@ -8,6 +8,7 @@ import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react'
 import { GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
+import { CandidateConditions } from './result-tables';
 import { ReportPanel } from './experiment-report';
 import { RerunChanges } from './experiment-history-comparison';
 import { UsagePanel } from './experiment-usage';
@@ -319,6 +320,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         }}>查看候选 {number} 的 {count} 项试验</button>
       </li>)}</ul>
     </section>}
+    <CandidateConditions pins={candidates.map(c=>c.pin)}/>
     {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{
       const count=trials.filter(t=>t.candidate===i+1&&!t.issues.length).length;
       return <details key={session_id}>
@@ -373,7 +375,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
       {ranges.length>1 && <label>页码<select value={current} onChange={e=>setPage(Number(e.currentTarget.value))}>
         {ranges.map(i=><option key={i} value={i}>{i+1} / {ranges.length}</option>)}
       </select></label>}
-      <table><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
+      <table aria-label="计划试验明细"><thead><tr><th>序号</th><th>任务</th><th>候选</th><th>重复</th><th>预检</th>{progress&&<th>执行进度</th>}</tr></thead>
         <tbody>{rows.slice(current*perPage,(current+1)*perPage).map(t=><tr key={t.ordinal}>
           <td>{t.ordinal}{marks.has(t.ordinal)&&<div>{faultLabels[marks.get(t.ordinal)!]}</div>}</td><td>{taskName(t.task)}</td>
           <td>{t.candidate} · {candidateName(t.candidate)}</td><td>{t.repetition}</td><td>{t.issues.length?t.issues.map(v=>labels[v]).join('，'):'可执行'}

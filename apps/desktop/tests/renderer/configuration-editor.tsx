@@ -3633,6 +3633,9 @@ async function configureDatasets() {
   const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
   const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
   const withApproval=experiment.manifest.candidates[0]!.pin!;
+  // Same short prefix, distinct full parameter digests.
+  experiment.manifest.candidates[1]!.pin!.parameters_sha256=withApproval.parameters_sha256.slice(0,63)+
+    (withApproval.parameters_sha256.endsWith('0')?'1':'0');
   withApproval.approval_enabled=true;
   withApproval.capabilities.push('tool_approval');
   withApproval.required_capabilities=['tool_approval'];
@@ -4064,14 +4067,17 @@ async function configureDatasets() {
     textIncludes('项目剩余次数还差 4 次')&&textIncludes('组织剩余次数还差 2 次')&&textIncludes('实验运行次数上限还差 1 次')&&
     textIncludes('平台并发上限还差 2 个名额')&&textIncludes('项目可用余额还差 0.000000000001 USD')&&
     textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
+  const conditions=root.querySelector('.experiment-matrix .candidate-conditions')!;
+  if(!conditions.textContent?.includes('推理参数 2 组')||!conditions.textContent.includes('未固定配置 1 个')||
+    conditions.querySelector('tbody tr:last-child td')?.textContent!=='未知') throw Error('unavailable pin compared as known');
   const issue=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   issue.value='approval';issue.dispatchEvent(new Event('change',{bubbles:true}));
   await until('only the writer needs output approval on task one',()=>textIncludes('要求审批 3')&&textIncludes('匹配 3 / 180')&&
-    [...root.querySelectorAll('.experiment-matrix tbody tr')].map(row=>row.firstElementChild?.textContent).join() === '1,2,3'&&
+    [...root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr')].map(row=>row.firstElementChild?.textContent).join() === '1,2,3'&&
     textIncludes('写入产物需审批'));
   issue.value='issue-release';issue.dispatchEvent(new Event('change',{bubbles:true}));
   await until('find excluded preview release',()=>textIncludes('发布阶段不匹配 · 60 项')&&textIncludes('匹配 60 / 180')&&
-    root.querySelector('.experiment-matrix tbody tr')?.firstElementChild?.textContent==='4');
+    root.querySelector('.experiment-matrix table[aria-label="计划试验明细"] tbody tr')?.firstElementChild?.textContent==='4');
   const onlyFirst=root.querySelector<HTMLSelectElement>('.experiment-matrix select[aria-label="筛选候选"]')!;
   onlyFirst.value='1';onlyFirst.dispatchEvent(new Event('change',{bubbles:true}));
   await until('exclusion follows candidate filter',()=>textIncludes('发布阶段不匹配 · 0 项')&&textIncludes('没有匹配项。'));
@@ -4082,7 +4088,7 @@ async function configureDatasets() {
   click('查看候选 2 的 60 项试验');
   await until('navigate to original excluded trials without modifying baseline',()=>onlyFirst.value==='2'
     && issue.value==='issue-release' && document.activeElement===issue && textIncludes('匹配 60 / 180')
-    && root.querySelector('.experiment-matrix tbody tr')?.firstElementChild?.textContent==='4'
+    && root.querySelector('.experiment-matrix table[aria-label="计划试验明细"] tbody tr')?.firstElementChild?.textContent==='4'
     && purpose.value==='baseline' && !enabled('确认保存实验'));
   if(confirmed||controlPosts.length) throw Error('a blocked preflight must not create or start an experiment');
   limits('1','','');
@@ -4097,8 +4103,8 @@ async function configureDatasets() {
   await until('all repeats of the deployment requiring approval',()=>textIncludes('要求审批 60')&&
     textIncludes('匹配 60 / 180')&&textIncludes('部署要求审批能力'));
   filter.value='incompatible';filter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===30
-    && root.querySelector('.experiment-matrix tbody tr')?.textContent?.includes('执行配置不可用')===true);
+  await until('only failed preflight',()=>root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr').length===30
+    && root.querySelector('.experiment-matrix table[aria-label="计划试验明细"] tbody tr')?.textContent?.includes('执行配置不可用')===true);
   const selectMatrix=(label:string,value:string)=>{
     const field=root.querySelector<HTMLSelectElement>('.experiment-matrix select[aria-label="'+label+'"]');
     if(!field) throw Error('missing matrix filter '+label);
@@ -4108,13 +4114,13 @@ async function configureDatasets() {
   selectMatrix('筛选任务','20');
   selectMatrix('筛选候选','3');
   selectMatrix('筛选重复序号','3');
-  const visibleTrials=()=>[...root.querySelectorAll('.experiment-matrix tbody tr')].map(row=>row.firstElementChild?.textContent);
+  const visibleTrials=()=>[...root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr')].map(row=>row.firstElementChild?.textContent);
   await until('locate incompatible trial 180',()=>textIncludes('匹配 1 / 180')&&visibleTrials().join()==='180');
   selectMatrix('筛选候选','1');
   await until('empty intersection',()=>textIncludes('匹配 0 / 180') && !visibleTrials().length);
   filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));
   await until('locate first candidate last repetition',()=>visibleTrials().join()==='174' &&
-    !!root.querySelector('.experiment-matrix tbody')?.textContent?.includes('Service A'));
+    !!root.querySelector('.experiment-matrix table[aria-label="计划试验明细"] tbody')?.textContent?.includes('Service A'));
   click('清除明细筛选');
   await until('restore all trials',()=>textIncludes('匹配 180 / 180')&&visibleTrials().length===30&&visibleTrials()[0]==='1');
   const all=root.querySelectorAll<HTMLInputElement>('.experiment-editor input[type=checkbox]')[3]!;
@@ -4210,7 +4216,7 @@ async function configureDatasets() {
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   waitFilter.value='failedScore';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3
+  await until('failed grades with ordered evidence',()=>root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr').length===3
     && textIncludes('模型评审通过，客观评分仍为未通过。') && textIncludes('附加模型评审 · 通过 · judge-fixture')
     && root.querySelectorAll('[aria-label="模型评审结果"] li').length===2
     && textIncludes('浏览器最终状态与目标不符') && textIncludes('评分未通过 · 2/3 项')
@@ -4227,7 +4233,7 @@ async function configureDatasets() {
   await until('verified judge download',()=>textIncludes('文件摘要与归档一致'));
   waitFilter.value='retry';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===1
+  await until('retry retains first receipt',()=>root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr').length===1
     && textIncludes('已重试 1 项') && textIncludes('已确认未下发') && textIncludes('环境占用 382 毫秒')
     && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
   click('查看试验待办');
@@ -4248,7 +4254,7 @@ async function configureDatasets() {
   await until('return to filtered experiment',()=>document.activeElement?.textContent==='查看试验待办' && waitFilter.value==='retry');
   waitFilter.value='waiting';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix tbody tr').length===3);
+  await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr').length===3);
   click('暂停派发');
   await until('paused',()=>textIncludes('恢复派发') && textIncludes('已重新读取进度'));
   progressError='business_unavailable';
@@ -4370,6 +4376,7 @@ async function configureDatasets() {
   await until('report retry',()=>textIncludes('报告读取失败，请重试。'));
   if(document.activeElement!==opener || reportRequests!==1) throw Error('report retry lost keyboard focus or repeated load');
   opener.click();
+  await until('frozen settings in report',()=>!!root.querySelector('.experiment-report .candidate-conditions')?.textContent?.includes('推理参数 2 组'));
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
@@ -4748,13 +4755,13 @@ async function configureDatasets() {
   const markedFilter=root.querySelector<HTMLOptionElement>('.experiment-matrix option[value="run_cancel"]')!.closest('select')!;
   const markedMatrix=markedFilter.closest('.experiment-matrix')!;
   markedFilter.value='run_cancel';markedFilter.dispatchEvent(new Event('change',{bubbles:true}));
-  await until('find queued target',()=>markedMatrix.querySelectorAll('tbody tr').length===2&&
+  await until('find queued target',()=>markedMatrix.querySelectorAll('table[aria-label="计划试验明细"] tbody tr').length===2&&
     markedMatrix.textContent!.includes(cancellationRun)&&markedMatrix.textContent!.includes('排队中'));
   activeFaults.items[1]!.state='running';
   activeFaults.revision++;
   click('刷新进度');
   await until('same target running',()=>textIncludes('取消样本中正在运行 1 / 2 项')&&
-    markedMatrix.querySelector('tbody tr td:last-child')?.textContent?.startsWith('运行中')===true);
+    markedMatrix.querySelector('table[aria-label="计划试验明细"] tbody tr td:last-child')?.textContent?.startsWith('运行中')===true);
   activeFaults.state='cancelled';
   activeFaults.revision++;
   activeFaults.items=completedFaults.progress.items;

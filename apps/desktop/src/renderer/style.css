@@ -291,6 +291,18 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .experiment-execution .actions button + button {margin-left:6px;}
 .experiment-usage td details,.experiment-matrix td details {max-width:18rem;overflow-wrap:anywhere;}
 .experiment-report {margin-block:12px;}
+.local-reader {grid-column:1/-1;display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;color:#465668;font-size:14px;margin-top:14px;}
+.local-reader > button {margin:0;}
+.local-reader > [role=alert] {margin:0;color:#952f20;}
+.local-report {width:min(1000px,95vw);max-height:92vh;border:1px solid #dce1e6;border-radius:14px;padding:0 24px 12px;color:#192431;}
+.local-report::backdrop {background:rgb(19 36 41 / .44);}
+.local-report .section-heading {position:sticky;top:0;background:white;border-bottom:1px solid #dce1e6;padding:14px 0;}
+.local-report h2 {font-size:19px;}
+.local-report .actions {margin:12px 0;}
+.local-report summary,.candidate-conditions summary {cursor:pointer;color:#1f5149;}
+.candidate-conditions {background:#eef3f2;border-radius:8px;padding:10px 14px;margin:12px 0;}
+.candidate-conditions details {margin:0;}
+.candidate-conditions p {margin:6px 0 0;}
 .experiment-report .actions {margin-block:12px;}
 .experiment-report .actions label {display:grid;gap:4px;}
 .report-times {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));}

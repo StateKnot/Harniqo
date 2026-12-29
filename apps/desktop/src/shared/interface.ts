@@ -132,7 +132,9 @@ export type UpdateResult = 'user_action_required' | 'unavailable' | 'busy' | 'cu
   'download_failed' | 'cancelled' | 'deferred' | 'changed' | 'launch_failed' | 'opened';
 export const CHECK_UPDATES_CHANNEL = 'harniqo:check-updates';
 
+export const READ_LOCAL_REPORT_CHANNEL='harniqo:read-local-report';
 export interface DesktopInterface {
+  readonly readLocalReport:()=>Promise<WorkspaceResult<{snapshot:import('@harniqo/client/experiment-reader').LocalReport|null}>>;
   readonly checkForUpdates: () => Promise<UpdateResult>;
   readonly runDiagnostic:(request:DiagnosticAction)=>Promise<WorkspaceResult<DiagnosticResult>>;
   readonly experiment:(action:ExperimentAction)=>Promise<WorkspaceResult<ExperimentResult>>;
