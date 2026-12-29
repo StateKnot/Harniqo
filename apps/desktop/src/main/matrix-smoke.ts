@@ -145,6 +145,27 @@ async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, so
   if (tasks.length !== 20 || new Set(tasks.map(t => t.id)).size !== 20) throw new Error();
   if (pins.length !== 3 || !Object.entries(targets).every(([h, id]) => pins.some(p =>
     p.harness === h && p.deployment_id === id && p.stage === 'preview'))) throw new Error();
+  // Compare the visible groups with the actual pins, independent of the
+  // deployment sort order. No endpoint or policy identifier leaves the page.
+  const conditions=plan.querySelector('.candidate-conditions')!;
+  const details=conditions.querySelector('details')!;
+  if(!details.open) details.querySelector('summary')!.click();
+  const table=conditions.querySelector<HTMLTableElement>('details[open] table[aria-label="候选计划条件"]')!;
+  const rows=Array.from(table.tBodies[0]!.rows);
+  if(rows.length!==pins.length) throw new Error();
+  for(const [index,key] of ['model','endpoint_ref','parameters_sha256','environment_sha256','network_sha256'].entries()) {
+    const values=pins.map(p=>p[key]);
+    if(values.some(v=>!v)) throw new Error();
+    for(const [i,row] of rows.entries()) {
+      const displayed=row.cells[index+1]?.textContent;
+      if(!row.cells[0]?.textContent?.includes(pins[i].name) || !displayed?.startsWith('第 ')) throw new Error();
+      for(const [j,other] of rows.entries()) {
+        if((values[i]===values[j])!==(displayed===other.cells[index+1]?.textContent)) throw new Error();
+      }
+    }
+  }
+  const split=pins.some(p=>pins.some(q=>p.model===q.model && p.endpoint_ref!==q.endpoint_ref));
+  if(split!==conditions.textContent?.includes('同名模型使用了不同的端点引用')) throw new Error();
   if (action === 'BASELINE') {
     if (!plan.textContent.includes('可执行 0 · 不兼容 180') || !button('确认保存实验')?.disabled
       || !plan.textContent.includes('没有可执行的试验')) throw new Error();

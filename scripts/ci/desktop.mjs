@@ -215,7 +215,7 @@ function ubuntuInstalled() {
   const matrix = readDrill('matrix');
   assert.deepEqual(matrix, [{ revision:smoke.sourceCommit, phase:'matrix',
     posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0,
-    publications:1, starts:0, scheduled:0, experiments:2, positions:180, fixedRerun:true, baselineEligible:0 }]);
+    publications:1, starts:0, scheduled:0, experiments:2, positions:180, conditions:{models:1,endpoints:2,networks:2}, fixedRerun:true, baselineEligible:0 }]);
   const result = { task: 'M1-01', source: smoke.sourceCommit, version: process.argv[3], ...smoke.installed, matrix:matrix[0], picker:picker.map(row=>row.selection),
     standaloneLogin: ['http','https'], signedOutLocally:true, external, submissions,
     scope: 'ubuntu-24.04-amd64-dpkg-xvfb', purged: true, testKey: true, releaseAccepted: false };

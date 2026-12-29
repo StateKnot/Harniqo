@@ -1,10 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { LocalReport, LocalTrace } from '@harniqo/client/experiment-reader';
-import { HARNESS_LABELS } from '../shared/interface';
-import { CandidateConditions, ResultRates, delivery, grades, labels, primaryGrade } from './result-tables';
+import { CandidateConditions, conditionName, ResultRates, delivery, grades, labels, primaryGrade } from './result-tables';
 import { BillHead, Summary, TrialBill } from './experiment-usage';
 
-const names:Record<string,string>={...HARNESS_LABELS,other:'其他 Harness'};
 const purposes={baseline:'正式基线',exploratory:'探索实验',reliability:'可靠性实验'};
 const methods={human:'人工评分',exact_text:'文本精确匹配',artifact_sha256:'产物摘要',file:'文件结构',browser:'浏览器',judge:'模型评审',code:'代码测试'};
 const duration=(ms:number|null)=>ms===null?'未知':ms+' ms';
@@ -61,7 +59,7 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   const filtered=rows.filter(row=>(!candidate||row.candidate===candidate)&&(!onlyTraces||row.trace));
   const name=(n:number)=>{
     const pin=candidates[n-1];
-    return n+' · '+(pin?names[pin.harness]:'未固定');
+    return n+' · '+conditionName(pin??null);
   };
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog className="local-report experiment-usage" ref={dialog} aria-labelledby="local-title" onClose={close}>
@@ -73,7 +71,7 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
     <p>已核对文件内的清单、执行、评分和汇总{report.hasLedger?'，含逐项账单':'，未附逐项账单'}。文件来源和最新状态需另行核实。</p>
     {candidates.some(p=>p?.stage==='preview')&&<p>包含目录预览版，不能据此认定正式集成已通过验收。</p>}
     {report.purpose==='reliability'&&<p>含故障验收条件，请与自然基线分开查看。</p>}
-    <CandidateConditions pins={candidates}/>
+    <CandidateConditions pins={candidates} redacted/>
     <ResultRates summary={summary} name={name}/>
     <p>执行用量 · {usage.total_tokens??'未知'} token（{usage.tokens_known}/{usage.attempts} 次有记录） · 人工协助 {summary.assisted} 项 · 人审 {summary.reviewed} 项 · 评分冲突 {summary.conflicts} 项</p>
     {accounting?<details>

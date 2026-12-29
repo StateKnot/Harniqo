@@ -12,6 +12,7 @@ import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { LocalReportReader } from '../../src/renderer/local-report';
+import { CandidateConditions } from '../../src/renderer/result-tables';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
 import { ToolApprovals } from '../../src/renderer/tool-approvals';
@@ -405,10 +406,32 @@ async function run() {
   await pagedProjectSwitch();
   await versionGate();
   await switchEnvironment();
+  await compareConditions();
   await localLedger();
   return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, interactionReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
+
+async function compareConditions() {
+  const ids=()=>[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
+  const first=experimentFixture(organizationId,projectId,crypto.randomUUID(),crypto.randomUUID(),ids(),ids()).manifest.candidates[0]!.pin!;
+  const endpoint=first.endpoint_ref.slice(0,-1)+(first.endpoint_ref.endsWith('0')?'1':'0');
+  const network=first.network_sha256.slice(0,-1)+(first.network_sha256.endsWith('0')?'1':'0');
+  const view=createRoot(root);
+  view.render(<CandidateConditions pins={[first,{...first,name:'同模型备用部署',endpoint_ref:endpoint},first]}/>);
+  await until('same model with two endpoint references',()=>textIncludes('同名模型使用了不同的端点引用')&&
+    textIncludes('端点引用 2 组')&&textIncludes('网络策略 1 组'));
+  if(!textIncludes('同模型备用部署')) throw Error('missing deployment name');
+  if(textIncludes(first.endpoint_ref)||textIncludes(endpoint)||textIncludes(first.network_sha256)) throw Error('condition values leaked');
+  const rows=root.querySelectorAll('table[aria-label="候选计划条件"] tbody tr');
+  if(Array.from(rows,r=>r.children[2]?.textContent).join()!=='第 1 组,第 2 组,第 1 组') throw Error('endpoint groups lost');
+  view.render(<CandidateConditions pins={[first,{...first,network_sha256:network}]}/>);
+  await until('only network differs',()=>textIncludes('端点引用 1 组')&&textIncludes('网络策略 2 组')&&
+    textIncludes('候选的运行条件不同')&&!textIncludes('同名模型使用了不同的端点引用'));
+  view.render(<CandidateConditions pins={[first,first]}/>);
+  await until('same plan after network change',()=>textIncludes('网络策略 1 组')&&!textIncludes('候选的运行条件不同'));
+  view.unmount();
+}
 
 async function localLedger() {
   const ids=()=>[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
@@ -447,6 +470,8 @@ async function localLedger() {
   click('打开本地实验报告');
   await until('report replaces error',()=>!!root.querySelector('dialog.local-report[open]')&&!root.querySelector('[role=alert]'));
   await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
+  await until('redacted endpoints stay unknown',()=>textIncludes('端点未导出')&&textIncludes('无法核对端点')
+    &&!textIncludes('端点引用 0 组'));
   await until('archived binary result',()=>textIncludes('文本精确匹配 · 通过 · 1 分'));
   click('明细');
   click('21 条事件');
@@ -3706,6 +3731,7 @@ async function configureDatasets() {
   const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
   const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
   const withApproval=experiment.manifest.candidates[0]!.pin!;
+  experiment.manifest.candidates[1]!.pin!.endpoint_ref=crypto.randomUUID();
   // Same short prefix, distinct full parameter digests.
   experiment.manifest.candidates[1]!.pin!.parameters_sha256=withApproval.parameters_sha256.slice(0,63)+
     (withApproval.parameters_sha256.endsWith('0')?'1':'0');
@@ -4141,7 +4167,7 @@ async function configureDatasets() {
     textIncludes('平台并发上限还差 2 个名额')&&textIncludes('项目可用余额还差 0.000000000001 USD')&&
     textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
   const conditions=root.querySelector('.experiment-matrix .candidate-conditions')!;
-  if(!conditions.textContent?.includes('推理参数 2 组')||!conditions.textContent.includes('未固定配置 1 个')||
+  if(!conditions.textContent?.includes('端点引用 2 组')||!conditions.textContent.includes('推理参数 2 组')||!conditions.textContent.includes('未固定配置 1 个')||
     conditions.querySelector('tbody tr:last-child td')?.textContent!=='未知') throw Error('unavailable pin compared as known');
   const issue=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   issue.value='approval';issue.dispatchEvent(new Event('change',{bubbles:true}));
@@ -4449,7 +4475,10 @@ async function configureDatasets() {
   await until('report retry',()=>textIncludes('报告读取失败，请重试。'));
   if(document.activeElement!==opener || reportRequests!==1) throw Error('report retry lost keyboard focus or repeated load');
   opener.click();
-  await until('frozen settings in report',()=>!!root.querySelector('.experiment-report .candidate-conditions')?.textContent?.includes('推理参数 2 组'));
+  await until('frozen settings in report',()=>{
+    const content=root.querySelector('.experiment-report .candidate-conditions')?.textContent;
+    return !!content?.includes('推理参数 2 组')&&content.includes('端点引用 2 组');
+  });
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
@@ -5318,7 +5347,9 @@ async function switchEnvironment() {
   } finally {mounted.disconnect();}
   fill('identity-api-origin',first.apiOrigin);
   click('在浏览器登录');
-  await until('first account and workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input'));
+  // The option renders before the catalog effect selects its deployment.
+  await until('first account and selected workspace',()=>textIncludes('甲环境部署')&&!!input('harness-input')
+    &&input('harness-deployment')?.value===deploymentId&&enabled('任务能力与额度'));
   const inView=(node:HTMLElement)=>{
     const rect=node.getBoundingClientRect();
     return rect.height>0 && rect.width>0 && rect.top>=0 && rect.bottom<=innerHeight &&

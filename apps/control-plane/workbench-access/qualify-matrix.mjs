@@ -33,7 +33,11 @@ export async function prepareMatrix(admin, owner, seed, hermes) {
     await admin.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '60 seconds'
       WHERE runtime_instance_id=$1`,[p.runtimeInstanceId]);
     await manageRuntime(admin,['pin-comparison',...scope,p.configurationRevisionId,release.id,'/fixture'],
-      async()=>JSON.stringify(policy));
+      // One model label, with different partitions for endpoints and network
+      // policy. These opaque references have no upstream or credentials.
+      async()=>JSON.stringify({...policy,
+        endpoint_ref:harness==='opencode'?randomUUID():policy.endpoint_ref,
+        network_sha256:harness==='openclaw'?'b'.repeat(63)+'c':policy.network_sha256}));
     targets[harness] = p.deploymentId;
   }
   return targets;
@@ -71,6 +75,13 @@ export async function verifyMatrix(admin, profile, targets, {original,rerun}, ob
     assert.equal(pin.stage,'preview');
     return [pin.harness,pin.deployment_id];
   })),targets);
+  const pins=first.candidates.map(c=>c.pin);
+  const groups=key=>new Set(pins.map(p=>p[key])).size;
+  const conditions={models:groups('model'),endpoints:groups('endpoint_ref'),networks:groups('network_sha256')};
+  assert.deepEqual(conditions,{models:1,endpoints:2,networks:2});
+  const byHarness=Object.fromEntries(pins.map(p=>[p.harness,p]));
+  assert.equal(byHarness.hermes.endpoint_ref,byHarness.openclaw.endpoint_ref);
+  assert.equal(byHarness.hermes.network_sha256,byHarness.opencode.network_sha256);
   // Derive the Cartesian product independently of the planner and the SQL trigger.
   const positions = Array.from({length:180},(_,i)=>({
     ordinal:i+1,task:1+Math.floor(i/9),candidate:1+Math.floor(i/3)%3,repetition:1+i%3,issues:[],
@@ -86,5 +97,5 @@ export async function verifyMatrix(admin, profile, targets, {original,rerun}, ob
     (SELECT count(*) FROM harniqo.experiment_commands)::int AS starts,
     (SELECT count(*) FROM harniqo.trial_jobs)::int AS scheduled`);
   assert.deepEqual(totals,{publications:1,starts:0,scheduled:0});
-  return {...totals,experiments:rows.length,positions:positions.length,fixedRerun:true,baselineEligible:0};
+  return {...totals,experiments:rows.length,positions:positions.length,conditions,fixedRerun:true,baselineEligible:0};
 }

@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { HARNESS_LABELS } from '../shared/interface';
 import type { ComparisonCandidate, ExperimentReport, TrialOutcome } from '@harniqo/client/runtime';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 
@@ -44,34 +45,52 @@ export function ResultRates({summary:s,name:candidateName,showCandidate}:{
   );
 }
 
-type Pin=ComparisonCandidate|LocalReport['candidates'][number];
+const harnessNames:Record<string,string>={...HARNESS_LABELS,other:'其他 Harness'};
 
-// Compare the full values within one snapshot, never a display prefix or
-// a clear model ID against a digest from another report.
-export function CandidateConditions({pins}:{pins:Pin[]}) {
+export function conditionName(pin:LocalReport['candidates'][number]|ComparisonCandidate) {
+  if(!pin) return '未固定';
+  const harness=Object.hasOwn(harnessNames,pin.harness)?harnessNames[pin.harness]:pin.harness;
+  return 'name' in pin?pin.name+' · '+harness:harness;
+}
+
+type Conditions =
+  | {pins:(ComparisonCandidate|null)[];redacted?:false}
+  | {pins:LocalReport['candidates'];redacted:true};
+
+// Group complete values within one snapshot. Never infer an endpoint from
+// the model label, environment or network policy of a redacted candidate.
+export function CandidateConditions({pins,redacted}:Conditions) {
   if(pins.length<2) return null;
-  function groups(values:(string|undefined)[]) {
+  function groups(label:string,values:(string|undefined)[],unavailable?:string) {
     const keys=[...new Set(values.filter(v=>v!==undefined))];
-    return {count:keys.length,at:(i:number)=>values[i]===undefined?'未知':'第 '+(keys.indexOf(values[i]!)+1)+' 组'};
+    const summary=unavailable??(label+(keys.length?' '+keys.length+' 组':'未知'));
+    return {label,summary,count:keys.length,at:(i:number)=>values[i]===undefined?'未知':'第 '+(keys.indexOf(values[i]!)+1)+' 组'};
   }
-  const models=groups(pins.map(p=>p&&'model' in p?p.model:p?.model_sha256));
-  const parameters=groups(pins.map(p=>p?.parameters_sha256));
-  const environments=groups(pins.map(p=>p?.environment_sha256));
+  const columns=[
+    groups('计划模型',pins.map(p=>p&&'model' in p?p.model:p?.model_sha256)),
+    groups('端点引用',pins.map(p=>p&&'endpoint_ref' in p?p.endpoint_ref:undefined),redacted?'端点未导出':undefined),
+    groups('推理参数',pins.map(p=>p?.parameters_sha256)),
+    groups('环境',pins.map(p=>p?.environment_sha256)),
+    groups('网络策略',pins.map(p=>p?.network_sha256)),
+  ];
   const unknown=pins.filter(p=>!p).length;
-  const different=[models,parameters,environments].some(g=>g.count>1);
+  const different=columns.some(g=>g.count>1);
+  const splitEndpoints=!redacted && pins.some(p=>p && pins.some(q=>q && q.model===p.model && q.endpoint_ref!==p.endpoint_ref));
   return <div className="candidate-conditions">
     <details>
-      <summary>计划模型 {models.count} 组 · 推理参数 {parameters.count} 组 · 环境 {environments.count} 组
+      <summary>{columns.map(g=>g.summary).join(' · ')}
         {unknown>0&&' · 未固定配置 '+unknown+' 个'}</summary>
       <table aria-label="候选计划条件">
-        <thead><tr><th>候选</th><th>计划模型</th><th>推理参数</th><th>环境</th></tr></thead>
+        <thead><tr><th scope="col">候选</th>{columns.map(g=><th scope="col" key={g.label}>{g.label}</th>)}</tr></thead>
         <tbody>{pins.map((p,i)=><tr key={i}>
-          <th scope="row">{i+1} · <bdi>{p?.harness??'未固定'}</bdi></th>
-          <td>{models.at(i)}</td><td>{parameters.at(i)}</td><td>{environments.at(i)}</td>
+          <th scope="row">{i+1} · <bdi>{conditionName(p)}</bdi></th>
+          {columns.map(g=><td key={g.label}>{g.at(i)}</td>)}
         </tr>)}</tbody>
       </table>
-      <p>每列单独按清单分组。组号仅在本表同一列内可比。计划模型和参数不能证明上游实际使用的配置。</p>
+      <p>每列按清单单独分组，组号仅在本列内可比。计划配置不能证明上游实际使用的模型和参数。</p>
     </details>
+    {redacted&&<p>脱敏报告无法核对端点，请在原实验中查看端点引用分组。</p>}
+    {splitEndpoints&&<p>同名模型使用了不同的端点引用，请核对对应部署的模型路由。</p>}
     {different&&<p>候选的运行条件不同，结果差异不能仅归因于 Harness。</p>}
   </div>;
 }

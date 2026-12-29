@@ -2523,6 +2523,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(local.rows[0]!.verification,exported.report.execution[0].verification.id);
     assert.equal(local.rows[0]!.grade,exported.report.execution[0].verification.state);
     assert.equal(local.candidates[0]!.parameters_sha256,exported.manifest.candidates[0].pin.parameters_sha256);
+    assert.equal(local.candidates[0]!.network_sha256,exported.manifest.candidates[0].pin.network_sha256);
+    assert.ok(!('endpoint_ref' in local.candidates[0]!));
     const audited=await readLocalReport(audit);
     assert.equal(audited.hasLedger,true);
     assert.equal(audited.accounting!.totals.grading.combined_amount,'0.17');
@@ -2533,6 +2535,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.ok(!JSON.stringify(audited).includes(exported.manifest.candidates[0].deployment_id));
     assert.equal(audited.summary.reviewed,0);
     assert.deepEqual(audited.summary.final,local.summary.final);
+    assert.deepEqual(audited.candidates,local.candidates);
     assert.ok(!JSON.stringify(local).includes(exported.manifest.candidates[0].deployment_id));
     const paired=await readLocalReport([timeline,audit]);
     const pairedRow=paired.rows[0]!;

@@ -139,7 +139,7 @@ export async function readLocalReport(paths) {
     tasks:m.tasks.length,repetitions:m.draft.repetitions,
     candidates:m.candidates.map(({pin:p})=>p&&({
       harness:p.harness,stage:p.stage,model_sha256:p.model_sha256,
-      parameters_sha256:p.parameters_sha256,environment_sha256:p.environment_sha256,
+      parameters_sha256:p.parameters_sha256,environment_sha256:p.environment_sha256,network_sha256:p.network_sha256,
     })),
     rows:r.items.map(({ordinal,task,candidate,repetition,first,final,delivery,archived,wait_ms,startup_ms,execution_ms,human_ms,grading_ms},index)=>{
       const {verification,judge}=r.execution[index];

@@ -21,7 +21,7 @@ export type LocalReport={
     maxSpend:string|null;
     bills:{item:ExperimentUsage['items'][number];grades:ExperimentUsage['grading']['items']}[];
   }|null;
-  candidates:({harness:string;stage:string;model_sha256:string;parameters_sha256:string;environment_sha256:string}|null)[];
+  candidates:({harness:string;stage:string;model_sha256:string;parameters_sha256:string;environment_sha256:string;network_sha256:string}|null)[];
   rows:(Pick<ReportTrial,'ordinal'|'task'|'candidate'|'repetition'|'first'|'final'|'delivery'|'archived'|
     'wait_ms'|'startup_ms'|'execution_ms'|'human_ms'|'grading_ms'> & {
     trace?:LocalTrace;verifier:ExperimentManifest['tasks'][number]['verifier'];verification:string|null;
