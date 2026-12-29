@@ -1932,13 +1932,15 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           } finally { await worker.destroy(); }
         },
         certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
-      await verifyTrialReviews(owner,projectPath,projectId,otherPrincipalId,otherPrincipal,denied,http);
+      // After a real grading lease the initial tokens may have expired. Exercise
+      // project permissions with live identities, including the denied actors.
+      await verifyTrialReviews(owner,projectPath,projectId,otherPrincipalId,await jwt('other-principal'),await jwt('no-project'),http);
       assert.deepEqual(revoked.slice(0,2),['test-renew','test-access']);
       assert.ok([...memberKv.values()].some(entry=>'revoked' in entry.data && !('tokens' in entry.data)));
       await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:otherPrincipal,http});
+        bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
       const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:otherPrincipal,http});
+        bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
       await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown)=>
           desktopPhase({experiment:{project,id,runId,attemptId,receipt,output:join(temp,'experiment.json'),trace:join(temp,'trial.json')}}),
@@ -1949,8 +1951,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           desktopComparisonRerun:(id:string,expectedId:string|null)=>desktopPhase({comparisonRerun:{id,expectedId}}),
           desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
-        bearer:await jwt('authorized'),other:otherPrincipal,http},handoffSource);
-      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', bearer, () => server!.close());
+        bearer:await jwt('authorized'),other:await jwt('other-principal'),http},handoffSource);
+      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', await jwt('authorized'), () => server!.close());
       server = undefined;
     }
   } finally {
