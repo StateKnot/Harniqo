@@ -11,7 +11,7 @@ import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
 import {reviewable,type OpenReview} from './trial-reviews';
-import {CandidateBilling,Summary,TrialBill} from './experiment-usage';
+import {BillHead,CandidateBilling,Summary,TrialBill} from './experiment-usage';
 
 type Props={plan:ExperimentManifest;projectId:string;denied:(notice?:string)=>void;errorMessage:(code:string)=>string;
   progress:Progress|undefined;
@@ -109,7 +109,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
       <ArtifactList onAccessLost={denied} runId={runId} projectId={projectId} baseline={baseline} pin={pin} message={errorMessage}/>
     </>}
     {usage&&<><p>当前费用 · {new Date(usage.as_of).toLocaleString()}</p>
-      <table><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
+      <table><BillHead/>
         <tbody><TrialBill item={usage.items[0]!} currency={usage.currency} grades={usage.grading.items.filter(x=>x.ordinal===row.ordinal)}/></tbody></table>
     </>}
   </>;
@@ -250,7 +250,7 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     <HistoricalComparison key={'history-'+version} {...opts} manifest={plan} report={report}
       openTrial={locate}
       describeTrial={r=>'首次'+labels[r.first]+' · 最终'+labels[r.final]+' · '+delivery[r.delivery]}/>
-    <details><summary>报告费用与用量</summary><Summary page={report.usage} plan={plan}/></details>
+    <details><summary>报告费用与用量</summary><Summary page={report.usage} maxSpend={plan.draft.max_spend}/></details>
     {['finished','cancelled'].includes(report.progress.state)&&
       <CandidateBilling key={version} page={report.usage} plan={plan} projectId={opts.projectId}
         denied={opts.denied} errorMessage={opts.errorMessage} showTrials={i=>showCandidate(i,'all')}/>}

@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import type {UsageTotals} from '@harniqo/client/experiment-reader';
 import type {CandidateCosts} from '@harniqo/client/experiment-ledger';
 import type {ExperimentManifest,ExperimentTrialUsage,ExperimentUsage} from '@harniqo/client/runtime';
 
@@ -6,6 +7,10 @@ const labels:Record<ExperimentTrialUsage['billing'],string>={
   no_run:'未生成运行',unpriced:'未设置金额策略',reserved:'已预留',awaiting_bill:'待结算',released:'已释放',settled:'已结算',
 };
 const money=(value:string|null,currency:string|null)=>value===null||!currency?'未知':value+' '+currency;
+
+export function BillHead() {
+  return <thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>;
+}
 
 export function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;currency:string|null;grades:ExperimentUsage['grading']['items']}) {
   const {run_id,settlement_id,amount,previous_amount,held,billing,attempts}=item;
@@ -40,7 +45,7 @@ export function TrialBill({item,currency,grades}:{item:ExperimentTrialUsage;curr
   </tr>;
 }
 
-export function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifest}) {
+export function Summary({page,maxSpend}:{page:UsageTotals;maxSpend:string|null}) {
   const {currency,billing:b,usage:u,grading:g}=page;
   const known=(value:string|null,n:number)=>(value??'未知')+'（'+n+'/'+u.attempts+' 次有记录）';
   return <>
@@ -51,7 +56,7 @@ export function Summary({page,plan}:{page:ExperimentUsage;plan:ExperimentManifes
     <p>预留中 {b.reserved} 项 · 待结算 {b.awaiting_bill} 项 · 已释放 {b.released} 项 · 未设置金额策略 {b.unpriced} 项</p>
     {currency&&<p>当前占用 {b.held===null?'无':money(b.held,currency)}
       {b.pending_hold!==null&&'，其中待结算预留 '+money(b.pending_hold,currency)}
-      {plan.draft.max_spend!==null&&' · 实验上限 '+money(plan.draft.max_spend,currency)}</p>}
+      {maxSpend!==null&&' · 实验上限 '+money(maxSpend,currency)}</p>}
     <p><strong>评分已结算 {g.settled} 项 · {money(g.amount,currency)}</strong>（模型 {money(g.model,currency)} · 环境 {money(g.environment,currency)}） · 含更正 {g.corrected} 项</p>
     <p>评分预留中 {g.reserved} 项 · 待结算 {g.awaiting_bill} 项 · 已释放 {g.released} 项 · 未定价 {g.unpriced} 项
       {g.held!==null&&' · 占用 '+money(g.held,currency)}</p>
@@ -144,13 +149,13 @@ export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:Experiment
     {busy&&<p role="status">正在核对账单…</p>}
     {error&&<p role="alert">{error}</p>}
     {page&&<>
-      <Summary page={page} plan={plan}/>
+      <Summary page={page} maxSpend={plan.draft.max_spend}/>
       <div className="actions">
         <button disabled={busy||!after} type="button" onClick={()=>void load(after-30)}>上一页费用</button>
         <span>试验 {after+1}–{after+page.items.length} / {page.planned}</span>
         <button disabled={busy||after+30>=page.planned} type="button" onClick={()=>void load(after+30)}>下一页费用</button>
       </div>
-      <table aria-label="实验执行与评分账单"><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
+      <table aria-label="实验执行与评分账单"><BillHead/>
         <tbody>{page.items.map(item=><TrialBill key={item.ordinal} item={item} currency={page.currency} grades={page.grading.items.filter(g=>g.ordinal===item.ordinal)}/>)}</tbody></table>
     </>}
   </section>;

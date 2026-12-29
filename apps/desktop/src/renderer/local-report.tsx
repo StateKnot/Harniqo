@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 import { HARNESS_LABELS } from '../shared/interface';
 import { CandidateConditions, ResultRates, delivery, grades, labels } from './result-tables';
+import { BillHead, Summary, TrialBill } from './experiment-usage';
 
 const names:Record<string,string>={...HARNESS_LABELS,other:'其他 Harness'};
 const purposes={baseline:'正式基线',exploratory:'探索实验',reliability:'可靠性实验'};
@@ -12,7 +13,9 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [candidate,choose]=useState(0);
   const [offset,page]=useState(0);
-  const {summary,rows,candidates,usage}=report;
+  const [expanded,expand]=useState<number|null>(null);
+  const {summary,rows,candidates,usage,accounting}=report;
+  const move=(next:number)=>{expand(null);page(next);};
   const filtered=candidate?rows.filter(row=>row.candidate===candidate):rows;
   const name=(n:number)=>{
     const pin=candidates[n-1];
@@ -31,29 +34,44 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
     <CandidateConditions pins={candidates}/>
     <ResultRates summary={summary} name={name}/>
     <p>执行用量 · {usage.total_tokens??'未知'} token（{usage.tokens_known}/{usage.attempts} 次有记录） · 人工协助 {summary.assisted} 项 · 人审 {summary.reviewed} 项 · 评分冲突 {summary.conflicts} 项</p>
+    {accounting?<details>
+      <summary>全部试验的费用与用量 · {accounting.totals.grading.combined_amount===null?'暂无结算':'含已结算账单'}</summary>
+      <Summary page={accounting.totals} maxSpend={accounting.maxSpend}/>
+    </details>:<p>查看每次执行和独立评分的费用，请打开实验结束后导出的对账报告。</p>}
     <div className="actions">
-      <label>试验明细 <select value={candidate} onChange={e=>{choose(Number(e.currentTarget.value));page(0);}}>
+      <label>试验明细 <select value={candidate} onChange={e=>{choose(Number(e.currentTarget.value));move(0);}}>
         <option value={0}>全部候选</option>
         {candidates.map((_,i)=><option key={i} value={i+1}>{name(i+1)}</option>)}
       </select></label>
       <span role="status">第 {offset+1}–{Math.min(offset+20,filtered.length)} 项，共 {filtered.length} 项</span>
       {filtered.length>20&&<>
-        <button type="button" disabled={!offset} onClick={()=>page(offset-20)}>上一页</button>
-        <button type="button" disabled={offset+20>=filtered.length} onClick={()=>page(offset+20)}>下一页</button>
+        <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页</button>
+        <button type="button" disabled={offset+20>=filtered.length} onClick={()=>move(offset+20)}>下一页</button>
       </>}
     </div>
     <table aria-label="本地试验明细">
-      <thead><tr><th>试验</th><th>候选</th><th>任务 / 重复</th><th>首次 / 最终</th><th>独立评分</th><th>交付</th></tr></thead>
-      <tbody>{filtered.slice(offset,offset+20).map(row=><tr key={row.ordinal}>
+      <thead><tr><th>试验</th><th>候选</th><th>任务 / 重复</th><th>首次 / 最终</th><th>独立评分</th><th>交付</th>{accounting&&<th>账单</th>}</tr></thead>
+      <tbody>{filtered.slice(offset,offset+20).map(row=><Fragment key={row.ordinal}><tr>
         <td>{row.ordinal}</td><td>{name(row.candidate)}</td><td>{row.task} / {row.repetition}</td>
         <td>{labels[row.first]} / {labels[row.final]}</td>
         <td><details><summary>{methods[row.verifier]} · {row.grade?grades[row.grade]:'无评分记录'}</summary>
           {row.verification&&<p>评分 ID · <code>{row.verification}</code></p>}
-          <p>执行 {duration(row.execution_ms)} · 评分 {duration(row.grading_ms)}</p>
+          <p>等待 {duration(row.wait_ms)} · 启动 {duration(row.startup_ms)}</p>
+          <p>执行 {duration(row.execution_ms)} · 评分 {duration(row.grading_ms)} · 人工 {duration(row.human_ms)}</p>
           {row.judge&&<p>附加模型评审 · {grades[row.judge]}</p>}
         </details></td>
         <td>{delivery[row.delivery]}</td>
-      </tr>)}</tbody>
+        {accounting&&<td><button type="button" className="secondary" aria-expanded={expanded===row.ordinal}
+          aria-label={'试验 '+row.ordinal+' 的费用明细'} onClick={()=>expand(expanded===row.ordinal?null:row.ordinal)}>
+          {expanded===row.ordinal?'收起':'明细'}</button></td>}
+      </tr>
+      {accounting&&expanded===row.ordinal&&<tr><td colSpan={7}>
+        <table aria-label={'试验 '+row.ordinal+' 的执行与评分账单'}>
+          <BillHead/>
+          <tbody><TrialBill {...accounting.bills[row.ordinal-1]!} currency={accounting.totals.currency}/></tbody>
+        </table>
+      </td></tr>}
+      </Fragment>)}</tbody>
     </table>
     <p>清单 SHA-256 · <code>{report.manifest}</code></p>
   </dialog>;

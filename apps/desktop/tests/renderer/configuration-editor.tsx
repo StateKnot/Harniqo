@@ -11,6 +11,8 @@ import {RetentionPanel} from '../../src/renderer/retention-settings';
 import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
+import { LocalReportReader } from '../../src/renderer/local-report';
+import type { LocalReport } from '@harniqo/client/experiment-reader';
 import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
 import { ToolApprovals } from '../../src/renderer/tool-approvals';
 import { ProjectInteractions } from '../../src/renderer/project-interactions';
@@ -403,9 +405,48 @@ async function run() {
   await pagedProjectSwitch();
   await versionGate();
   await switchEnvironment();
+  await localLedger();
   return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, interactionReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
 Object.defineProperty(window, 'configurationEditorRegression', { value: run });
+
+async function localLedger() {
+  const ids=()=>[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
+  const {manifest:m}=experimentFixture(organizationId,projectId,crypto.randomUUID(),crypto.randomUUID(),ids(),ids());
+  const {items,summary,usage,progress}=reportFixture(m);
+  const bills=[0,30,60,90,120,150].flatMap(start=>{
+    const page=usageFixture(m,start);
+    return page.items.map(item=>({item,grades:page.grading.items.filter(g=>g.ordinal===item.ordinal)}));
+  });
+  const snapshot:LocalReport={purpose:'exploratory',asOf:usage.as_of,manifest:m.sha256,summary,
+    tasks:20,repetitions:3,usage:usage.usage,candidates:[null,null,null],
+    hasLedger:true,accounting:{totals:usage,bills,maxSpend:null},
+    rows:items.map((item,i)=>({...item,verifier:'exact_text',judge:null,
+      grade:progress.items[i]!.verification?.state??null,verification:progress.items[i]!.verification?.id??null}))};
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
+  const view=createRoot(root);
+  view.render(<LocalReportReader/>);
+  await until('local export reader',()=>enabled('打开本地实验报告'));
+  click('打开本地实验报告');
+  await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
+  click('明细');
+  await until('both attempts and grade',()=>textIncludes('2 次尝试')&&textIncludes('更正前 0.75 USD')&&textIncludes('客观评分 · 已结算 0.03 USD'));
+  const filter=root.querySelector<HTMLSelectElement>('dialog select')!;
+  filter.value='2';
+  filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('billing selection cleared',()=>!textIncludes('更正前 0.75 USD')&&textIncludes('共 60 项'));
+  click('明细');
+  await until('filtered trial uses absolute ordinal',()=>!!root.querySelector('[aria-label="试验 4 的执行与评分账单"]')&&textIncludes('未生成运行'));
+  click('下一页');
+  await until('no stale charge on page change',()=>textIncludes('第 21–40 项')&&!textIncludes('未生成运行'));
+  click('关闭报告');
+  await until('closed audited file',()=>!root.querySelector('dialog'));
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot:{...snapshot,hasLedger:false,accounting:null}})});
+  click('打开本地实验报告');
+  await until('plain file has no stale or inferred charges',()=>textIncludes('未附逐项账单')&&
+    !textIncludes('执行及评分已结算合计')&&!root.querySelector('[aria-label="试验 1 的费用明细"]'));
+  view.unmount();
+}
 
 async function emptyProject() {
   authorized=true;

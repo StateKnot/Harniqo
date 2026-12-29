@@ -2514,6 +2514,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     const {readLocalReport}=await import('@harniqo/client/experiment-reader');
     const local=await readLocalReport(file);
     assert.equal(local.hasLedger,false);
+    assert.equal(local.accounting,null);
     assert.equal(local.rows.length,180);
     assert.equal(local.rows.filter(row=>row.final==='incompatible').length,60);
     assert.deepEqual(local.summary,exported.report.summary);
@@ -2523,6 +2524,12 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(local.candidates[0]!.parameters_sha256,exported.manifest.candidates[0].pin.parameters_sha256);
     const audited=await readLocalReport(audit);
     assert.equal(audited.hasLedger,true);
+    assert.equal(audited.accounting!.totals.grading.combined_amount,'0.17');
+    assert.equal(audited.accounting!.bills[0]!.item.attempts[1]!.retry,true);
+    assert.equal(audited.accounting!.bills[0]!.grades[0]!.verification_id,audited.rows[0]!.verification);
+    assert.equal(audited.accounting!.bills[0]!.grades[0]!.amount,'0.03');
+    assert.equal(audited.rows[0]!.wait_ms,exported.report.items[0].wait_ms);
+    assert.ok(!JSON.stringify(audited).includes(exported.manifest.candidates[0].deployment_id));
     assert.equal(audited.summary.reviewed,0);
     assert.deepEqual(audited.summary.final,local.summary.final);
     assert.ok(!JSON.stringify(local).includes(exported.manifest.candidates[0].deployment_id));

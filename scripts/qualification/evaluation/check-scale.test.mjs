@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID as uuid} from 'node:crypto';
 import {experimentSummary,observeFaults,validExperimentExchange} from '../../../packages/client/runtime.ts';
+import {readLocalReport} from '../../../packages/client/experiment-reader.mjs';
 import {reconcileLedger,reconcilePlanBudget,reconcileTrial,reconcileUsagePage} from '../../../packages/client/experiment-ledger.mjs';
 import {inspect,read} from '../../contracts/read-exchange.mjs';
 import {checkScale} from './check-scale.mjs';
@@ -172,6 +173,18 @@ test('candidate totals follow frozen ordinals through the last page, without add
   assert.deepEqual(reconcileLedger(doc),[first,
     {...first,grading:'1.77',amount:'2.97',held:'1',pending:1,settled:119},
     {...first,grading:'1.800000000001',amount:'3.000000000001'}]);
+  // The local reader pages 20 results at a time, whereas billing pages contain 30.
+  const file=join(dir,'audit.json');
+  await writeFile(file,JSON.stringify(doc));
+  const {accounting}=await readLocalReport(file);
+  assert.equal(accounting.totals.grading.combined_amount,'8.970000000001');
+  assert.equal(accounting.bills.length,180);
+  assert.deepEqual(accounting.bills[175].grades,[fees[25]]);
+  assert.deepEqual(accounting.bills[179],{item:ledger[5].items[29],grades:[fees[29]]});
+  assert.ok(!JSON.stringify(accounting).includes(doc.manifest.draft.experiment_id));
+  fees[29].verification_id=fees[25].verification_id;
+  await writeFile(file,JSON.stringify(doc));
+  await assert.rejects(readLocalReport(file));
 });
 
 test('synthetic matrix, isolated rerun and all five fault traces reconcile independently',async t=>{

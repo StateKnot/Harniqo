@@ -88,14 +88,23 @@ export async function readLocalReport(path) {
   return {
     purpose:m.draft.purpose,asOf:r.as_of,manifest:doc.manifest_sha256,
     hasLedger:!!r.ledger,summary:r.summary,usage:r.totals.usage,
+    // inspect() reconciles every page, attempt, grading ID and amount first.
+    // Join within the original ledger page before the UI filters or paginates.
+    accounting:r.ledger?{
+      totals:{...r.totals,as_of:r.as_of,planned:r.items.length},
+      maxSpend:m.draft.max_spend,
+      bills:r.ledger.flatMap(page=>page.items.map(item=>({
+        item,grades:page.grading.items.filter(fee=>fee.ordinal===item.ordinal),
+      }))),
+    }:null,
     tasks:m.tasks.length,repetitions:m.draft.repetitions,
     candidates:m.candidates.map(({pin:p})=>p&&({
       harness:p.harness,stage:p.stage,model_sha256:p.model_sha256,
       parameters_sha256:p.parameters_sha256,environment_sha256:p.environment_sha256,
     })),
-    rows:r.items.map(({ordinal,task,candidate,repetition,first,final,delivery,execution_ms,grading_ms},index)=>{
+    rows:r.items.map(({ordinal,task,candidate,repetition,first,final,delivery,wait_ms,startup_ms,execution_ms,human_ms,grading_ms},index)=>{
       const {verification,judge}=r.execution[index];
-      return {ordinal,task,candidate,repetition,first,final,delivery,execution_ms,grading_ms,
+      return {ordinal,task,candidate,repetition,first,final,delivery,wait_ms,startup_ms,execution_ms,human_ms,grading_ms,
         verifier:m.tasks[task-1].verifier,verification:verification?.id??null,grade:verification?.state??null,
         judge:judge?.state??null};
     }),
