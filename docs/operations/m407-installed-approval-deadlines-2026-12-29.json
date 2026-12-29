@@ -1,0 +1,155 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M4-02",
+    "M4-03"
+  ],
+  "cases": [
+    "AC-10",
+    "AC-15"
+  ],
+  "source": "aa2407c9de65c007038c4ea6430225d098868ab0",
+  "previous": "m407-installed-artifacts-2026-12-29.json",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "5c10d656a033b1f26dc58ba219160b53832c05d338a9fb218b70776eb99454c6",
+    "commit": "aa2407c9de65c007038c4ea6430225d098868ab0",
+    "platform": "darwin",
+    "source_input_sha256": "9fec8193f7bcd6f6ae9e73a9cf102c23a8bde618114108812b0658df2ae1a204",
+    "version": "0.1.0"
+  },
+  "scope": "安装版审批过期及撤权专项。沿用上一轮两个原生版本、镜像和部署配置。模型响应受控，指定写入固定测试文件。本次四次运行不计入真实模型实验或正式批测。",
+  "environment": "macOS arm64 独立工程安装副本。核对签名及 ASAR。HTTP 平台发现，浏览器登录，经回环转发访问指定 Ubuntu amd64 主机上的隔离 HTTPS 工作台，实际 PostgreSQL、连接器与原生容器。未改常驻服务。",
+  "method": [
+    "安装版等待同一运行和尝试的审批卡片，核验参数摘要和截止时间。自然过期时不做审批，核对过期状态和两个审批按钮消失。",
+    "撤权用例逐次核对临时指令、文件长度、摘要、运行和尝试，单独确认拒绝。隔离测试服务在处理该请求前调用现有权限管理命令撤销测试成员的审批权。两次均返回 403，安装版显示无权审批并移除卡片。仅在两次用例之间恢复该临时账号原有的审批权限。",
+    "四次均等待真实期限。OpenClaw 继续并返回目标文本。OpenCode 持续等待，逐一核对原始指令及运行编号后由安装版停止。两条取消均已应用，原生写入者均释放。"
+  ],
+  "installed": {
+    "expiry": 2,
+    "revocation": 2,
+    "successful_smoke_receipts": 4,
+    "commands_submitted": 4,
+    "stop_applied": 2,
+    "events": 39,
+    "read_only_checks": 41,
+    "approval_statuses": [
+      403,
+      403
+    ],
+    "audit_pending": 4,
+    "audit_expired": 4,
+    "decisions": 0,
+    "claimed": 0,
+    "delivered": 0,
+    "artifacts": 0
+  },
+  "crosscheck": "重新登录后读取四条历史及产物。逐条核对身份、部署、命令、尝试、截止时间、请求摘要、分页事件顺序和原生记录。OpenClaw 两份原生清单为空且已回收。OpenCode 取消时未生成发布清单，另检查两次已封存尝试的实际输出目录，均为空。",
+  "regression": "两个新增场景的参数检查先失败。修复后安装版主进程与渲染层类型检查通过，相关桌面回归 86/86 通过。",
+  "matrix": {
+    "rows": {
+      "openclaw": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": 23,
+        "evidence": "checked",
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "journals": [
+          "e2cb9424b342828d284c7c3a265bb99a90d590a6490fa5f8d64976299dd87721",
+          "a9c2f134701852fb0c2145fd874ae1ee7bedb883f49e68025f6ddf3f39623952"
+        ],
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "3797b8457d07aae5f4a5dc88bb2c9dfcfbfaeace92d6ef183eafa3cf9e548ce9",
+        "receipts": [
+          "321d0b13b5dfd9e828aceb69cadff9028221f3bab81dcc556d0c2a81923aa35a",
+          "b356647c9ae19bc11cf63b570f3894f0290ac2a77f6e85aa20439cf9562cac0f"
+        ],
+        "release_sha256": "478177b9f214eb7045bf8e74dfc30c7cc24289216537f67357fe8330cd794b2a",
+        "reviewed_release_sha256": "4a18261ec44b768f0f62e6a918de64252c163e0410188a431cde8cdd88a45dbc",
+        "stage": "preview",
+        "terminal": [
+          "succeeded",
+          "succeeded"
+        ],
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "2026.10.8",
+        "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+        "model_support": "missing_model_evidence",
+        "stop_guarantee": "process_tree"
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": 16,
+        "evidence": "checked",
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "journals": [
+          "9a4cb0e904c073e457fd82e29d2b431ec80b15c4817362bb87b98685c817432b",
+          "65ed47b76380f00c9626c380baec9c6eb695f604dfb742ffbecc8a78447420c2"
+        ],
+        "missing_core": [
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "40f517f627db00f130942ff2772692287a9dec223ac70eb0e13bdb405d14ecf3",
+        "receipts": [
+          "6a9ea57bf8561126ca0e228d367321bb49aa81c19d63ad96086d5f7da85f8fd7",
+          "49186b13bffbf9da0a4ba939c490930e8d45b5794a03a1e9d129f952a8b98e46"
+        ],
+        "release_sha256": "5edfee3ce2e79df5a149b09c890d97df91f7027d2e6bbddf8414a7b6d958651a",
+        "reviewed_release_sha256": "b812880c688822277509880ab9d668909457fc3942247726e02c29ce123bfedc",
+        "stage": "preview",
+        "terminal": [
+          "cancelled",
+          "cancelled"
+        ],
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "1.19.5",
+        "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+        "model_support": "missing_model_evidence",
+        "stop_guarantee": "process_tree"
+      }
+    },
+    "unchanged": [
+      "hermes"
+    ],
+    "eligible": 0,
+    "notes": "只在临时目录更新两个预览候选。注册后复查矩阵及版本支持报告，原四次运行和受控模型请求不变。Hermes 沿用前次记录。"
+  },
+  "remaining": [
+    "两种候选仍须验收旧审批决定的处理。Hermes 仍须证明需审批但能力不足时拒绝启动。",
+    "三者仍缺模型配置及错误模型拒绝证据。正式准入、三端支持、独立可靠性及 180 项基线未通过。"
+  ],
+  "private_evidence_sha256": {
+    "summary": "a4f43406e1454e770ee2cf92dd715ae0144806e7af8b081da20af84fa4bd8fd9",
+    "admitted.json": "4461f9e37c63dfa5f109a522b32787525e6d72e5313e92982e020c0ef1d521fe",
+    "api.log": "062a6c1b2f8db9c6c62d81a200d6364d252756f4e16fdf76318525ad8e59c80d",
+    "matrix.json": "99c06c20370fc11121484aea435546e9f60731e6e552a98b6f81cd6a49fe7941",
+    "plan.json": "f1b3db5ba7573bdc099556d9d015b2f5f669e7509c0957877da84aea5eb4e4cc",
+    "previous.json": "a8db6bc711f15c9de9eec02dc3e60017a312cb626dbf958408f78e052aceb85a",
+    "proof.json": "6d5757ab80a582a48879f2ee821fc10cee53b0589956f8169383d44f47653fe5",
+    "provider.jsonl": "2bd58a8abf9b2a97c909ca38e7b38577e27317788c1e5cda5820e7abe0267161",
+    "restore.json": "b367aabbb19ddfa79d5e45bdaf6906df1b674a5e55679d9d0cc68b809d552691",
+    "support.json": "6878df7d71078835ef7d9d999ebd0cdee2cb64c77b3c8aae8ac3b944a2afdbd3",
+    "target.id": "d5c87565431a27f57a2c5be3584de39668b9b03f5a2f8e10ca01cfc207ca436a"
+  },
+  "cleanup": "已核对临时工作台、五个容器、私有网络、转发、测试目录和独立安装及打包目录均已释放。保留回执、摘要与受控证据。"
+}
