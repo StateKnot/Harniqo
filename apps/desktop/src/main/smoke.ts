@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { BrowserWindow, Session } from 'electron';
 import { HARNESS_RUN_STATES, type MainRuntimeInfo, type RuntimeInfo } from '../shared/interface';
@@ -353,6 +353,16 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
 }
 
+// Only retain whether the native dialog returned the two public fixture
+// names. In particular, a single wrong file must not pass the rejection case.
+let pickerSelection: 'pair'|'cancelled'|'unexpected'|undefined;
+export function observeReportSelection({canceled,filePaths}: Electron.OpenDialogReturnValue) {
+  if(process.env.HARNIQO_SMOKE_LOCAL_PICKER!=='1') return;
+  pickerSelection=canceled && !filePaths.length?'cancelled':
+    !canceled && filePaths.length===2 && filePaths.map(p=>basename(p)).sort().join('/')==='report.json/trace.json'
+      ?'pair':'unexpected';
+}
+
 // The isolated Linux installer test operates the OS picker. Do not inject a
 // path or a dialog response here. Only return observations of the public fixture.
 async function inspectLocalPicker(window:BrowserWindow) {
@@ -393,6 +403,7 @@ async function inspectLocalPicker(window:BrowserWindow) {
       }
     }
   })()`,true);
+  if(pickerSelection!==(result==='cancelled'?'cancelled':'pair')) throw new SmokeFailure('REPORT_PICKER_SELECTION_MISMATCH');
   if(!['matched','cancelled','rejected'].includes(result)) throw new SmokeFailure('REPORT_PICKER_VIEW_MISMATCH');
   return result;
 }

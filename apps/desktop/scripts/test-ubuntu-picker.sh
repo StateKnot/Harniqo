@@ -46,8 +46,7 @@ for mode in matched rejected cancelled; do
     [[ "$chooser" =~ ^[0-9]+$ ]]
     echo "Installed GTK chooser visible for $mode" >&2
     timeout 3 xdotool windowfocus --sync "$chooser"
-    # Mapping the window precedes GTK loading its model and React observing
-    # the pending dialog. Let both settle before sending even Escape.
+    # Wait until the dialog has received focus, including before Escape.
     sleep 0.4
     test "$(xdotool getwindowfocus)" = "$chooser"
     if [[ "$mode" = cancelled ]]; then
@@ -62,13 +61,8 @@ for mode in matched rejected cancelled; do
         sleep 0.6
         test "$(xdotool getwindowfocus)" = "$chooser"
         xdotool mousemove --window "$chooser" "$((width*2/3))" "$((height/2))" click 1
-        xdotool key --delay 80 ctrl+a ctrl+c
-        # Check only the two synthetic file URIs on this disposable Xvfb
-        # display. Never print or retain any clipboard contents.
-        selected=$(timeout 2 xclip -selection clipboard -o -target text/uri-list |
-            tr -d '\r' | sed '/^$/d' | sort)
-        test "$selected" = "$(printf 'file://%s/%s.json\n' "$home" report "$home" trace)"
-        echo "GTK selection verified: report.json and trace.json" >&2
+        test "$(xdotool getwindowfocus)" = "$chooser"
+        xdotool key --delay 80 ctrl+a
         xdotool key Return
     fi
     wait "$pid" || {

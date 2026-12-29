@@ -28,7 +28,7 @@ import type { LoginMetadata } from './oidc';
 import { APP_URL, SmokeFailure, smokeErrorCode, CONTENT_SECURITY_POLICY, assertDesktopRequest, resolveAssetPath } from './policy';
 import { electronUploadInit, suggestedDownload } from './files';
 import { createPreviewer } from './preview';
-import { inspectNativeWindow, bindSmokeSession, inputDrill, nativeSmokeTimeout } from './smoke';
+import { inspectNativeWindow, bindSmokeSession, inputDrill, nativeSmokeTimeout, observeReportSelection } from './smoke';
 import { DesktopWorkbench, httpsApiOrigin } from './workbench';
 
 const smoke = process.env['HARNIQO_SMOKE'] === '1';
@@ -625,6 +625,7 @@ async function configureAssets(): Promise<void> {
     try {
       const result=await dialog.showOpenDialog(owner,{title:'打开一份实验报告，可同时选择对应的脱敏轨迹',properties:['openFile','multiSelections'],
         filters:[{name:'Harniqo 实验报告与轨迹',extensions:['json']}]});
+      if(smoke) observeReportSelection(result);
       if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
       return {ok:true,snapshot:await readLocalReport(result.filePaths)};
     } catch {
