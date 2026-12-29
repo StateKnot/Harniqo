@@ -18,6 +18,12 @@ Harniqo is an open-source desktop client for macOS, Windows and Linux. Choose a 
 
 **Developer preview** · `main` supports signing in, selecting Hermes and exchanging instructions and replies. The multi-harness workbench below is in [preview PR #10](https://github.com/StateKnot/Harniqo/pull/10), pending merge. [Main-branch desktop run](docs/operations/m206-installed-hermes-2026-11-25.json).
 
+## Connect a harness
+
+The preview branch includes native drivers for **Hermes, OpenClaw, OpenCode and Octop**. Operators can register additional services without rebuilding the desktop. The [plugin guide](https://github.com/StateKnot/Harniqo/blob/m2/session-history/deploy/workbench/plugins.md) covers 13 HTTP templates and 13 process templates, including Dify, Pi, OAO, DeepSeek Harness and tRPC-Agent. These are single-turn text integrations. Pi was checked with a real CLI and a controlled model response. The other templates still need upstream verification.
+
+[Browse integrations](https://stateknot.github.io/Harniqo/?lang=en#directory) · [Explore the desktop](https://stateknot.github.io/Harniqo/?lang=en#tour)
+
 ## One task, three runs
 
 Three agents can return the same answer and take different paths to get there. We gave three harnesses the same [orders.txt](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/examples/evaluation/comparison/orders.txt) in the installed desktop app. Here’s the task, translated from Chinese.
