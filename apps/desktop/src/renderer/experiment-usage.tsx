@@ -150,7 +150,7 @@ export function UsagePanel({plan,projectId,errorMessage,denied}:{plan:Experiment
         <span>试验 {after+1}–{after+page.items.length} / {page.planned}</span>
         <button disabled={busy||after+30>=page.planned} type="button" onClick={()=>void load(after+30)}>下一页费用</button>
       </div>
-      <table><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
+      <table aria-label="实验执行与评分账单"><thead><tr><th>序号</th><th>执行账单</th><th>执行预留</th><th>执行已结算</th><th>执行与评分明细</th></tr></thead>
         <tbody>{page.items.map(item=><TrialBill key={item.ordinal} item={item} currency={page.currency} grades={page.grading.items.filter(g=>g.ordinal===item.ordinal)}/>)}</tbody></table>
     </>}
   </section>;

@@ -122,7 +122,7 @@ async function exercise({ targets }: Fixture, step: Step, index: number) {
   }
   if (step === 'USAGE') {
     await click('查看实验用量与费用');
-    const usage = await wait(() => panel.querySelector('.experiment-usage table'));
+    const usage = await wait(() => panel.querySelector('table[aria-label="实验执行与评分账单"]'));
     const items = all(usage, ':scope > tbody > tr');
     if (items.length !== pins.length) return { failure: 'ROWS' };
     return items.map((item, i) => {
