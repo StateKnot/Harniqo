@@ -1,0 +1,275 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M6-06",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-15 用量分项",
+    "AC-21、AC-22 局部"
+  ],
+  "phase": "集中验收，重新执行已复现分项缺失的三候选小样，未运行正式基线。",
+  "previous": "m606-installed-priced-orders-2026-12-29.json",
+  "source": "dfb699332d9cd8797599262b6fc67878e9cfd187",
+  "reproduction": {
+    "source": "472b5f39009fdd8b8417cacd1f5e655012d71b51",
+    "upstream": {
+      "prompt": 23,
+      "cached": 11,
+      "completion": 4,
+      "reasoning": 2,
+      "total": 27
+    },
+    "openclaw_native": {
+      "input": 12,
+      "output": 4,
+      "cacheRead": 11,
+      "cacheWrite": 0,
+      "totalTokens": 27
+    },
+    "opencode_native": {
+      "input": 12,
+      "output": 2,
+      "reasoning": 2,
+      "cache": {
+        "read": 11,
+        "write": 0
+      },
+      "total": 27
+    },
+    "observed": "两套固定镜像的原程序均只保留 27。离线服务加入受控缓存及推理分项后，旧适配器均未通过原输入和输出断言。"
+  },
+  "changes": [
+    "OpenClaw 把缓存读取计入输入，输出中已含推理。OpenCode 将缓存读取加至输入，单列的推理加至输出。逐个助手步骤核对整数、原生总量与分项相等后再合并。",
+    "有缓存写入、计数不明、分项不平或非法时不补分项。缺少可信总量时不虚构总数。保留旧实验数值。"
+  ],
+  "regression": [
+    "macOS arm64 Node 24.22.1，控制面与连接器类型检查通过。OpenCode、OpenClaw 与 mTLS 连接器共 67 项通过。",
+    "指定 Ubuntu x86_64 主机，无外部网络的 OpenClaw 2026.10.8 和 OpenCode 1.19.5，受控响应包含普通及带缓存和推理的步骤。原生续接、重启、文件审批、停止及计量通过。",
+    "桌面构建和服务器验收源码相同。清单摘要、镜像及适配器源码固定，发布摘要检查通过。"
+  ],
+  "desktop": {
+    "commit": "dfb699332d9cd8797599262b6fc67878e9cfd187",
+    "source_input_sha256": "67bdf715df6136b12a873de2b585486ea6a6b2eace59c09f019327c18cc1f772",
+    "asar_sha256": "f83e8c194fec4f2b4880dfce92677aef766fab60464f509937ba2dbb46d22196",
+    "version": "0.1.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "installation": "工程 .app 复制到独立目录，本地临时签名并核对签名和 ASAR。HTTP 发现、浏览器登录、HTTPS 隔离工作台经本机回环转发。两次使用不同的全新客户端配置。未替换用户原安装。",
+  "experiment": {
+    "experiment_id_sha256": "d7351a2145885d727606247d89b3ba97b4606be2c946c665a2bd9af5d4fc1c1c",
+    "manifest_sha256": "a824e26b21fbd3f6217dce464fc2e711a1da7976e09770092e4a8b64150eab44",
+    "task_version_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "verifier_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "input_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "purpose": "exploratory",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "concurrency_limit": 3,
+    "max_runs": 3,
+    "auto_retry": false,
+    "commands": 1,
+    "trials": 3,
+    "attempts": 3,
+    "retries": 0
+  },
+  "upstream": {
+    "group": "qwen3.8-flash-group",
+    "requests": 9,
+    "http_200": 9,
+    "checks": "每个会话各 3 个不同的请求。模型组、响应模型、配置、回退与重试标记及请求身份已核对。工具结果均包含全部订单。九份用量回执逐次核对输入加输出，再按各自原生会话与 Attempt、报告、安装版明细核对。"
+  },
+  "grading": {
+    "kind": "exact_text",
+    "passed": 3,
+    "failed": 0,
+    "errors": 0,
+    "missing": 0,
+    "checks": "逐项验证 Harbor 0.30.0 输入与回复摘要、原生 Attempt、Trial 和评分编号。三台无网 KVM 的归档、租约和停机签名核对通过，三个资源均已释放。"
+  },
+  "display": {
+    "headers": [
+      "有效评分成功率",
+      "全部计划交付率",
+      "有效评分覆盖率"
+    ],
+    "first": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "final": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "checks": "安装版发布、保存和执行，展开全部回复、候选费用与执行和评分明细。重新登录后从项目实验重开同一份报告。清单、正文、评分 ID、价格版本、用量和金额状态逐项一致。未产生额外运行。"
+  },
+  "trials": [
+    {
+      "cache_read_reported": [
+        0,
+        2048,
+        3072
+      ],
+      "environment_estimate": "0.027086",
+      "environment_ms": 27086,
+      "events": 14,
+      "execution_ms": 18739,
+      "grading_ms": 44290,
+      "harness": "hermes",
+      "input_tokens": 9504,
+      "model_estimate": "0.020353",
+      "output_tokens": 269,
+      "price_sha256": "04169c0c3eed55dc308a39d032d997bee613473d5ebfa35697cd974d6eedf473",
+      "reasoning_reported": [
+        8,
+        40,
+        43
+      ],
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "66e888f1823a2a2957b441f774a0fc28def65c47262260cfabb7f842ba4de84e",
+      "total_tokens": 9773,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "stage": "preview",
+      "image_digest": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+      "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+      "manifest_version": "fixture",
+      "input_per_million": "2",
+      "output_per_million": "5",
+      "environment_per_second": "0.001"
+    },
+    {
+      "cache_read_reported": [
+        0,
+        2048,
+        3328
+      ],
+      "environment_estimate": "0.030235",
+      "environment_ms": 30235,
+      "events": 13,
+      "execution_ms": 14125,
+      "grading_ms": 44437,
+      "harness": "openclaw",
+      "input_tokens": 10768,
+      "model_estimate": "0.033732",
+      "output_tokens": 238,
+      "price_sha256": "ae65165ef917e517f8e0e7bf539409d7c667145adaeeb0940801bf8fb35202e3",
+      "reasoning_reported": [
+        7,
+        24,
+        30
+      ],
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "038c16742c8bacad2a709c599d17ae17167716e05be3d8884af8dbe18e9b1d95",
+      "total_tokens": 11006,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "stage": "preview",
+      "image_digest": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+      "manifest_version": "2026.10.8",
+      "input_per_million": "3",
+      "output_per_million": "6",
+      "environment_per_second": "0.001"
+    },
+    {
+      "cache_read_reported": [
+        3328,
+        3328,
+        4096
+      ],
+      "environment_estimate": "0.017865",
+      "environment_ms": 17865,
+      "events": 12,
+      "execution_ms": 11152,
+      "grading_ms": 44273,
+      "harness": "opencode",
+      "input_tokens": 13184,
+      "model_estimate": "0.055501",
+      "output_tokens": 395,
+      "price_sha256": "8ba74527a5616b96b7c86dce899493564531647866e00f3e66faac1e127c02c0",
+      "reasoning_reported": [
+        51,
+        13,
+        154
+      ],
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "da89a1097289381f7226fccf59e89e7c4180c2f1dccda4e27c9c59b1b8670a79",
+      "total_tokens": 13579,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "stage": "preview",
+      "image_digest": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+      "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+      "manifest_version": "1.19.5",
+      "input_per_million": "4",
+      "output_per_million": "7",
+      "environment_per_second": "0.001"
+    }
+  ],
+  "usage": {
+    "attempts": 3,
+    "duration_known": 3,
+    "environment_ms": "75186",
+    "input_tokens": "33456",
+    "inputs_known": 3,
+    "output_tokens": "902",
+    "outputs_known": 3,
+    "retries": 0,
+    "tokens_known": 3,
+    "total_tokens": "34358"
+  },
+  "estimates": {
+    "currency": "CNY",
+    "environment": "0.075186",
+    "environments": 3,
+    "model": "0.109586",
+    "models": 3
+  },
+  "billing": {
+    "amount": null,
+    "settled": 0,
+    "note": "三张测试价卡按完整输入与输出估算，含缓存读取和推理。分项已经包含在总数中。估算不代表实际渠道账单，评分费用未结算。"
+  },
+  "cleanup": "独立项目、临时容器、网络、评分虚拟机与专属镜像副本、桌面临时安装和打包目录已回收。常驻部署未更新。",
+  "limits": [
+    "预览目录仍使用验收注册记录，Hermes 版本标签为 fixture，尚未形成正式候选矩阵。",
+    "一个订单任务各执行一次，仅证明这一组版本的用量归属。无法据此推断排名或长期稳定性。",
+    "实际结算、外部服务与故障隔离、正式 180 项运行及跨平台签名交付待验。"
+  ],
+  "private_evidence_sha256": {
+    "archives.tsv": "f9d141043b38fc0535c30fd0008db99087b4c115de1ea9d5c1e7ff5083c2d0c1",
+    "bound.jsonl": "b8ad6edaca1d8df4bb5170dadd24b1729428ac79ce4b2990c3ef6bc2c365fe06",
+    "cards.json": "f37e2624db0394f820217375286d659b6788ddf9a2e805a50460aac802254bb2",
+    "counts.tsv": "b69ac21f659335fd5c61c33e096b9813108f149001cad042feb0f126179a3372",
+    "exchanges.tsv": "c7f51de8cf6061a89227506c5c90e68cdaf4e701527c143f1b12e26a074dc887",
+    "grades.tsv": "6b7aed474b2d9b8d51dff4099eb4940ceae3cfe515359f6dec7b67a40371e65f",
+    "jobs.tsv": "f65fd2a0c3077d97b9aabf83842f49d168fa19bc353be60e7aa10a3948a2e61c",
+    "meter.tsv": "294fa3f541106c4b7d6e5c827f85511282b7a731834277891d1dfa6d2f4fc6ee",
+    "plan.tsv": "e35c11e989b5c130d145723694cf3cc9a4075e01ad0a7385af07e8c856553eeb",
+    "report.json": "632a8e1bc84c28b4179377486bc9ae786903cbef8adefb968b34620d8fbaca94",
+    "requests.jsonl": "c9bd59472f1b9ad73770a606d184fe97ab013288d42a5828a500bd03cee0eac1",
+    "stream-usage.jsonl": "12de49bee0a60aed1884fe407db8316d2cbb9f05b78709c107c5de923e2033fc",
+    "tool.jsonl": "a0d689e45a16a15e4e7fc2b715735f2ba84329b7992f2a7f9af72aefbbffef63",
+    "submit_receipt": "8bc8cd3207d428316084cc776b6995e032651e5be2ac96db5ddbcfb7d6801841",
+    "read_receipt": "d8530a3931ce1dd1b36f789a373a456d09ae55b2d73547f174555f54d95e738e",
+    "server_summary": "d2ac873c3351e8ddc408504d2ab59ae77806a731cb75109b228a0626ad3b003d",
+    "desktop_verification": "f69695b95c0454df966079524c96d6f7cbbc6b9cf8e8fd88fb3416064ea2b072",
+    "local_tests": "280fd12c0c934ca69520a57cebb9620690618112df9ab4511bff116e109a29aa",
+    "openclaw_before": "f0eec3b2c382c61e214312459bc186110ec2a897ab2488e7e3156eb6e4b8c8bd",
+    "opencode_before": "186bf904ae2273f59c3feec0a639fe30d9bb1d80a5c9c3ee70742d390acdafbc",
+    "openclaw_after": "8e9967bbfd7032d18c999dea8e639d14915d3921da52314cc82d971fc7d1f13c",
+    "opencode_after": "1c497be9a1623ebd87433a5a1608187d51c05e06b2c8427816e817e417a53c42"
+  }
+}
