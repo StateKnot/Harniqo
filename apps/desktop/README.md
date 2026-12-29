@@ -180,7 +180,7 @@ Omit other `HARNIQO_SMOKE_HARNESS_*` options. These drills submit real Runs.
 
 For M4-07 file approval, use a disposable project with a dedicated file-enabled
 deployment, the smoke login, its explicit deployment ID, and
-`HARNIQO_SMOKE_APPROVAL_DRILL=<opencode|openclaw>-<allow|deny>-<suffix>`.
+`HARNIQO_SMOKE_APPROVAL_DRILL=<opencode|openclaw>-<allow|deny|expire|revoke>-<suffix>`.
 Use a fresh eight-digit lowercase hex suffix. The controlled provider must
 request a single write of `output-<prompt>\n` to the attempt's `result.txt`
 and return `done-<prompt>` on continuation. The desktop verifies the action
@@ -190,6 +190,16 @@ dialog and independently compare the bytes with the receipt. For denial,
 check zero published artifacts. OpenCode ends the rejected turn as failed,
 while OpenClaw continues with the tool error. Verify the decision audit,
 tool receipt and workspace separately.
+
+For `expire`, leave the request unanswered. The probe checks the same
+attempt, digest, deadline, visible expiration and removal of both actions.
+For `revoke`, withdraw the disposable approver's permission after the card
+appears and before the service handles the operator-confirmed denial.
+Require the access warning and disappearance of the card through expiry.
+In both cases OpenClaw must continue and OpenCode must still be waiting
+when the probe clicks Stop on that exact turn. Verify the server's expiry
+event, absence of delivery and empty output independently. A probe timeout
+cannot establish expiry.
 
 For native Save checks on macOS, launch the isolated installation with
 `--force-renderer-accessibility`. Inspect the **Harniqo** window's attached

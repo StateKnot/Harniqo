@@ -192,7 +192,7 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const approval = env['HARNIQO_SMOKE_APPROVAL_DRILL'];
   const modes = [hermes,stop,approval].filter(v=>v!==undefined);
   if (!modes.length && witness === undefined) return;
-  const write = /^(opencode|openclaw)-((?:allow|deny)-[a-f0-9]{8})$/u.exec(approval ?? '');
+  const write = /^(opencode|openclaw)-((?:allow|deny|expire|revoke)-[a-f0-9]{8})$/u.exec(approval ?? '');
   const native = /^(opencode|openclaw)-([a-f0-9]{8})$/u.exec(stop ?? '');
   const transfer = /^octop-([a-f0-9]{8})-to-(.+)$/u.exec(stop ?? '');
   const handoff = transfer?.[2];
@@ -202,8 +202,9 @@ export function nativeDrill(env: NodeJS.ProcessEnv) {
   const harness = transfer ? 'octop' : native?.[1] ?? write?.[1] ?? 'hermes';
   const tag = transfer ? 'cancel-' + transfer[1] : native ? 'cancel-' + native[2] : write?.[2] ?? hermes ?? '';
   const deployment = env['HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID'];
-  const match = /^(cancel|deny|allow|revoke)-([a-f0-9]{8})$/u.exec(tag);
+  const match = /^(cancel|deny|allow|revoke|expire)-([a-f0-9]{8})$/u.exec(tag);
   if (!match || !deployment || !uuid.test(deployment) || (handoff && (!uuid.test(handoff) || handoff === deployment))
+    || (match[1] === 'expire' && !write)
     || (witness !== undefined && (witness !== '1' || match[1] !== 'cancel' || handoff))
     || env['HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED']
     || Object.keys(env).some(k => k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')) {
@@ -775,15 +776,22 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
       }
       if (decision && input && reply && result.status === 'pending') {
         const pending = await readPendingApproval(window, result.runId, input);
-        const choice = drill.action === 'allow' ? 'allow' : 'deny';
+        const choice = drill.action === 'expire' ? undefined : drill.action === 'allow' ? 'allow' : 'deny';
         const revoked = drill.action === 'revoke';
-        await observeDecision(window, pending, choice, revoked);
-        if (drill.harness !== 'hermes' && choice === 'deny') {
-          // OpenCode ends the turn on a rejected write. OpenClaw continues
-          // with the tool error and must still produce the expected reply.
-          const completed = await verifyNoOutput(window,result.runId,drill.harness === 'opencode' ? 'failed' : 'succeeded');
+        if (choice) await observeDecision(window, pending, choice, revoked);
+        const outcome = revoked ? {attemptedDecision:choice,accessDenied:true,staleActionsRemoved:true}
+          : choice ? {decision:choice} : {expired:true,staleActionsRemoved:true};
+        if (drill.harness !== 'hermes' && choice !== 'allow') {
+          const waitForExpiry = !choice || revoked;
+          if (waitForExpiry) await observeApprovalDeadline(window,pending,revoked);
+          // OpenCode fails on explicit denial but waits for Stop on timeout.
+          const stop = waitForExpiry && drill.harness === 'opencode';
+          if (stop) await cancelRunningTurn(window,result.runId,input,false,'waiting_approval');
+          const completed = await verifyNoOutput(window,result.runId,
+            stop ? 'cancelled' : drill.harness === 'opencode' ? 'failed' : 'succeeded');
           if (completed.state === 'succeeded') await readHistoryRun(window,result.runId,reply,false);
-          return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),published:0};
+          return {deploymentId:selected,pending,completed,...outcome,...(stop && {cancelledAfterDeadline:true}),
+            submittedRuns:submissions.count(),published:0};
         }
         const completed = await readHistoryRun(window, result.runId, reply, false);
         if (drill.output) {
@@ -791,8 +799,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
           return {deploymentId:selected,pending,completed,decision:choice,submittedRuns:submissions.count(),
             savedOutputSha256:drill.output.sha256};
         }
-        return { deploymentId: selected, pending, completed, submittedRuns: submissions.count(),
-          ...(revoked ? { attemptedDecision: choice, accessDenied: true, staleActionsRemoved: true } : { decision: choice }) };
+        return { deploymentId: selected, pending, completed, submittedRuns: submissions.count(), ...outcome };
       }
       if (drill && (cancelFirst || decision)) throw dialogueError(result);
       if (exitAfterAccept && result.status === 'accepted_in_flight') {
@@ -821,7 +828,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     ...(fixture && { inputPreviewSha256: fixture.sha256 }), ...(handoff && { inputPreviewSha256: orders.sha256 }) };
 }
 
-async function verifyNoOutput(window: BrowserWindow, runId: string, state: 'failed'|'succeeded') {
+async function verifyNoOutput(window: BrowserWindow, runId: string, state: 'failed'|'succeeded'|'cancelled') {
   const observed = await window.webContents.executeJavaScript(`(async () => {
     const deadline = performance.now()+95000;
     while (performance.now()<deadline) {
@@ -1034,21 +1041,45 @@ async function readPendingApproval(window: BrowserWindow, runId: string, tag: st
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   })()`) as { attemptId: string; deadline: number; digest?: string } | undefined;
-  if (!item || !uuid.test(item.attemptId)) throw new SmokeFailure('HARNESS_APPROVAL_NOT_RESTORED');
+  if (!item || !uuid.test(item.attemptId) || !Number.isSafeInteger(item.deadline)) throw new SmokeFailure('HARNESS_APPROVAL_NOT_RESTORED');
   const file = approvalOutput(tag);
   const digest = createHash('sha256').update(JSON.stringify([item.attemptId,file.name,file.mediaType,file.size,file.sha256])).digest('hex');
   if (item.digest !== digest) throw new SmokeFailure('HARNESS_APPROVAL_DIGEST_MISMATCH');
   return { runId, attemptId: item.attemptId, deadline: item.deadline, digest, digestMatched: true, actionsVisible: true };
 }
 
+async function observeApprovalDeadline(window: BrowserWindow, pending: Awaited<ReturnType<typeof readPendingApproval>>,
+  revoked: boolean) {
+  const seen = await window.webContents.executeJavaScript(`(async () => {
+    const selector = '.tool-approvals article[data-task-run="${pending.runId}"][data-attempt="${pending.attemptId}"]';
+    const deadline = ${pending.deadline};
+    while (Date.now() < deadline + 12000) {
+      const cards = document.querySelectorAll(selector);
+      if (${revoked} && cards.length) return false;
+      if (Date.now() >= deadline + 3000) {
+        if (${revoked}) return !!document.querySelector('.tool-approvals')?.checkVisibility();
+        const card = cards[0];
+        if (cards.length === 1 && card.checkVisibility() && Number(card.dataset.deadline) === deadline
+          && !card.dataset.pendingState && card.textContent.includes('参数 SHA-256 ${pending.digest}')
+          && ['已过期','请求已失效'].includes(card.querySelector('strong')?.textContent)
+          && ![...card.querySelectorAll('button')].some(b => ['拒绝','仅允许本次写入'].includes(b.textContent))) return true;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`);
+  if (!seen) throw new SmokeFailure('HARNESS_APPROVAL_DEADLINE_NOT_OBSERVED');
+}
+
 // Cancellation is a separate UI action. The original submit gesture can
 // expire long before the native writer is running.
-async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: string, expectLeaseNotice: boolean) {
+async function cancelRunningTurn(window: BrowserWindow, runId: string, prompt: string, expectLeaseNotice: boolean,
+  expectedState: 'running' | 'waiting_approval' = 'running') {
   const status = await window.webContents.executeJavaScript(`(async () => {
     const selector = '.workbench-run[data-run-id="${runId}"]';
     const run = document.querySelector(selector);
     const stop = run?.querySelector('#harness-stop:enabled');
-    if (!stop || run.dataset.runState !== 'running'
+    if (!stop || run.dataset.runState !== '${expectedState}'
       || run.querySelector('.workbench-turn p')?.textContent !== ${JSON.stringify(prompt)}) return 'changed';
     stop.click();
     const end = performance.now() + 45000;

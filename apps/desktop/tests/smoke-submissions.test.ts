@@ -204,14 +204,16 @@ test('only a one-time allow requires a download for each native file drill', () 
       mediaType:h === 'hermes' ? 'text/plain' : 'application/octet-stream',
       sha256:createHash('sha256').update(content).digest('hex')});
     assert.equal(drill('deny')?.output,undefined);
-    if (h === 'hermes') assert.equal(drill('revoke')?.output,undefined);
+    assert.equal(drill('revoke')?.output,undefined);
+    if (h === 'hermes') assert.throws(()=>drill('expire'),/CONFIGURATION_INVALID/);
+    else assert.equal(drill('expire')?.output,undefined);
   }
 });
 
 test('installed approval drills require one dedicated deployment and an isolated file case', () => {
   const drill=(value:string,extra={})=>nativeDrill({HARNIQO_SMOKE_APPROVAL_DRILL:value,
     HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID(),...extra});
-  for (const harness of ['openclaw','opencode']) for (const action of ['allow','deny']) {
+  for (const harness of ['openclaw','opencode']) for (const action of ['allow','deny','expire','revoke']) {
     const value=harness+'-'+action+'-ac123456';
     assert.equal(drill(value)?.harness,harness);
     assert.equal(drill(value)?.action,action);
@@ -223,7 +225,8 @@ test('installed approval drills require one dedicated deployment and an isolated
       assert.throws(()=>drill(value,extra),/CONFIGURATION_INVALID/);
     }
   }
-  for(const invalid of ['', 'octop-allow-ac123456','openclaw-revoke-ac123456','openclaw-allow','opencode-allow-xxxxxxxx']) {
+  for(const invalid of ['', 'octop-allow-ac123456','openclaw-cancel-ac123456','opencode-expire-ac123456-extra',
+    'openclaw-allow','opencode-allow-xxxxxxxx']) {
     assert.throws(()=>drill(invalid),/CONFIGURATION_INVALID/);
   }
 });
