@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#edfffb">
   <title>Harniqo Desktop · 多 Agent 桌面工作台</title>
-  <meta name="description" content="在同一个桌面连接云端 Harness，发送指令、比较结果并独立评分。查看 Hermes、OpenClaw 和 OpenCode 的一次真实订单实验。">
+  <meta name="description" content="用 Harniqo 管理云端 Harness，发送指令、交接会话、审批工具调用、跟踪任务，比较多个部署并批量评测。浏览插件、安装版记录与自托管指南。">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="preload" href="valley.webp" as="image">
   <link rel="stylesheet" href="site.css">
@@ -33,16 +33,18 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 4.5c4-1.4 6.5-.4 9 1 2.5-1.4 5-2.4 9-1v15c-4-1.4-6.5-.4-9 1-2.5-1.4-5-2.4-9-1zM12 6v14"/></symbol>
   </svg>
-  <a class="skip" href="#workspace" data-en="Skip to experiment">跳到实验回放</a>
+  <a class="skip" href="#tour" data-en="Skip to tour">跳到工作台</a>
   <div class="opening" id="top">
     <div class="panorama" aria-hidden="true"></div>
     <header class="wrap">
       <a class="brand" href="#top"><img src="mark.svg" alt="" width="36" height="36">Harniqo</a>
       <nav id="navigation" aria-label="主导航" data-label="Navigation">
-        <a href="#workspace" data-en="Workbench">工作台</a>
+        <a href="#tour" data-en="Product">工作台</a>
+        <a href="#directory" data-en="Integrations">接入目录</a>
+        <a href="#workspace" data-en="Evaluation">评测回放</a>
         <a href="#run" data-en="Self-hosting">自托管</a>
         <a href="#start" data-en="Quick start">快速开始</a>
-        <a href="#faq" data-en="FAQ">常见问题</a>
+
       </nav>
       <div class="links">
         <button id="locale" type="button" aria-label="Switch to English"><svg class="icon globe" aria-hidden="true"><use href="#i-globe"></use></svg> <span>EN</span></button>
@@ -54,17 +56,60 @@
     <main>
       <section class="hero">
         <p class="eyebrow"><span>Harniqo Desktop</span><i></i><span data-en="Developer preview">开源预览版</span></p>
-        <h1><span data-en="One task. ">一份任务，</span><em data-en="Many agents.">多个 Agent</em></h1>
-        <p class="lead" data-en="Give your cloud agents the same input. Compare their answers, independent grades and token usage from one desktop.">从桌面把同一份输入发给不同的云端 Agent，<br>并排查看回复、独立评分和用量。</p>
+        <h1><span data-en="One desktop for ">一个桌面，</span><em data-en="your agents">管理云端 Agent</em></h1>
+        <p class="lead" data-en="Choose a harness, send a task and follow the work. Hand off a conversation or grade a whole dataset across deployments.">选好 Harness，发出指令，随时跟进执行过程。<br>让另一个 Agent 接手，或用同一批任务比较它们的表现。</p>
         <div class="hero-actions">
           <a class="btn primary" href="#start"><svg class="icon terminal" aria-hidden="true"><use href="#i-terminal"></use></svg> <span data-en="Build from source">从源码开始</span></a>
-          <a class="btn secondary" href="#workspace"><svg class="icon play" aria-hidden="true"><use href="#i-play"></use></svg> <span data-en="Explore a real run">查看实验回放</span></a>
+          <a class="btn secondary" href="#tour"><svg class="icon play" aria-hidden="true"><use href="#i-play"></use></svg> <span data-en="Explore the desktop">体验工作台</span></a>
         </div>
         <div class="systems" aria-label="桌面平台" data-label="Desktop platforms">
           <span><svg class="icon apple" aria-hidden="true"><use href="#i-apple"></use></svg> macOS</span><span><svg class="icon windows" aria-hidden="true"><use href="#i-windows"></use></svg> Windows</span><span><svg class="icon linux" aria-hidden="true"><use href="#i-linux"></use></svg> Linux</span>
         </div>
       </section>
 
+      <section class="demo" id="tour" aria-label="工作台导览" data-label="Desktop tour">
+        <div class="window">
+          <div class="bar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="wtitle"><img src="mark.svg" width="18" height="18" alt="">Harniqo</span>
+            <span class="stamp" data-en="Interactive tour">交互导览</span>
+          </div>
+          <div class="desk">
+            <div class="rail">
+              <div class="project"><svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span data-en="Order analysis">订单分析</span></div>
+              <div id="routes" role="group" aria-label="功能" data-label="Features"></div>
+              <span class="rail-foot" data-en="Self-hosted · Preview">私有部署 · 工程预览</span>
+            </div>
+            <div id="scene" aria-live="polite"></div>
+          </div>
+        </div>
+        <p class="note" data-en="Explore five workflows. These reconstructions use sample data and installation records. No commands are sent.">切换功能查看操作流程。界面按示例和安装版记录重绘，不会发送真实指令。</p>
+      </section>
+
+      <section class="wrap intro" id="features">
+        <span class="overline" data-en="From one request to a repeatable experiment">从一次指令到可复现实验</span>
+        <h2 data-en="What can your team do here?">工作台能做什么？</h2>
+        <div id="capabilities"></div>
+        <a class="guide" href="https://github.com/StateKnot/Harniqo/blob/m2/session-history/apps/desktop/README.md"><span data-en="Read the desktop guide">查看桌面操作指南</span> ↗</a>
+      </section>
+      <section id="directory">
+        <div class="wrap intro">
+          <span class="overline" data-en="Harness directory">Harness 接入目录</span>
+          <h2 data-en="Bring your own harness">接入你在用的 Harness</h2>
+          <p class="sub" data-en="Choose a built-in driver or install a manifest on the server. Templates require your own service or isolated CLI. Only authorized deployments appear in the desktop.">可选原生驱动，也可在服务端安装插件清单。模板需要自备上游服务或隔离运行环境。桌面端只显示当前账号获准使用的部署。</p>
+          <div class="filters"><div id="groups" role="group" aria-label="接入方式" data-label="Connection type"></div>
+            <label><span data-en="Search">搜索</span><input id="lookup" type="search" placeholder="Dify, Pi, Octop…" autocomplete="off"></label>
+          </div>
+          <p id="match" role="status"></p>
+          <div id="catalog"></div>
+          <a class="guide" href="https://github.com/StateKnot/Harniqo/blob/m2/session-history/deploy/workbench/plugins.md"><span data-en="Install a manifest or write your own">查看插件安装与扩展指南</span> ↗</a>
+        </div>
+      </section>
+      <section class="wrap intro proof">
+        <span class="overline" data-en="Installed desktop · Recorded experiment">安装版实跑 · 实验回放</span>
+        <h2 data-en="Three runs. The same answer.">三次执行，同一个答案。</h2>
+        <p class="sub" data-en="Open the input, inspect each reply and see how the independent check reached its verdict. These three deployments were selected for one experiment.">打开输入文件，对照每份回复和独立评分。下方三个部署来自本次实验，接入范围见上方目录。</p>
+      </section>
       <section class="demo" id="workspace" aria-label="实验回放" data-label="Experiment replay">
         <div class="window">
           <div class="bar">
@@ -146,7 +191,7 @@ node scripts/qualification/comparison-cases.mjs check</code></pre>
         <details><summary data-en="Can I download a release?">现在能直接下载安装吗？</summary>
           <p data-en="Harniqo is a developer preview. Build the desktop from source for now. Installation, signing and release checks are still in progress.">目前是工程预览版，请从源码构建桌面端。各平台的安装、签名和发行验收还在进行中。</p></details>
         <details><summary data-en="Which harnesses can I connect?">可以接入哪些 Harness？</summary>
-          <p><span data-en="Hermes, OpenClaw, OpenCode and Octop are in preview. File, tool and session support depend on your deployment and permissions. ">Hermes、OpenClaw、OpenCode 和 Octop 都处于预览阶段。文件、工具和会话能力取决于部署版本与授权。</span><a href="https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/RELEASE_NOTES.md" data-en="Support matrix">查看支持矩阵</a></p></details>
+          <p><span data-en="The preview includes four native drivers and supports external text plugins. Check each deployment’s release and capabilities before running a task. ">预览分支包含四种原生驱动，并支持外部文本插件。能否传文件、继续会话和执行工具，取决于具体部署通过的能力检查。</span> <a class="guide" href="#directory" data-en="Browse integrations">浏览接入目录</a></p></details>
         <details><summary data-en="Which URL does the desktop need?">桌面端应该填哪个地址？</summary>
           <p data-en="Enter the Harniqo control plane URL. HTTPS discovery uses the same origin for the workbench. With HTTP discovery, your administrator must also supply an HTTPS identity issuer, public client ID and HTTPS workbench API URL. Without the API URL you can only sign in.">输入 Harniqo 控制面地址。HTTPS 发现默认使用同一地址访问工作台。使用 HTTP 发现时，还要填写管理员提供的 HTTPS 身份服务地址、公开客户端 ID 和 HTTPS 业务接口地址。缺少业务接口地址时只能登录。</p></details>
         <details><summary data-en="Do the token counts tell me which agent is best?">能按这次 Token 用量选择最好的 Agent 吗？</summary>
