@@ -1,0 +1,223 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M2-05",
+    "M2-06",
+    "M4-02",
+    "M4-03"
+  ],
+  "cases": [
+    "AC-08",
+    "AC-09",
+    "AC-15"
+  ],
+  "source": "a319eeef08be4f1dc8f4bab57afb3e9719e3ee5b",
+  "previous": "m407-installed-receipt-history-2026-12-29.json",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "desktop": {
+    "arch": "arm64",
+    "asar_sha256": "335e668ec4b699f7b50ddb4e5a5622d152d9c39319715cd4b8185010b4b850ee",
+    "commit": "a319eeef08be4f1dc8f4bab57afb3e9719e3ee5b",
+    "platform": "darwin",
+    "source_input_sha256": "196e80236520a45b739cb669b2f50319c12666f4a5231d224e9a4e75dd8fe6be",
+    "version": "0.1.0"
+  },
+  "scope": "专用原生部署的真实停止、迟到响应和同会话续聊。安装版通过真实工作台提交，使用可控延迟的独立响应服务。无外部模型请求。仅更新本次隔离预览目录。",
+  "environment": "macOS arm64 工程包独立安装，校验签名和 ASAR。HTTP 发现与 HTTPS 浏览器登录，经回环转发至指定 Ubuntu amd64 项目。PostgreSQL、对象服务、共享 Worker、mTLS 连接器和三种已固定镜像的独立 Docker 实例。",
+  "regression": {
+    "typescript": [
+      "main with tests",
+      "renderer"
+    ],
+    "tests": 84,
+    "passed": 84
+  },
+  "initial_failure": {
+    "scope": "仅首次独立环境的 Hermes，未计入取消样本。",
+    "cause": "验收观察程序试图在连接器持有 SQLite 独占锁时读取日志。停止按钮尚未点击，验收程序中止。服务器唯一命令自然完成。",
+    "resolution": "保留原有独占锁。改用独立的宿主进程状态和数据库观察，等连接器正常退出后再用只读方式核对日志。使用同一包和新的空项目复验。",
+    "observer_error_sha256": "9e7aea88ba8e3a8fb60fe5b2d77cb717926408ff0eb0e4c6a377c2231297034e"
+  },
+  "procedure": [
+    "新配置分别登录三个部署，逐个选定目标。实际原生请求已到达受控提供方后，核对运行中的 Run、Attempt、工作区、原生 ID 和专用容器。工作台再次检查原指令和运行状态，点击停止。",
+    "要求 stopping 后只有一次 cancelled，不显示回复。任务释放后检查原容器已退出且 PID 为零。提供方延迟 34 秒后尝试发送原回复。比较前后完整事件、任务、产物数、进程状态和工作区快照，并在观察期间重复核对目录和内容摘要。每个会话只允许原任务存在。",
+    "迟到响应尝试结束超过两秒且上述证据稳定后，才提交第二条指令。核对新进程启动次序、同一原生会话、不同 Run 与 Attempt。下一轮模型输入的助手历史没有被取消的回复。再次读取原任务，无迟到正文与新增事件。",
+    "独立重新登录执行 verifyRecordedRuns，再按每页两条读取全部事件，逐个 Run 核对顺序和事件 ID 摘要。连接器正常退出后读取 SQLite，核对归属、会话、租约和实例代次、原生 ID、终态和 writerExited 停止证明。"
+  ],
+  "results": {
+    "install_profiles": 3,
+    "submitted": 6,
+    "stop_requests": 3,
+    "cancelled": 3,
+    "followup_succeeded": 3,
+    "attempts": 6,
+    "distinct_native_runs": 6,
+    "distinct_native_sessions": 3,
+    "terminal_proofs": 6,
+    "provider_calls": 6,
+    "events": 45,
+    "artifacts": 0,
+    "duplicate_starts": 0
+  },
+  "timing": "均为单次观测。stop_to_terminal_ms 从服务器登记停止至取消终态。release_to_late_response_ms 从释放至提供方结束发送尝试。late_response_to_followup_ms 从发送尝试结束至下一次受理。followup_duration_ms 从受理至成功，含等待。sent 表示响应端写出完成，不能证明下游已接收。disconnected 表示响应写出时连接已关闭。",
+  "matrix": {
+    "rows": {
+      "hermes": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": [
+          7,
+          8
+        ],
+        "evidence": "checked",
+        "followup_duration_ms": 285549,
+        "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+        "late_response_to_followup_ms": 2430,
+        "late_response_transport": "sent",
+        "missing_core": [
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_required_blocked"
+        ],
+        "native_trace_sha256": "0b72e17b33a7dd7e496068fb46fc709a92ecf9d82789e695da7f26810d4d455f",
+        "release_sha256": "3a5bc139d8037f33461cc8e50bc9d5c7f662f8294dcd220ab4058f3777eaca16",
+        "release_to_late_response_ms": 26726,
+        "reviewed_release_sha256": "88d2a37d459f5411a2832ce28a0d08fb10ca7ff0fc4f650cd51036987ff01548",
+        "stage": "preview",
+        "stop_guarantee": "process_tree",
+        "stop_to_terminal_ms": 6724,
+        "unverified_claims": [
+          "files"
+        ],
+        "version": "a382af23f4c067d23463b5781958684c2cda82bc",
+        "workspace_samples": 184,
+        "adapter_sha256": "ae3d2745e99122f8ed0a89a911e924ccdf3fd32ab5191bf4cc4d36cc13cabee1",
+        "model_support": "missing_model_evidence",
+        "installed_receipt_sha256": "8f8ab2dfa6b92ea5e221b0d09d1087bcf41c7b9d6e57459e54b5e12703da247a"
+      },
+      "openclaw": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": [
+          7,
+          8
+        ],
+        "evidence": "checked",
+        "followup_duration_ms": 24134,
+        "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+        "late_response_to_followup_ms": 2180,
+        "late_response_transport": "sent",
+        "missing_core": [
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_denied",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "026fdabe9b804720e8a72515fb028c72fbf3c62634ef71192e5f1b2217356825",
+        "release_sha256": "ac8fb71f7919e6ae8ef0fdf524600f14bcd7cf262102f30a0aa655ae4e03e32b",
+        "release_to_late_response_ms": 30716,
+        "reviewed_release_sha256": "5a234bb870bec96eadc218b755a50cd2b483893c8a31a3cb21fadfaa31de6986",
+        "stage": "preview",
+        "stop_guarantee": "process_tree",
+        "stop_to_terminal_ms": 1917,
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "2026.10.8",
+        "workspace_samples": 209,
+        "adapter_sha256": "57695a99d613133924726fd35bc711b64161bb056eb4f4b2711c973044135cea",
+        "model_support": "missing_model_evidence",
+        "installed_receipt_sha256": "b4501f7dc647e98f696a773cfb649a9bfa1300ac21dc15d30baa8dcc038c0674"
+      },
+      "opencode": {
+        "adapter": "0.1.0",
+        "eligible": false,
+        "events": [
+          7,
+          8
+        ],
+        "evidence": "checked",
+        "followup_duration_ms": 9825,
+        "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+        "late_response_to_followup_ms": 2272,
+        "late_response_transport": "disconnected",
+        "missing_core": [
+          "artifacts",
+          "model_configuration"
+        ],
+        "missing_faults": [
+          "wrong_model_rejected",
+          "approval_denied",
+          "approval_expired",
+          "approval_revoked",
+          "approval_replay_denied"
+        ],
+        "native_trace_sha256": "ffa0190d35ba76fd2593527de12700643b43de44994695120a03b2a200dd5b1a",
+        "release_sha256": "27d2c572f2dbc085597e450978235310e2176c4c976f7eb7f6345abd67024780",
+        "release_to_late_response_ms": 28790,
+        "reviewed_release_sha256": "94f3ec1de4eb6b95c31a05a1d6b8acb929fcc912e357b717beb7caadfc00cab1",
+        "stage": "preview",
+        "stop_guarantee": "process_tree",
+        "stop_to_terminal_ms": 2250,
+        "unverified_claims": [
+          "tool_approval",
+          "files"
+        ],
+        "version": "1.19.5",
+        "workspace_samples": 198,
+        "adapter_sha256": "6f8d4e7aa0e4c0fd228b953632a8a418ae15db68b4326a4fc0221a329d2dd43c",
+        "model_support": "missing_model_evidence",
+        "installed_receipt_sha256": "8148270b8566ba71362a19a357d7a5959605b594acef83c4e39b84587cf92749"
+      }
+    },
+    "eligible": 0,
+    "checks": "逐一复核前序非停止证据的来源。物理版本、镜像和适配器不变。三份新预览声明分别引用本次停止证明，专用容器进程树的可靠停止通过。隔离工作台实际导入后再次生成能力矩阵与模型支持矩阵。未发布正式版本。"
+  },
+  "limitations": [
+    "进程树保证只覆盖本次专用容器，不代表外部服务、工作区 VM、上游撤回或停止计费。未覆盖全部取消与自然终态竞态、停止失败及主机失联。",
+    "Hermes 在取消后遵守 300 秒原生会话租约。界面提示等待，本次未改变租约或缩短等待。",
+    "目录摘要是采样检查，独立的容器退出状态与写入者证明共同用于确认停止。",
+    "产物及跨成员权限、实际模型归属和各行所列故障仍待核对。仍为预览，未进入正式 180 项基线。"
+  ],
+  "private_evidence_sha256": {
+    "admitted.json": "bce43a2abd3c765d25bac033560d3c699dafc01895993749a3545f2efa4cf3e0",
+    "first-observe.py": "cc362b115592276cdfcea3b66b56c5c021a9b11607d3c3679d17e5aa9decfd33",
+    "first_attempt": "e6b641ed1b7e4e0271b87c98c90a086c798625e1fa7b7eee25ebdb94c9b552c4",
+    "inspect-journal.py": "3a74aa580d4851794d28cf9d2df7bf7a28e44ef965c727eeb5f3745c5a08942b",
+    "matrix.json": "fb62fbd0e30000b15bd32071e22246f31eb79aa3d2b25684ea30e1408ef08f2a",
+    "observe.py": "f6231fa9f60fd4a24dcfb32a84f5b15b40589848376ea568371edb57a10d8d4e",
+    "plan.json": "0a96c4a3fe42a5120c2b354e849b237491fbaad69b2d809d372bdc61924381f0",
+    "previous.json": "c6324462be4cc1c51f29be201fe6aa34c6c6d0f477bd5a5fd20cd677b7fb3a06",
+    "proof.json": "27bbbc014085d2e1ca1234a3d91a29355661b6938ce5889e9f6ef30073493245",
+    "provider.jsonl": "59d849c8f8babb3d6698d227e878906c79cb2bf613efd07483ebadcbbcac797d",
+    "relay.py": "1d4f3d38f0d1b28be37f778e3987e56cf575daf50aac603fe44b4cc290076be3",
+    "restore.json": "b86466b9bed31f3bc860ffad8be3348c3dbc1b19c554eed2363c1969bfeadeda",
+    "site.py": "d68ae575f1977b3370ba745377033d0f261541f17bba99a8880373b951daf9d3",
+    "start.py": "f66dd63de716bc7b4066ef113adfe3fd356697d183d5e2c321ff6db05805bd1f",
+    "support.json": "48e63127b008c7384dcaae9d355ee1f8796f4cf7f999d6bfb3ecb36e00500cab",
+    "target.id": "e75bb4d71e41685f5692808ea67adde93695efa2e8c374e3ad14ff1e01514478",
+    "summary.json": "29cf88d247c978f69dbf1f6e5c7aa8ed523c7df6a75a492256bd240b4fbebb9f",
+    "local_regression": "ca5607fcdd912e9a24ffdafca0c95538b2dc49c355a99ca05f3684339a7ecd8a"
+  },
+  "cleanup": {
+    "temporary_sites_removed": 2,
+    "containers_removed": 10,
+    "networks_removed": 2,
+    "loopback_tunnel_closed": true,
+    "temporary_apps_removed": 1,
+    "temporary_builds_removed": 1,
+    "daily_app_updated": false,
+    "permanent_service_updated": false
+  }
+}
