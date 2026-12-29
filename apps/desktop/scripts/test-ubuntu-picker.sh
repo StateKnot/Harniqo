@@ -22,13 +22,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Picker check failed at line $LINENO" >&2' ERR
 
-for mode in matched rejected wrong-rule cancelled; do
+for mode in matched wrong-trial wrong-rule cancelled; do
     echo "Installed report picker: $mode" >&2
     home=$work/$mode
     mkdir -p "$home/.profile-data"
     jq -e '.cases[] | select(.id=="redacted-experiment-audit").instance' "$fixtures" > "$home/report.json"
     jq -e --arg mode "$mode" '.cases[] | select(.id=="retained-trial-events").instance |
-        if $mode=="rejected" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
+        if $mode=="wrong-trial" then .trial_id="00000000-0000-4000-8000-000000000025" else . end' \
         "$fixtures" > "$home/trace.json"
     # Bind a public archive to the exact-text trial, without loading private data.
     jq -e --arg mode "$mode" --slurpfile audit "$home/report.json" '
@@ -78,9 +78,9 @@ for mode in matched rejected wrong-rule cancelled; do
           if .status!="passed" or .sourceCommit!=$source or .sourceDirty!=false then error("Build identity mismatch")
           elif .runtime.isPackaged!=true or .runtime.packageFormat!="deb" then error("Not the installed deb")
           elif .probe.userActionRequired!=true then error("Missing user action check")
-          elif .probe.localPicker!=(if $mode=="wrong-rule" then "rejected" else $mode end) then error("Expected \($mode), observed \(.probe.localPicker)")
-          else {source:.sourceCommit,selection:.probe.localPicker} end' > "$work/$mode.json"
+          elif .probe.localPicker!=(if $mode=="wrong-rule" or $mode=="wrong-trial" then "rejected" else $mode end) then error("Expected \($mode), observed \(.probe.localPicker)")
+          else {source:.sourceCommit,selection:$mode,observed:.probe.localPicker} end' > "$work/$mode.json"
 done
 # Keep Xvfb, window-manager and diagnostic output out of the machine receipt.
 jq -es 'if length==4 then . else error("Missing picker receipt") end' \
-    "$work/matched.json" "$work/rejected.json" "$work/wrong-rule.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json
+    "$work/matched.json" "$work/wrong-trial.json" "$work/wrong-rule.json" "$work/cancelled.json" > ci-evidence/desktop/ubuntu-picker.json

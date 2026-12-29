@@ -211,7 +211,12 @@ function ubuntuInstalled() {
   assert.deepEqual(submissions.incompatible, [{ revision:smoke.sourceCommit, phase:'version',
     posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0 }]);
   const picker = readJson(path.join(evidence, 'ubuntu-picker.json'));
-  assert.deepEqual(picker,['matched','rejected','wrong-rule','cancelled'].map(selection=>({source:smoke.sourceCommit,selection})));
+  assert.deepEqual(picker, [
+    { source:smoke.sourceCommit, selection:'matched', observed:'matched' },
+    { source:smoke.sourceCommit, selection:'wrong-trial', observed:'rejected' },
+    { source:smoke.sourceCommit, selection:'wrong-rule', observed:'rejected' },
+    { source:smoke.sourceCommit, selection:'cancelled', observed:'cancelled' },
+  ]);
   const matrix = readDrill('matrix');
   assert.deepEqual(matrix, [{ revision:smoke.sourceCommit, phase:'matrix',
     posts:0, lookups:0, commands:0, runs:0, events:0, jobs:0, holds:0,
