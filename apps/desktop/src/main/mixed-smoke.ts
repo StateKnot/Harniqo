@@ -6,6 +6,18 @@ import { SmokeFailure } from './policy';
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const digest = /^[a-f0-9]{64}$/u;
 
+export function localSite(env: NodeJS.ProcessEnv) {
+  return !!env.NODE_EXTRA_CA_CERTS && env.HARNIQO_SMOKE_LOGIN_ORIGIN === 'http://127.0.0.1:10056'
+    && env.HARNIQO_SMOKE_API_ORIGIN === 'https://127.0.0.1:10057'
+    && env.HARNIQO_SMOKE_LOGIN_ISSUER === 'https://127.0.0.1:10055/realms/company'
+    && env.HARNIQO_SMOKE_LOGIN_CLIENT_ID === 'company-native';
+}
+
+const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
+function offerHash(from:string,to:string,id:string) {
+  return createHash('sha256').update(JSON.stringify([from,to,id,summary])).digest('hex');
+}
+
 // Each invocation has one privilege. Only a separately confirmed, pinned
 // experiment may start. Reading a report cannot publish or submit work.
 export function mixedDrill(env:NodeJS.ProcessEnv) {
@@ -14,10 +26,13 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
   const [phase,native,plugin,pluginId,...ref]=value.split(':');
   const nativeId=env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
   const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
+  const handoff=phase==='offer' || phase==='accept' || phase==='trace';
   if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
-    (phase!=='save' && phase!=='start' && phase!=='read') || (phase==='save'?ref.length!==0:!source) ||
+    (!handoff && phase!=='save' && phase!=='start' && phase!=='read') || (phase==='save'||phase==='offer'?ref.length!==0:!source) ||
     !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
     !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
+    (handoff && (!localSite(env) || native!=='openclaw' || plugin!=='plugin-langgraph'
+      || (source && source.sha!==offerHash(nativeId,pluginId,source.id)))) ||
     Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
       (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_MIXED_DRILL' ||
        k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
@@ -213,7 +228,102 @@ export function checkedResults(rows:Row[],rates:string[][]) {
   });
 }
 
+// Each step runs in the installed window. Only the two send steps may
+// submit, and neither follows a Run from a different deployment.
+type HandoffStep='SOURCE'|'QUOTE'|'RECEIVE'|'TRACE';
+async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffStep,id:string,prompt:string,summary:string) {
+  const wait=async<T>(read:()=>T,ms=12000)=>{
+    const until=performance.now()+ms;
+    do {
+      const value=read();
+      if(value) return value;
+      await new Promise(resolve=>setTimeout(resolve,60));
+    } while(performance.now()<until);
+    throw Error();
+  };
+  const selected=()=>document.querySelector<HTMLSelectElement>('#harness-deployment')?.value;
+  const editor=()=>document.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  const section=()=>document.querySelector<HTMLElement>('.session-branches')!;
+  const change=(area:HTMLTextAreaElement,text:string)=>{
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,text);
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  const click=async(container:ParentNode,label:string)=>{
+    const button=await wait(()=>Array.from(container.querySelectorAll<HTMLButtonElement>('button:enabled'))
+      .find(b=>b.textContent?.trim()===label && b.checkVisibility()));
+    if(!navigator.userActivation.isActive) throw Error();
+    button.click();
+  };
+  const ready=async(run:string)=>wait(()=>selected()===pluginId && editor()?.value===summary &&
+    section()?.textContent?.includes(run) && section().textContent?.includes('OpenClaw → 插件 · langgraph') &&
+    !document.querySelector('.command-form input:checked') && document.querySelector('#harness-submit:enabled'));
+  const result=async(input:string,reply:string)=>{
+    const view=await wait(()=>document.querySelector<HTMLElement>(
+      '.workbench-run[data-run-state="succeeded"][data-run-read-state="loaded"]'),65000);
+    if(!view.dataset.runId || view.querySelector('.workbench-turn p')?.textContent!==input ||
+      view.querySelector('.workbench-reply p')?.textContent!==reply) throw Error();
+    return view;
+  };
+  if(selected()!==(!source?nativeId:pluginId) || editor()?.value!=='') throw Error();
+  if(step==='QUOTE') {
+    const view=await result(prompt,'24');
+    if(view.dataset.runId!==id) throw Error();
+    await click(view,'选择交接目标');
+    const form=await wait(()=>document.querySelector<HTMLElement>('.branch-create'));
+    const choice=form.querySelector('select')!,area=form.querySelector('textarea')!;
+    if(form.querySelector('bdi')?.textContent!==id || area.value || form.querySelector('input:checked')
+      || !Array.from(choice.options).some(o=>o.value===pluginId && !o.disabled && o.textContent?.includes('插件 · langgraph'))) throw Error();
+    choice.value=pluginId;
+    choice.dispatchEvent(new Event('change',{bubbles:true}));
+    await click(form,'将回复填入摘要');
+    await wait(()=>area.value==='24');
+    change(area,area.value+summary.slice(2));
+    if(choice.value!==pluginId || form.querySelector('input:checked')) throw Error();
+    await click(form,'预留并打开交接');
+    await ready(id);
+    return id;
+  }
+  if(step==='TRACE') {
+    const view=await result(summary,'25');
+    await click(section(),'会话分支');
+    const row=await wait(()=>Array.from(section().querySelectorAll('.branch-row')).find(r=>r.textContent?.includes(id)));
+    await click(row,'打开交接');
+    await wait(()=>section().querySelector('details')?.textContent?.includes(summary) && section().textContent?.includes('已下发'));
+    if(editor().value || document.querySelector('#harness-submit:enabled')) throw Error();
+    return view.dataset.runId!;
+  }
+  if(document.querySelector('[data-history-run-id]')) throw Error();
+  if(step==='SOURCE') {
+    change(editor(),prompt);
+    await wait(()=>editor().value===prompt && document.querySelector('#harness-submit:enabled'));
+  } else {
+    await click(section(),'打开待发送交接');
+    await ready(id);
+  }
+  await click(editor().form!,'下发指令');
+  const view=step==='SOURCE'?await result(prompt,'24'):await result(summary,'25');
+  return view.dataset.runId!;
+}
+
 export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
+  if(fixture.phase==='offer'||fixture.phase==='accept'||fixture.phase==='trace') {
+    const phase=fixture.phase;
+    const check=async(step:HandoffStep,id=''):Promise<string>=>{
+      try {
+        const args=JSON.stringify([fixture,step,id,prompt,summary]);
+        const run=await window.webContents.executeJavaScript('('+exerciseHandoff.toString()+')(...'+args+')',true);
+        if(!uuid.test(run)) throw Error();
+        return run;
+      } catch {throw new SmokeFailure('HARNESS_HANDOFF_'+step);}
+    };
+    if(phase==='offer') {
+      const id=await check('SOURCE');
+      await check('QUOTE',id);
+      return {phase,id,sha:offerHash(fixture.nativeId,fixture.pluginId,id)};
+    }
+    const id=fixture.source!.id;
+    return {phase,id,run:await check(phase==='accept'?'RECEIVE':'TRACE',id)};
+  }
   const step=async(action:Step,index=0)=>{
     try {
       const args=JSON.stringify([fixture,action,index,prompt]);

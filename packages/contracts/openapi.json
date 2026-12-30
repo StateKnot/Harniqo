@@ -11884,6 +11884,23 @@
           }
         ]
       },
+      "WorkbenchHarnessId": {
+        "anyOf": [
+          {
+            "enum": [
+              "hermes",
+              "openclaw",
+              "opencode",
+              "octop"
+            ]
+          },
+          {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^plugin-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+          }
+        ]
+      },
       "WorkbenchDeploymentTarget": {
         "type": "object",
         "properties": {
@@ -11896,21 +11913,7 @@
             "maxLength": 128
           },
           "harness": {
-            "anyOf": [
-              {
-                "enum": [
-                  "hermes",
-                  "openclaw",
-                  "opencode",
-                  "octop"
-                ]
-              },
-              {
-                "type": "string",
-                "maxLength": 48,
-                "pattern": "^plugin-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
-              }
-            ]
+            "$ref": "#/components/schemas/WorkbenchHarnessId"
           },
           "organization_id": {
             "$ref": "#/components/schemas/Identifier"
@@ -14748,20 +14751,10 @@
             ]
           },
           "source_harness": {
-            "enum": [
-              "hermes",
-              "openclaw",
-              "opencode",
-              "octop"
-            ]
+            "$ref": "#/components/schemas/WorkbenchHarnessId"
           },
           "target_harness": {
-            "enum": [
-              "hermes",
-              "openclaw",
-              "opencode",
-              "octop"
-            ]
+            "$ref": "#/components/schemas/WorkbenchHarnessId"
           },
           "reserved_fresh": {
             "type": "boolean"

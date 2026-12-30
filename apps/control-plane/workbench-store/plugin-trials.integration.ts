@@ -68,18 +68,23 @@ export type MixedDesktopPhase={project:string} & (
   |{id:string;command:{sha256:string;revision:number;action:'start'}}
   |{id:string;prompt:string;branches:string[]}
 );
-export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvironment,runnerUrl:URL,
-  client?:((phase:MixedDesktopPhase)=>Promise<void>)|InstalledPair) {
-  const desktop=typeof client==='function'?client:undefined;
-  const installed=typeof client==='object'?client:undefined;
-  const plugin=installed?.plugin??testPlugin;
-  const {organizationId:org,principalId,bearer,other,http}=env;
+export async function publishPluginPair(owner:Kysely<unknown>,env:DedicatedEnvironment,plugin:InstalledPair['plugin']|typeof testPlugin) {
   const native=targetFixture(env),external=targetFixture(env);
   const project=native.projectId;
   external.b.projectId=external.projectId=project;
   external.b.budgetPolicyId=native.b.budgetPolicyId;
   await publishTarget(owner,env,native,{harness:'openclaw',approval:false});
   await publishTarget(owner,env,external,{harness:plugin,external:true,sharedProject:true});
+  return {native,external,project};
+}
+
+export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvironment,runnerUrl:URL,
+  client?:((phase:MixedDesktopPhase)=>Promise<void>)|InstalledPair) {
+  const desktop=typeof client==='function'?client:undefined;
+  const installed=typeof client==='object'?client:undefined;
+  const plugin=installed?.plugin??testPlugin;
+  const {organizationId:org,principalId,bearer,other,http}=env;
+  const {native,external,project}=await publishPluginPair(owner,env,plugin);
   const {manageRuntime}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
   const db=new Client({connectionString:env.ownerUrl.href});
   await db.connect();

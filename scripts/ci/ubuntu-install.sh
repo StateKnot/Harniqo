@@ -47,7 +47,10 @@ xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app"
     HARNIQO_TEST_CHROME="$(command -v google-chrome)"
     "$HARNIQO_TEST_CHROME" --version
     if [[ ${HARNIQO_TEST_MIXED_PROGRAMS:-} == true ]]; then
-        xvfb-run -a bash scripts/qualification/installed-mixed.sh "$app" "$deb" "$receipt" "$out/ubuntu-mixed.json"
+        HARNIQO_TEST_HANDOFF_PROGRAMS=false xvfb-run -a bash scripts/qualification/installed-mixed.sh "$app" "$deb" "$receipt" "$out/ubuntu-mixed.json"
+    fi
+    if [[ ${HARNIQO_TEST_HANDOFF_PROGRAMS:-} == true ]]; then
+        xvfb-run -a bash scripts/qualification/installed-mixed.sh "$app" "$deb" "$receipt" "$out/ubuntu-handoff.json"
     fi
     # Use temporary loopback realms only. The first two receipts also bind
     # the installed ASAR to the exact package downloaded from the test repo.

@@ -7,7 +7,7 @@ import { labels, diagnostics } from './deployment-preparations';
 
 type Props = {
   root: HarnessDeployment; targets: HarnessDeployment[]; branch?: SessionBranch;
-  runId?: string; disabled: boolean; dirty: boolean; chosen: RequiredCapability[];
+  runId?: string; reply?: string; disabled: boolean; dirty: boolean; chosen: RequiredCapability[];
   select: (id: string, sessionId?: string, request?: BranchRequest, key?: string) => Promise<string | undefined>;
   message: (code: string) => string;
 };
@@ -50,7 +50,9 @@ function Directory({ root, branch, select, disabled, message }: Props) {
   </div>;
 }
 
-function Creator({ root, targets, runId, select, disabled, message, chosen }: Props & {runId: string}) {
+const summaryLimit = 8192;
+
+function Creator({ root, targets, runId, reply, select, disabled, message, chosen }: Props & {runId: string}) {
   const candidates = targets.filter(item => item.projectId === root.projectId);
   function reason(item: HarnessDeployment) {
     if (item.canSubmit === false) return '暂不可下发';
@@ -61,6 +63,8 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
   const [destination, setDestination] = useState(() => reason(root) ? candidates.find(item => !reason(item))?.id ?? '' : root.id);
   const [includePrompt, setIncludePrompt] = useState(false);
   const [summary, setSummary] = useState('');
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const excess = summary.length - summaryLimit;
   const [files, setFiles] = useState<BranchFile[]>();
   const [checked, setChecked] = useState<string[]>([]);
   const [issue, setIssue] = useState<string>();
@@ -79,11 +83,11 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
     return () => { active = false; };
   }, [runId]);
   async function create() {
-    if (disabled || !target || !checks.ready || !files) return;
-    const input = { deploymentId: target.id, rootSessionId: target.sessionId, runId, includePrompt, summary, fileIds: checked, ...(reserve ? { reserveFresh: true as const } : {}) };
+    if (disabled || !eligible || !checks.ready || !files || excess > 0) return;
+    const input = { deploymentId: eligible.id, rootSessionId: eligible.sessionId, runId, includePrompt, summary, fileIds: checked, ...(reserve ? { reserveFresh: true as const } : {}) };
     const body = JSON.stringify(input);
     if (last.current?.body !== body) last.current = { body, key: window.crypto.randomUUID() };
-    setIssue(await select(target.id, undefined, input, last.current.key));
+    setIssue(await select(eligible.id, undefined, input, last.current.key));
   }
   return <div className="branch-create">
     <p>来源运行 <bdi>{runId}</bdi></p>
@@ -106,9 +110,18 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
     </>}
     <label><input type="checkbox" checked={includePrompt} disabled={disabled}
       onChange={e => setIncludePrompt(e.currentTarget.checked)}/> 带入来源指令</label>
+    {reply && <div>
+      <button type="button" disabled={disabled || !!summary} onClick={() => {
+        setSummary(reply);
+        editor.current?.focus();
+      }}>将回复填入摘要</button>
+      <small>可编辑后再交接。请核对内容，移除不需要发给目标的部分。</small>
+    </div>}
     <label>交接摘要（可选）
-      <textarea rows={3} maxLength={8192} value={summary} disabled={disabled} onChange={e => setSummary(e.currentTarget.value)}/>
+      <textarea ref={editor} rows={3} maxLength={summaryLimit} value={summary} disabled={disabled}
+        aria-invalid={excess > 0} onChange={e => setSummary(e.currentTarget.value)}/>
     </label>
+    {excess > 0 && <p role="alert">摘要超出 {excess} 个字符，请精简到 {summaryLimit} 个字符以内再交接。</p>}
     {files?.map(file => <label key={file.id}>
       <input type="checkbox" disabled={disabled || (!checks.canAttach && !checked.includes(file.id))} checked={checked.includes(file.id)}
         onChange={e => setChecked(e.currentTarget.checked ? [...checked, file.id] : checked.filter(id => id !== file.id))}/>
@@ -116,7 +129,7 @@ function Creator({ root, targets, runId, select, disabled, message, chosen }: Pr
     </label>)}
     {!!files?.length && checks.data?.ok && !checks.canAttach && <p>该目标不支持传递文件。</p>}
     {issue && <p role="alert">{message(issue)}{last.current && ' 若回执未确认，可原样重试或查看目标部署的分支列表。'}</p>}
-    <button type="button" onClick={() => void create()} disabled={disabled || !checks.ready || !files}>{reserve ? '预留并打开交接' : '创建并打开分支'}</button>
+    <button type="button" onClick={() => void create()} disabled={disabled || !eligible || !checks.ready || !files || excess > 0}>{reserve ? '预留并打开交接' : '创建并打开分支'}</button>
   </div>;
 }
 

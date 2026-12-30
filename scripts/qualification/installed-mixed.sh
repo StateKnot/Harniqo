@@ -57,16 +57,16 @@ for i in {1..120}; do
   sleep 1
 done
 grep -qx OPENCLAW_MIXED_READY "$work/gateway.log"
-echo "Starting installed experiment with isolated OpenClaw and LangGraph"
+echo "Starting installed client with isolated OpenClaw and LangGraph"
 if ! bash deploy/identity/qualify-keycloak.sh bash -ec '
   export NODE_EXTRA_CA_CERTS="$HARNIQO_TEST_CA"
   exec node --test apps/control-plane/workbench-routes.integration.ts
 ' >"$work/route.log" 2>&1; then
   # Never upload browser, worker, gateway or identity provider logs.
-  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_0-9]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read)|mixed trials [a-z_]+/[a-z_]+|mixed gateway stopped' "$work/route.log" | tail -25 >&2 || true
+  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_0-9]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read|offer|accept|trace)|mixed trials [a-z_]+/[a-z_]+|mixed gateway stopped' "$work/route.log" | tail -25 >&2 || true
   exit 1
 fi
 docker logs "$gateway" >"$work/gateway.log" 2>&1
 [[ $(grep -cx OPENCLAW_MIXED_INFERENCE "$work/gateway.log") == 1 ]]
 test -s "$HARNIQO_TEST_MIXED_RESULT"
-echo "Installed experiment and both model request checks passed"
+echo "Installed client and both model request checks passed"

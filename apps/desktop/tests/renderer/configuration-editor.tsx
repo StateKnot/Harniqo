@@ -1807,6 +1807,7 @@ async function jumpTimeline() {
 
 async function branchSession(reserve = false, refused = false) {
   const tree = createRoot(root);
+  const reply = reserve ? '长'.repeat(8192)+'末尾' : '原回复';
   const child = crypto.randomUUID(), source = crypto.randomUUID(), file = crypto.randomUUID(), target = crypto.randomUUID();
   const current = { organizationId, id:deploymentId, projectId, sessionId, name:'Hermes', harness:'hermes' as const, canUpload:true };
   const destination = { ...current, id:target, sessionId:reserve ? child : crypto.randomUUID(), name:reserve ? 'OpenCode' : 'Hermes B',
@@ -1836,7 +1837,7 @@ async function branchSession(reserve = false, refused = false) {
       ? [{id:source,sessionId,state:refused?'failed':'succeeded',acceptedAt:new Date().toISOString(),promptPreview:'原指令'}] : []}),
     followHarnessRun:async id=>({ok:true,run:refused && id===source
       ? {id,deploymentId,state:'failed',prompt:'原指令',recovery:{category:'continuation',canRerun:false}}
-      : {id,deploymentId,state:'succeeded',prompt:'原指令',reply:'原回复'}}),
+      : {id,deploymentId,state:'succeeded',prompt:'原指令',reply}}),
     readBranchInputs:async()=>({ok:true,files:[{id:file,name:'仅带入此文件',sizeBytes:9},{id:crypto.randomUUID(),name:'不带入',sizeBytes:8}]}),
     createSessionBranch:async input=>{
       if (!!input.reserveFresh!==reserve || input.deploymentId!==target || input.rootSessionId!==destination.sessionId || input.runId!==source
@@ -1885,7 +1886,7 @@ async function branchSession(reserve = false, refused = false) {
     click('选择交接目标');
     await until('refusal opens handoff',()=>!!root.querySelector('.branch-create'));
     click('选择交接目标');
-  } else click('创建分支或切换 Harness');
+  } else click(reserve ? '选择交接目标' : '创建分支或切换 Harness');
   await until('loaded input descriptors',()=>textIncludes('仅带入此文件'));
   if (sent.length || creations || root.querySelector('.branch-create input:checked')) throw Error('implicit handoff');
   if (root.querySelector('.branch-create')!.textContent.includes('Foreign')) throw Error('foreign project offered');
@@ -1914,12 +1915,22 @@ async function branchSession(reserve = false, refused = false) {
     click('刷新目标能力');
   }
   await until('target verified for file transfer',()=>!checks[1]!.disabled);
+  const area = root.querySelector<HTMLTextAreaElement>('.branch-create textarea')!;
+  if (area.value || (refused && textIncludes('将回复填入摘要'))) throw Error('unexpected source content');
+  if (!refused) {
+    click('将回复填入摘要');
+    await until('selected reply remains editable',()=>area.value===reply && document.activeElement===area);
+    if (sent.length || creations || checks[0]!.checked || checks[1]!.checked || enabled('将回复填入摘要')) {
+      throw Error('quoting sent a command, attached inputs or enabled overwrite');
+    }
+    if (reserve && (enabled('预留并打开交接') || !textIncludes('超出 2 个字符'))) throw Error('long reply was clipped or accepted');
+  }
   checks[0]!.click();
   checks[1]!.click();
-  const area = root.querySelector<HTMLTextAreaElement>('.branch-create textarea')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,'交接');
   area.dispatchEvent(new Event('input',{bubbles:true}));
-  await until('edited summary',()=>area.value==='交接');
+  await until('edited summary',()=>area.value==='交接' && enabled(reserve ? '预留并打开交接' : '创建并打开分支'));
+  if (enabled('将回复填入摘要')) throw Error('edited summary can be overwritten');
   click(reserve ? '预留并打开交接' : '创建并打开分支');
   const canSend = () => root.querySelector<HTMLButtonElement>('#harness-submit')?.disabled===false;
   if (reserve) await until('fresh session',()=>textIncludes(child) && textIncludes('Hermes → OpenCode') && !textIncludes('返回主会话'));

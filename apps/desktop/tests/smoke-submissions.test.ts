@@ -50,6 +50,28 @@ test('mixed desktop drill pins distinct native and plugin deployments and binds 
     assert.throws(()=>drill('save:'+pair,extra));
 });
 
+test('text handoff requires the disposable site and pins the source Run, draft and two deployments across launches',()=>{
+  const native=randomUUID(),plugin=randomUUID(),id=randomUUID();
+  const pair=['openclaw','plugin-langgraph',plugin].join(':');
+  const sha=createHash('sha256').update(JSON.stringify([native,plugin,id,'24\n\nRecheck 17 + 8. Reply with digits only.'])).digest('hex');
+  const drill=(value:string,extra={})=>mixedDrill({
+    HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:native,
+    NODE_EXTRA_CA_CERTS:'test.pem',HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
+    HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
+    HARNIQO_SMOKE_LOGIN_ISSUER:'https://127.0.0.1:10055/realms/company',HARNIQO_SMOKE_MIXED_DRILL:value,...extra,
+  });
+  assert.equal(drill('offer:'+pair)?.phase,'offer');
+  assert.throws(()=>drill('offer:'+pair,{HARNIQO_SMOKE_API_ORIGIN:'https://other.example'}));
+  assert.throws(()=>drill('offer:'+pair+':'+id+':'+sha));
+  for(const phase of ['accept','trace']) {
+    const value=[phase,pair,id,sha].join(':');
+    assert.deepEqual(drill(value)?.source,{id,sha});
+    for(const bad of [phase+':'+pair,value.replace(id,randomUUID()),value.replace(plugin,randomUUID()),
+      value.replace(sha,'0'.repeat(64)),value.replace('langgraph','different')]) assert.throws(()=>drill(bad));
+    assert.throws(()=>drill(value,{HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()}));
+  }
+});
+
 test('only a pinned input submission can suggest a native picker directory', () => {
   const sha256 = 'a'.repeat(64);
   const env = { HARNIQO_SMOKE: '1', HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(),

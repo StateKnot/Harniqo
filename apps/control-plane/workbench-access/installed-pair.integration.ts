@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {sql,type Kysely} from 'kysely';
 import {createControlPlane} from '../discovery.ts';
 import {loadWorkbench} from '../workbench-runtime.ts';
-import {verifyPluginTrials} from '../workbench-store/plugin-trials.integration.ts';
+import {publishPluginPair,verifyPluginTrials} from '../workbench-store/plugin-trials.integration.ts';
 import type {DedicatedEnvironment,targetFixture} from '../workbench-worker/dedicated-fixture.integration.ts';
 import {drivePrograms} from '../workbench-worker/installed-programs.integration.ts';
 
@@ -61,8 +61,15 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
   let roots:[Target,Target],plan:Plan;
   const phases:string[]=[];
   let recovery:Awaited<ReturnType<typeof drivePrograms>>|undefined;
+  const startClient=async(phase:string,native:Target,plugin:Target,ref?:Plan)=>{
+    console.info('mixed phase '+phase);
+    const dial=[phase,'openclaw','plugin-langgraph',plugin.deployment];
+    if(ref) dial.push(ref.id,ref.sha);
+    const dir=await mkdtemp(join(temp,'desktop-'));
+    return launchInstalled({app,browser,dir,timeout:110000,deploymentId:native.deployment,
+      drill:{HARNIQO_SMOKE_MIXED_DRILL:dial.join(':')}});
+  };
   const launch=async(step:'save'|Step)=>{
-    console.info('mixed phase '+step);
     const phase=step==='shortage'?'start':step;
     const [native,plugin]=roots;
     // Interactive directory only. Both independent trial bindings must be
@@ -72,11 +79,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
         WHERE project_id=${root.projectId} AND runtime_instance_id=${root.b.runtimeInstanceId}`.execute(owner);
       assert.equal(updated.numAffectedRows,1n);
     }
-    const dial=[phase,'openclaw','plugin-langgraph',plugin.deployment];
-    if(phase!=='save') dial.push(plan.id,plan.sha);
-    const dir=await mkdtemp(join(temp,'desktop-'));
-    const {code,result}=await launchInstalled({app,browser,dir,timeout:110000,deploymentId:native.deployment,
-      drill:{HARNIQO_SMOKE_MIXED_DRILL:dial.join(':')}});
+    const {code,result}=await startClient(phase,native,plugin,phase==='save'?undefined:plan);
     phases.push(step);
     if(step==='shortage') {
       assert.equal(code,1);
@@ -121,6 +124,47 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       VALUES (${issuer},${subject},${organizationId},${principalId})`.execute(owner);
     await discovery.listen({host:'127.0.0.1',port:10056});
     await secure.listen({host:'127.0.0.1',port:10057});
+    if(process.env.HARNIQO_TEST_HANDOFF_PROGRAMS==='true') {
+      const {native,external,project}=await publishPluginPair(owner,env,'plugin-langgraph');
+      const prompt='Return the sum of 17 and 8 as digits.';
+      const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
+      let source:Plan|undefined,target:string|undefined;
+      recovery=await drivePrograms(env,manifest,native,external,prompt,async()=>{
+        for(const phase of ['offer','accept','trace']) {
+          const {code,result}=await startClient(phase,native,external,source);
+          assert.equal(code,0,/^\w+$/.test(result.error)?result.error:'HARNESS_HANDOFF_CLIENT');
+          assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
+            runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
+              deploymentId:phase==='offer'?native.deployment:external.deployment,directSubmissions:phase==='trace'?0:1,mixed:{phase}}}});
+          const receipt=result.probe.workbench.mixed;
+          if(phase==='offer') {
+            source={id:receipt.id,sha:hash(JSON.stringify([native.deployment,external.deployment,receipt.id,summary]))};
+            assert.equal(receipt.sha,source.sha);
+          } else {
+            assert.equal(receipt.id,source!.id);
+            if(phase==='accept') target=receipt.run;
+            else assert.equal(receipt.run,target);
+          }
+          assert.equal(count('/branches'),1);
+          assert.equal(count('/runs'),phase==='offer'?1:2);
+          phases.push(phase);
+        }
+      },summary);
+      assert.notEqual(native.b.workspaceId,external.b.workspaceId);
+      const {rows}=await sql`SELECT r.id,r.session_id,r.prompt,r.output_text,r.state FROM harniqo.runs r
+        WHERE r.project_id=${project} ORDER BY r.accepted_at`.execute(owner);
+      assert.deepEqual(rows,[
+        {id:source!.id,session_id:native.sid,prompt,output_text:'24',state:'succeeded'},
+        {id:target,session_id:external.sid,prompt:summary,output_text:'25',state:'succeeded'}]);
+      const history=await sql`SELECT session_id,source_run_id,summary,include_prompt,transfer_snapshot_id
+        FROM harniqo.session_branches WHERE project_id=${project}`.execute(owner);
+      assert.deepEqual(history.rows,[{session_id:external.sid,source_run_id:source!.id,summary,include_prompt:false,transfer_snapshot_id:null}]);
+      assert.equal(count('/execution'),0);
+      await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({revision,...evidence,phases,
+        commands:count('/runs'),reservations:count('/branches'),recovery,programs:['openclaw','plugin-langgraph'],
+        model:'scripted-local',matched:[1,1],replies:['24','25'],reopened:true})+'\n',{mode:0o600,flag:'wx'});
+      return;
+    }
     await verifyPluginTrials(owner,env,runnerUrl,{
       plugin:'plugin-langgraph',manifestSha:hash(JSON.stringify(manifest)),
       save:async(a,b)=>{roots=[a,b];await launch('save');return plan;},

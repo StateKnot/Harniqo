@@ -8,7 +8,7 @@ import { APP_URL, SmokeFailure } from './policy';
 import { inspectMatrix } from './matrix-smoke';
 import { inspectOrders } from './orders-smoke';
 import { inspectComparison } from './comparison-smoke';
-import { inspectMixed, mixedDrill } from './mixed-smoke';
+import { inspectMixed, mixedDrill, localSite } from './mixed-smoke';
 
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -181,13 +181,6 @@ export function bindSmokeSession(active: Session, transport: typeof fetch) {
     return fetch(url, {...init, redirect:'error'});
   });
   return submissions.observe(transport);
-}
-
-function localSite(env: NodeJS.ProcessEnv) {
-  return !!env.NODE_EXTRA_CA_CERTS && env.HARNIQO_SMOKE_LOGIN_ORIGIN === 'http://127.0.0.1:10056'
-    && env.HARNIQO_SMOKE_API_ORIGIN === 'https://127.0.0.1:10057'
-    && env.HARNIQO_SMOKE_LOGIN_ISSUER === 'https://127.0.0.1:10055/realms/company'
-    && env.HARNIQO_SMOKE_LOGIN_CLIENT_ID === 'company-native';
 }
 
 export function usesReceiptSite(env: NodeJS.ProcessEnv) {
@@ -770,9 +763,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   if (mixed) {
     if (!catalog.deployments.includes(mixed.pluginId)) throw new SmokeFailure('HARNESS_MIXED_CATALOG_MISMATCH');
-    await openHistory(window, selected);
+    const opened = mixed.phase === 'accept' || mixed.phase === 'trace' ? mixed.pluginId : selected;
+    await openHistory(window, opened);
+    if (mixed.phase === 'offer' || mixed.phase === 'accept') submissions.allowTurn();
     const result = await inspectMixed(window, mixed);
-    return {deploymentId:selected, directSubmissions:submissions.count(), mixed:result};
+    return {deploymentId:opened, directSubmissions:submissions.count(), mixed:result};
   }
   if (comparison) {
     if (catalog.deployments.length !== 3 || !Object.values(comparison.targets).every(id => catalog.deployments!.includes(id))) {

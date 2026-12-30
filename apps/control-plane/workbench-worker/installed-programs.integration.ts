@@ -68,7 +68,7 @@ function gatewayRelay(id:string) {
 }
 
 export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
-  native:Target,plugin:Target,prompt:string,run:()=>Promise<void>) {
+  native:Target,plugin:Target,prompt:string,run:()=>Promise<void>,pluginPrompt=prompt) {
   const ocToken=process.env.HARNIQO_TEST_OC_TOKEN!;
   assert.match(ocToken,/^[0-9a-f]{64}$/);
   const container=process.env.HARNIQO_TEST_OC_CONTAINER!;
@@ -96,7 +96,7 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
     const last=input.messages?.at(-1);
     const matched=req.url==='/v1/chat/completions' && req.method==='POST' &&
       req.headers.authorization==='Bearer '+apiKey && input.model===model &&
-      last?.role==='user' && last.content===prompt;
+      last?.role==='user' && last.content===pluginPrompt;
     requests.push(matched);
     if(matched && requests.length===1) {
       // The SDK has received the instruction, but cannot have an answer yet.

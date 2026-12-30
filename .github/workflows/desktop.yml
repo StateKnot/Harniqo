@@ -12,6 +12,10 @@ on:
         description: Run the installed OpenClaw and LangGraph experiment on Ubuntu only
         type: boolean
         default: false
+      ubuntu_handoff:
+        description: Verify an installed OpenClaw to LangGraph handoff across three logins on Ubuntu
+        type: boolean
+        default: false
       windows_msix:
         description: Build and unpack a test-signed Windows MSIX only
         type: boolean
@@ -64,7 +68,7 @@ jobs:
       # Windows Server is build/launch evidence, not Windows 11 installation.
       matrix:
         include: >-
-          ${{ fromJSON(inputs.ubuntu_mixed &&
+          ${{ fromJSON((inputs.ubuntu_mixed || inputs.ubuntu_handoff) &&
           '[{"os":"ubuntu-24.04","platform":"linux","arch":"x64"}]' || '[
           {"os":"ubuntu-24.04","platform":"linux","arch":"x64"},
           {"os":"windows-2025","platform":"win32","arch":"x64"},
@@ -180,6 +184,7 @@ jobs:
         env:
           HARNIQO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           HARNIQO_TEST_MIXED_PROGRAMS: ${{ inputs.ubuntu_mixed }}
+          HARNIQO_TEST_HANDOFF_PROGRAMS: ${{ inputs.ubuntu_handoff }}
         run: |
           df -h .
           sudo -n apt-get install --no-install-recommends -y apparmor apt-utils desktop-file-utils xdg-utils xdotool python3-pil tesseract-ocr tesseract-ocr-eng
