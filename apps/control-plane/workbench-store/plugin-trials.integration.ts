@@ -185,7 +185,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
         await withOpenClawBranch(env,a,async (gateway,restart)=>{
           await waitFor(async()=>Number((await db.query(`SELECT count(*) FROM harniqo.hermes_execution_bindings
             WHERE runtime_instance_id=ANY($1) AND ready_until>now()`,[[a.b.runtimeInstanceId,b.b.runtimeInstanceId]])).rows[0].count)===2,'ready');
-          if(!desktop && a===nativeSlot) {
+          if(a===nativeSlot) {
             // Hold the first real exchange in the disposable route database
             // until its activation has been ACKed and its worker replaced.
             await db.query("ALTER TABLE harniqo.harbor_exchanges ALTER COLUMN due SET DEFAULT 'infinity'");
