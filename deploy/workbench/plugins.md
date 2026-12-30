@@ -4,6 +4,14 @@ Harniqo 在预览分支提供四个原生驱动和两类外部插件。服务端
 
 原生驱动保留各自的会话、工具、文件和停止语义。外部插件 v1 只声明 `new_session`，用于单轮文本任务。每个账号和部署使用独立上游资源。让另一个人使用时重新分配独立实例、凭据、目录和会话。切勿将同一上游会话跨项目复用。需要附件、审批、强停止、原生续聊、精确计费或记忆隔离的任务不能据此通过准入。对比或批测还需要独立的候选配置、容量和对应证据。
 
+## 在桌面端确认接入
+
+平台运维先[登记专属部署](#从现有服务注册一个部署)。项目维护者在 **部署与管理 → 项目部署管理** 选择标有 **待接入** 的部署。按部署 ID 核对同名服务，再确认插件名、服务版本、适配器、许可、镜像摘要、固定版本 ID 和使用范围。上游地址、令牌和模型密钥留在提供方。
+
+1. 执行节点核对服务身份后，点 **确认接入**。未就绪时，先让提供方核对连接器和 Worker，点 **刷新运行状态**。版本或能力不符合项目要求时，界面会显示原因。普通的 **恢复接单** 不能完成首次确认。
+2. 如遇网络中断，刷新后查看状态。仍显示 **重新确认接入** 时可继续，客户端沿用原操作编号。显示 **已接入** 后，已绑定本人且服务就绪的部署可以点 **前往指令**。有未发送的草稿时先处理草稿。为其他成员确认接入不会授予自己下发权限。
+3. 确认接入本身不运行任务。在 **指令** 页核对当前目标，输入文本并点 **下发指令**，在同一页查看状态和回复。连接器在线只表明执行链路就绪，实际模型调用须另行核对。
+
 ## 把已完成的回复交给另一个 Harness
 
 例如，让 OpenClaw 给出初稿，再请 LangGraph 复核。管理员需先应用控制面迁移 `148-plugin-handoff.sql`，在同一项目注册一个独立、未执行过任务的目标部署。目标插件须有有效的发行版本、`new_session` 能力和可下发权限。比较与评测专用的工作区不出现在交接列表中。
@@ -72,7 +80,7 @@ WebArena、OSWorld、τ-bench、AgentBench、AgentCompass、MASEval、Kensa、Pa
 
 ## 直接运行 SDK 或 Letta Code
 
-没有现成服务时，可在独立、非 root 的 Linux 提供方沙箱运行 [SDK 入口](sdk-provider.mjs)。它使用上表 13 个 SDK 和 Letta Code 的本地后端，生成同一个插件 ID 的单轮 JSON 清单。按部署选择原有服务清单或生成的清单。清单和提供方的接口必须匹配，修改清单后重新计算摘要。
+没有现成服务时，可在独立、非 root 的 Linux 提供方沙箱运行 [SDK 入口](sdk-provider.mjs)。它使用上表 13 个 SDK 和 Letta Code 的本地后端，为同一个插件 ID 生成 `1.1.0` 的 `process` 清单。例如 LangGraph 的 Agent Server 使用 `plugins/langgraph.json`，预构建 Agent 通过下方命令生成专属清单。两条路径使用不同接口。修改清单后重新计算摘要。
 
 1. 每个部署准备单独的空工作区、HOME、依赖和受限网络。把 Harniqo 源码挂载为只读，工作目录设为任务工作区。根据[实测版本](../../docs/operations/m401-installed-plugins-2026-12-30.json)和[对应入口的导入项](sdk/)固定该部署的依赖。Mastra 需要在模块可解析位置安装 `@mastra/core` 和 `@ai-sdk/openai-compatible`。Letta 需要 PATH 中的 `letta`。Python 入口使用 PATH 中的 `python3`。
 2. 由提供方注入 `OPENAI_MODEL_NAME`、`OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。使用该部署专属的模型访问权限。连接器令牌另以 0600 私有文件挂载。机密不得写到清单或镜像中。
@@ -122,11 +130,11 @@ node deploy/workbench/bootstrap.mjs "$private" "$root/seed.json"
 
 ```sh
 node deploy/workbench/bootstrap.mjs "$private" runtime import "$private/catalog/release.json"
-node deploy/workbench/bootstrap.mjs "$private" runtime connect-external "$org" "$project" "$session" "$revision" "$release"
+node deploy/workbench/bootstrap.mjs "$private" runtime stage-external "$org" "$project" "$session" "$revision" "$release"
 HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/main.ts
 ```
 
-6. 在另一个进程执行 `node deploy/workbench/plugin.mjs publish "$root" "$targets"`。确认 Worker 已获得目标、健康租约有效、项目准入已恢复，再刷新桌面工作台。更新或回滚要新建部署并切换，保留旧账本。禁止将账本迁移到其他账号。
+6. 在另一个进程执行 `node deploy/workbench/plugin.mjs publish "$root" "$targets"`。确认 Worker 已获得目标、健康租约有效、项目准入已恢复。迁移 149 的 `stage-external` 会在登记时暂停该部署接单。项目维护者在[桌面端确认接入](#在桌面端确认接入)后才能下发。原先由平台运维直接登记的部署保留其接单策略。更新或回滚要新建部署并切换，保留旧账本。禁止将账本迁移到其他账号。
 
 ## 插件参与对比与实验
 
@@ -170,7 +178,7 @@ HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/
 
 1. 按[升级流程](upgrade.md)完成数据库迁移 147，同步升级控制面与 Worker，完成上面的交互部署。核对提供方实际模型、端点、计算资源、网络、参数及权限，按 [ComparisonProfile](runtime-catalog.md#single-task-comparison-profiles-m5-01) 准备 `$profile_file`。插件 v1 只允许 `memory_policy=disabled` 及 `tool_policy={"read_inputs":false,"write_output":"disabled","clarify":false}`。外部服务也必须落实这些限制。无法核实就保留交互用途。
 2. 为新实例创建独立私有目录 `$slot`，使用绝对路径。按交互部署的文件布局准备独立服务、可写卷、账本、服务令牌和两张新的连接器与 Worker 证书。使用单独的上游地址和连接器端口。`plugin.json` 与 `$root` 逐字节相同。`seed-input.json` 沿用原账号、项目和配置，只为 `sessionId`、`workspaceId`、`runtimeInstanceId`、`inputSnapshotId` 生成新 UUID。不同地址和证书不能单独证明上游已隔离，需核实实际进程和存储边界。
-3. 在暂停准入期间执行。首次固定交互部署配置后，后续实例可沿用同一份配置。每个新目录只执行一次 `connect`。对该目录跳过交互部署的 seed 导入和 `connect-external`，使用专用登记命令。
+3. 在暂停准入期间执行。首次固定交互部署配置后，后续实例可沿用同一份配置。每个新目录只执行一次 `connect`。对该目录跳过交互部署的 seed 导入和 `stage-external` 或 `connect-external`，使用专用登记命令。
 
 ```sh
 node deploy/workbench/bootstrap.mjs "$private" runtime pin-comparison \
@@ -193,6 +201,13 @@ node deploy/workbench/plugin.mjs publish "$slot" "$targets"
 ## 进程型提供方
 
 ### 连接器中断后查看原结果
+
+复验历史单轮记录时，按当时实际使用的提供方选择升级路径。以下 21 个入口涉及新版进程协议，需在各自的新部署核对连接和回执。Dify、SOAT 和 TrueForge 仍按各自的服务接口核对。腾讯与 OAO 暂无成功的单轮记录。
+
+| 部署入口 | 插件 ID 去掉 `plugin-` 前缀 |
+| --- | --- |
+| 由 `sdk-provider.mjs` 生成清单 | ag2、agent-framework、aider、autogen、copaw、crewai、haystack、langgraph、letta、mastra、openhands、semantic-kernel、strands、trpc-agent |
+| 使用 `plugins/<id>.json` 并启动 CLI 提供方 | cline、dsh、goose、kilo-code、openharness、openworkbuddy、pi |
 
 使用 1.1.0 的 CLI 模板或本版 SDK 生成的清单时，`protocol` 为 `process`。在 **任务中心** 打开原任务。若显示“核对中”，保留运行中的提供方并恢复原连接器及其状态目录。控制面会继续查询同一条记录。已成功的回复可在原任务和实验报告中查看。请勿重发指令或清空目录。
 

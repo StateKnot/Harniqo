@@ -100,13 +100,17 @@ For OpenCode, follow the [provider-side enrollment steps](opencode.md#connect-an
 
 1. Seed a new personal deployment and Session with no Runs, VM route, managed configuration options or legacy link. Keep submissions paused until registration and readiness checks finish.
 2. Import the verified release with `profile=external` and `integration_mode=external_native`. Use the catalog release UUID for `release` and the deployment revision UUID for `revision`.
-3. Bind the Session before opening admission.
+3. After migration 149, stage the exact release before opening admission. The first registration returns `connection_pending: true` and leaves this deployment paused.
 
 ```sh
-node deploy/workbench/bootstrap.mjs "$private" runtime connect-external "$org" "$project" "$session" "$revision" "$release"
+node deploy/workbench/bootstrap.mjs "$private" runtime stage-external "$org" "$project" "$session" "$revision" "$release"
 ```
 
-An identical registration returns the existing pin. A replacement needs a new deployment. In **项目部署管理**, confirm **外部服务连接**, the pinned release, the deployment revision and a ready target before resuming. Readiness reflects the binding, Worker heartbeat and catalog. It does not certify upstream availability. A manager can pause new Harniqo Runs and refresh the drain counts. This grants no authority to provision, reconfigure, upgrade or shut down provider services. Stopping a specific Run is subject to its own authorization and the connector's reported guarantee. Strong stop, VM memory and managed MCP tools are unavailable for this profile.
+In **部署与管理 → 项目部署管理**, a project manager selects **待接入**, verifies the release, deployment revision and assigned account, then chooses **确认接入**. The platform rechecks the pinned release, Worker heartbeat, member grant and capabilities. Only the assigned member can use **前往指令**. Send a separate Run to verify the upstream model.
+
+An identical registration returns the current pin and pending state without changing admission. The existing operator command `connect-external` registers a fresh deployment directly and preserves its admission policy. It cannot activate a pending registration. A replacement needs a new deployment.
+
+A manager can pause new Harniqo Runs and refresh the drain counts. The provider retains authority to provision, reconfigure, upgrade or shut down the service. Stopping a specific Run is subject to its own authorization and the connector's reported guarantee. Strong stop, VM memory and managed MCP tools are unavailable for this profile.
 
 ## Match deployments and set requirements
 

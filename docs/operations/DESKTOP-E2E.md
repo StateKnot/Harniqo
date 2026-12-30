@@ -54,10 +54,11 @@ Ubuntu 安装作业另用 [公开契约样例](../../packages/contracts/fixtures
 
 ## Ubuntu 安装版的回复交接
 
-对待验提交手动运行 **Desktop native build**，只选 `ubuntu_handoff`。在一次性 Ubuntu 主机上安装工程包。三个独立的桌面进程分别通过浏览器登录同一测试账号。按 [操作步骤](../../deploy/workbench/plugins.md#把已完成的回复交给另一个-harness) 核对以下结果。
+对待验提交手动运行 **Desktop native build**，只选 `ubuntu_handoff`。在一次性 Ubuntu 主机上安装工程包。四个独立的桌面进程分别通过浏览器登录同一测试账号。按[确认接入](../../deploy/workbench/plugins.md#在桌面端确认接入)和[回复交接](../../deploy/workbench/plugins.md#把已完成的回复交给另一个-harness)核对以下结果。
 
 | 阶段 | 窗口与服务端必须同时满足的条件 |
 | --- | --- |
+| `connect` | 管理员看到待接入的 LangGraph，核对发行版本后确认，进入该部署空白指令页。服务端只收到一次接单变更，操作者和版本与预期相同，尚无 Run 或交接。 |
 | `offer` | OpenClaw 收到算式并显示受控答案 24。用户明确引用回复、补充复核指令，预留 LangGraph 的独立会话。来源指令与文件未选中。此时只有一条 Run。 |
 | `accept` | 重新登录后打开待发送交接，逐字核对摘要，确认下发。连接器在回复前中断，重启后原 Run 完成，窗口显示 25。 |
 | `trace` | 再次登录，打开同一目标 Run 和交接记录，核对来源、摘要与已下发状态。累计两条指令、一次预留，无重发。 |

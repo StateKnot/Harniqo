@@ -98,6 +98,16 @@ Use **任务与审批** for task search, tool approvals and questions, **对比�
 for comparisons and experiments, and **部署与管理** for deployments, team and
 runtime information. **指令** returns to the target selectors.
 
+### Connect a registered external Harness
+
+After an operator [stages the deployment](../../deploy/workbench/runtime-catalog.md), open
+**部署与管理 → 项目部署管理**, select the row marked **待接入** and check the
+assigned account, release, adapter and readiness. A project manager can click
+**确认接入** to allow new work. This does not submit a Run. When the binding
+belongs to your account, choose **前往指令**, check the selected deployment,
+type a task and click **下发指令**. The reply and status appear in the same
+workspace. Text plugins run individual instructions with no implicit history.
+
 ## Recover a submission
 
 If the desktop closes before it can read the Run, sign back in to the same

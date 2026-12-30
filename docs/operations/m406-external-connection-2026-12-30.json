@@ -1,0 +1,169 @@
+{
+  "date_utc": "2026-12-30",
+  "tasks": {
+    "M4-06": "IMPLEMENTED",
+    "M4-01": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "qualification_passed": false,
+  "source": {
+    "activation": "6e2c60ac9a3346183211d06e7e41e2183229d278",
+    "migration": "149-external-connection.sql"
+  },
+  "local": {
+    "platform": "macOS 26.6.2 arm64, Node 24.22.1, disposable PostgreSQL, loopback fixtures",
+    "contracts": {
+      "status": "passed",
+      "positive_fixtures": 301,
+      "negative_fixtures": 350,
+      "transition_cases": 15
+    },
+    "desktopUnit": {
+      "passed": 252,
+      "failed": 0,
+      "skipped": 0,
+      "firstAttempt": "248 passed. Four login and consent callback tests blocked by the sandbox passed when the suite could bind loopback."
+    },
+    "typecheck": [
+      "control plane",
+      "desktop main",
+      "desktop renderer",
+      "desktop tests"
+    ],
+    "server": [
+      "Existing operator registration remains compatible",
+      "Pending registration never opens admission on retry",
+      "Missing grant, revoked grant on replay and cross-project requests rejected",
+      "Offline and expired worker leases rejected",
+      "Required tool approval unsupported by text plugin",
+      "Plain resume, wrong release, stale revision and inconsistent replay rejected",
+      "Concurrent matching confirmations return the same receipt",
+      "Member may submit after activation",
+      "Mixed candidate and independent grading regression with controlled upstream"
+    ],
+    "renderer": [
+      "Pending deployment selectable while offline with activation disabled",
+      "Ready pin explicitly confirmed",
+      "Unknown receipt retried with same key",
+      "Open command view requires a separate action"
+    ],
+    "limits": "The local HTTP test controls the worker lease and uses synthetic targets. It cannot verify a live provider."
+  },
+  "catalog": {
+    "baseline": "m401-installed-plugins-2026-12-30.json",
+    "baselineRevision": "21533f5e1933c6c4a2ba1c39f7c0651bb88c2a4e",
+    "ids": 26,
+    "priorInstalledTurns": 24,
+    "changedTemplateFiles": 13,
+    "processRecheckRequired": 21,
+    "scope": "Current template IDs matched against historical records. SDK entries generate a manifest independently of the static example. No new live-model turn is counted.",
+    "providersByPath": {
+      "sdk": [
+        "ag2",
+        "agent-framework",
+        "aider",
+        "autogen",
+        "copaw",
+        "crewai",
+        "haystack",
+        "langgraph",
+        "letta",
+        "mastra",
+        "openhands",
+        "semantic-kernel",
+        "strands",
+        "trpc-agent"
+      ],
+      "cli": [
+        "cline",
+        "dsh",
+        "goose",
+        "kilo-code",
+        "openharness",
+        "openworkbuddy",
+        "pi"
+      ],
+      "api": [
+        "dify",
+        "soat",
+        "trueforge"
+      ],
+      "pending": [
+        "oao",
+        "tencent-harness"
+      ]
+    }
+  },
+  "site": {
+    "changed": false,
+    "reason": "Both SSH paths and platform discovery unavailable. The longer SSH attempt closed before login."
+  },
+  "remaining": [
+    "Upgrade the designated site and verify each provider identity, installed task, reply and durable record with its approved upstream",
+    "Tencent authentication and a configured OAO service deferred",
+    "Verify real mixed trials in separate workspaces with independent grading and 180-Trial capacity",
+    "Cross-platform signed releases, real multi-member recovery, upgrade and rollback acceptance remain open"
+  ],
+  "installed": {
+    "job": "https://github.com/StateKnot/Harniqo/actions/runs/52833572363/job/163549162047",
+    "platform": "Ubuntu 24.04 x64, disposable hosted runner, test-signed DEB, Xvfb, four browser logins with test OIDC",
+    "workflow": "desktop.yml / workflow_dispatch / ubuntu_handoff",
+    "programs": {
+      "OpenClaw": "2026.10.8",
+      "LangGraph": "1.3.6"
+    },
+    "scope": "Real programs and packaged UI with a synthetic preview release and controlled loopback model. The test intentionally provides a wrong answer followed by a correction. No private provider, live model or VM grading is asserted.",
+    "artifact": {
+      "id": 18276051876,
+      "name": "desktop-linux-x64-6e2c60ac9a3346183211d06e7e41e2183229d278",
+      "digest": "sha256:1d30a5d93ef159a370b39332049b18a116c65c0f42068b60a7dc6493d88fdb12",
+      "created_at": "2026-12-30T20:34:24Z"
+    },
+    "receipt": {
+      "revision": "6e2c60ac9a3346183211d06e7e41e2183229d278",
+      "installerSha256": "5a612419f2e2cac4835e2d8e58ce3c84d6a076226c549427667178834eaefc01",
+      "asarSha256": "22855ab8c24eb08475a2ed8f3a08268bbfa23ea6cf0b5521d876f7ef4138d526",
+      "phases": [
+        "connect",
+        "offer",
+        "accept",
+        "trace"
+      ],
+      "confirmedConnections": 1,
+      "commands": 2,
+      "reservations": 1,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 1
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        1
+      ],
+      "replies": [
+        "24",
+        "25"
+      ],
+      "reopened": true
+    },
+    "checked": [
+      "Manager confirmed only the pinned release through the installed UI and opened the assigned blank composer",
+      "One PUT, one matching admission receipt, no Run or reservation during activation",
+      "Explicit text-only handoff from OpenClaw into the activated plugin",
+      "One model request per program with connector restart during LangGraph execution",
+      "Reopened source, target reply and handoff status matched persisted data",
+      "Modified DEB and modified InRelease rejected"
+    ],
+    "purged": true
+  }
+}
