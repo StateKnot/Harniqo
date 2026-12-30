@@ -544,7 +544,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
         <button type="button" onClick={()=>{select(selected.filter((_,i)=>chosen[i]));reset();}}>移除失效候选</button>
       </div>}
       {options.map(t=><label key={t.id}>
-        <input type="checkbox" checked={chosen.includes(t)} disabled={!!missing||(sessions.length>=16&&!chosen.includes(t))}
+        <input type="checkbox" value={t.id} checked={chosen.includes(t)} disabled={!!missing||(sessions.length>=16&&!chosen.includes(t))}
           onChange={e=>select(e.currentTarget.checked?[...selected,{id:t.id,sessionId:t.sessionId}]:selected.filter(p=>p.id!==t.id))}/>
         {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {harnessLabel(t.harness)}
       </label>)}

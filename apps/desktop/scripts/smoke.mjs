@@ -57,6 +57,7 @@ try {
   const harness = process.env.HARNIQO_SMOKE_HARNESS_PROMPT !== undefined
     || process.env.HARNIQO_SMOKE_HARNESS_RESTORE_RUN_ID !== undefined;
   const timeout = process.env.HARNIQO_SMOKE_COMPARISON_DRILL ? 560000
+    : process.env.HARNIQO_SMOKE_MIXED_DRILL ? 110000
   : process.env.HARNIQO_SMOKE_HERMES_DRILL?.startsWith('cancel-') ? 560000
     : process.env.HARNIQO_SMOKE_HARNESS_INPUT ? 320000
     : process.env.HARNIQO_SMOKE_HERMES_DRILL || process.env.HARNIQO_SMOKE_STOP_DRILL

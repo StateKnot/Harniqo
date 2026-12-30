@@ -6,6 +6,49 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { checkOrderRates } from '../src/main/orders-smoke';
+import { checkedResults, mixedDrill } from '../src/main/mixed-smoke';
+
+test('independently scored replies require distinct receipts, original output hashes and correct named rates',()=>{
+  const rows=['24','25'].map((answer,i)=>({
+    answer,passed:i===1,trial:randomUUID(),attempt:randomUUID(),grade:randomUUID(),run:randomUUID(),
+    name:'same · '+i,harness:i?'plugin-example':'openclaw',archive:String(i).repeat(64),
+    output:createHash('sha256').update(answer).digest('hex'),
+  }));
+  const rates=['全部','same · 0','same · 1'].flatMap((name,i)=>['首次','最终'].map(stage=>{
+    const metric=['1 / 2 · 50%','0 / 1 · 0%','1 / 1 · 100%'][i]!;
+    return [name+' · '+stage,metric,metric,i?'1 / 1 · 100%':'2 / 2 · 100%'];
+  }));
+  const result=checkedResults(rows,rates);
+  assert.deepEqual(result.map(r=>r.passed),[false,true]);
+  assert.ok(result.every(r=>!('answer' in r)&&!('name' in r)));
+  const [first,second]=[rows[0]!,rows[1]!];
+  for(const key of ['run','trial','attempt','grade','archive','output'] as const)
+    assert.throws(()=>checkedResults([first,{...second,[key]:first[key]}],rates));
+  assert.throws(()=>checkedResults(rows,rates.slice(0,2)));
+  assert.throws(()=>checkedResults(rows.toReversed(),rates));
+  assert.throws(()=>checkedResults([first,{...second,answer:'24',output:first.output}],rates));
+  assert.doesNotThrow(()=>checkedResults([{...first,answer:'25',passed:true,output:second.output},second],
+    rates.map(([name,,,full])=>[name!,full!,full!,full!])));
+});
+
+test('mixed desktop drill pins distinct native and plugin deployments and binds restart to the saved manifest',()=>{
+  const native=randomUUID(),plugin=randomUUID(),id=randomUUID(),sha='a'.repeat(64);
+  const pair=['octop','plugin-my-agent',plugin].join(':');
+  const env={HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:native};
+  const drill=(value:string,extra={})=>mixedDrill({...env,HARNIQO_SMOKE_MIXED_DRILL:value,...extra});
+  assert.equal(mixedDrill({}),undefined);
+  assert.equal(drill('save:'+pair)?.nativeId,native);
+  for(const phase of ['start','read']){
+    assert.deepEqual(drill([phase,pair,id,sha].join(':'))?.source,{id,sha});
+    for(const bad of ['',':'+id,':'+id+':wrong',':'+id+':'+sha+':more']) assert.throws(()=>drill(phase+':'+pair+bad));
+  }
+  for(const bad of [pair+':'+id+':'+sha,pair.replace(plugin,native),pair.replace('octop','unknown'),
+    pair.replace('octop','plugin-another'),pair.replace('plugin-my-agent','hermes'),pair.replace(plugin,'bad')])
+    assert.throws(()=>drill('save:'+bad));
+  for(const extra of [{HARNIQO_SMOKE_EXPECT_PACKAGED:'0'},{HARNIQO_SMOKE_HARNESS_PROMPT:'custom'},
+    {HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED:'1'},{HARNIQO_SMOKE_RECEIPT_DRILL:'live'}])
+    assert.throws(()=>drill('save:'+pair,extra));
+});
 
 test('only a pinned input submission can suggest a native picker directory', () => {
   const sha256 = 'a'.repeat(64);

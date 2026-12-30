@@ -8,6 +8,7 @@ import browser from './dataset-browser.json';
 import code from './dataset-code.json';
 import documents from './dataset-documents.json';
 import starter from './dataset-starter.json';
+import text from './dataset-text.json';
 
 type Props={targets?:HarnessDeployment[];errorMessage:(code:string)=>string};
 type PickerProps=Props & {chooseProject?:()=>void;refreshDisabled?:boolean};
@@ -134,7 +135,9 @@ function ProjectDatasets({project,errorMessage,refresh,targets=[]}:{project:Eval
       targets={targets} errorMessage={errorMessage} denied={refresh}/>}
     {project.can_publish && <fieldset disabled={busy}>
       <legend>导入并发布任务集</legend>
-      <p>可直接使用 20 项自编任务，或导入 UTF-8 JSON 文件（最多 1 MiB）。同名修改将创建新版本。请勿填写凭据。</p>
+      <p>选择示例或导入 UTF-8 JSON 文件（最多 1 MiB）。同名修改将创建新版本。请勿填写凭据。</p>
+      <button type="button" onClick={()=>edit(JSON.stringify(text,null,2))}>载入单题纯文本示例</button>
+      <p>适合对比原生 Harness 和插件。无需附件，按回复文本独立评分。发布后选择部署，将重复次数设为 1，每个候选只运行一次。</p>
       <button type="button" onClick={()=>edit(JSON.stringify(starter,null,2))}>载入 20 项示例</button>
       <button type="button" onClick={()=>edit(JSON.stringify(documents,null,2))}>载入 4 项文件与办公文档示例</button>
       <p>示例覆盖 CSV、Excel、Word 和 PowerPoint。按顺序填写检查项，所有检查通过才计为通过。规则和预期值仅用于独立评分。</p>

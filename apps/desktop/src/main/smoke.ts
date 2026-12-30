@@ -8,6 +8,7 @@ import { APP_URL, SmokeFailure } from './policy';
 import { inspectMatrix } from './matrix-smoke';
 import { inspectOrders } from './orders-smoke';
 import { inspectComparison } from './comparison-smoke';
+import { inspectMixed, mixedDrill } from './mixed-smoke';
 
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -190,7 +191,7 @@ function localSite(env: NodeJS.ProcessEnv) {
 }
 
 export function usesReceiptSite(env: NodeJS.ProcessEnv) {
-  return !!receiptDrill(env) || (localSite(env) && comparisonDrill(env)?.tag === 'starter20');
+  return !!receiptDrill(env) || (localSite(env) && (comparisonDrill(env)?.tag === 'starter20' || !!mixedDrill(env)));
 }
 
 export function receiptDrill(env: NodeJS.ProcessEnv) {
@@ -207,6 +208,7 @@ export function receiptDrill(env: NodeJS.ProcessEnv) {
 
 export function nativeSmokeTimeout(env: NodeJS.ProcessEnv) {
   return env.HARNIQO_SMOKE_COMPARISON_DRILL ? 550_000
+    : env.HARNIQO_SMOKE_MIXED_DRILL ? 100_000
     : env['HARNIQO_SMOKE_HERMES_DRILL']?.startsWith('cancel-') ? 550_000
     : env['HARNIQO_SMOKE_HARNESS_INPUT'] ? 310_000
     : env['HARNIQO_SMOKE_HERMES_DRILL'] || env['HARNIQO_SMOKE_STOP_DRILL']
@@ -460,6 +462,7 @@ async function inspectPlatformProbe(window: BrowserWindow) {
   const unconfiguredOrigin = process.env['HARNIQO_SMOKE_UNCONFIGURED_DISCOVERY_ORIGIN'];
   const loginOrigin = process.env['HARNIQO_SMOKE_LOGIN_ORIGIN'];
   const harnessRequested = receiptDrill(process.env) !== undefined || process.env.HARNIQO_SMOKE_COMPARISON_DRILL !== undefined
+    || mixedDrill(process.env) !== undefined
     || process.env['HARNIQO_SMOKE_HARNESS_PROMPT'] !== undefined
     || process.env['HARNIQO_SMOKE_HERMES_DRILL'] !== undefined
     || process.env['HARNIQO_SMOKE_STOP_DRILL'] !== undefined
@@ -627,6 +630,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   const receipt = receiptDrill(process.env);
   const fixture = inputDrill(process.env);
   const comparison = comparisonDrill(process.env);
+  const mixed = mixedDrill(process.env);
   const drill = nativeDrill(process.env);
   const prompt = drill?.prompt ?? process.env['HARNIQO_SMOKE_HARNESS_PROMPT'];
   const expected = drill?.expected ?? process.env['HARNIQO_SMOKE_HARNESS_EXPECT_REPLY'];
@@ -649,7 +653,7 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
   }
   if (switches !== undefined && (!deploymentId || !prompt || exitAfterAccept || expectDenied || restoredId !== undefined
     || followupPrompt !== undefined || followupExpected !== undefined)) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
-  if (!receipt && !comparison && prompt === undefined && restoredId === undefined && !expectDenied) {
+  if (!receipt && !comparison && !mixed && prompt === undefined && restoredId === undefined && !expectDenied) {
     if (expected !== undefined || followupPrompt !== undefined || followupExpected !== undefined
       || exitAfterAccept || olderId !== undefined || olderExpected !== undefined || exerciseReconnect) {
       throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
@@ -763,6 +767,12 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     if (receipt==='version' ? observed!=='upgrade_required' : receipt==='submit' ? observed!=='unconfirmed' : !uuid.test(observed))
       throw new SmokeFailure('RECEIPT_VIEW_MISMATCH');
     return {deploymentId:selected,receipt,observed,submittedRuns:submissions.count()};
+  }
+  if (mixed) {
+    if (!catalog.deployments.includes(mixed.pluginId)) throw new SmokeFailure('HARNESS_MIXED_CATALOG_MISMATCH');
+    await openHistory(window, selected);
+    const result = await inspectMixed(window, mixed);
+    return {deploymentId:selected, directSubmissions:submissions.count(), mixed:result};
   }
   if (comparison) {
     if (catalog.deployments.length !== 3 || !Object.values(comparison.targets).every(id => catalog.deployments!.includes(id))) {

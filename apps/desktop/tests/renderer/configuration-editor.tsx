@@ -4104,6 +4104,13 @@ async function configureDatasets() {
   root.querySelector<HTMLElement>('.datasets > summary')!.click();
   await until('empty dataset page',()=>textIncludes('项目还没有已发布的任务集'));
   const publish=()=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent==='发布任务集 v1');
+  click('载入单题纯文本示例');
+  await until('single text example',()=>!!root.querySelector('textarea')?.value.includes('Mixed text'));
+  const textSample=JSON.parse(root.querySelector('textarea')!.value);
+  const [task]=textSample.tasks;
+  if(!textSample.confidential || textSample.tasks.length!==1 || task.files.length || task.require_approval ||
+    task.prompt!=='Return the sum of 17 and 8 as digits.' || task.verifier.kind!=='exact_text' ||
+    task.verifier.expected!=='25') throw Error('text-only task');
   click('载入模型评审示例');
   await until('judge example',()=>!!root.querySelector('textarea')?.value.includes('"rubric"'));
   click('载入浏览器预约示例');
@@ -4365,7 +4372,7 @@ async function configureDatasets() {
     && textIncludes(execution.items.find(t=>t.retry)!.retry!.first_attempt_id));
   click('查看试验待办');
   const retried=execution.items.find(t=>t.retry)!;
-  const trialLabel='试验 4 · 候选 2 · Service B · octop · 第 1 次重复 · 重试';
+  const trialLabel='试验 4 · 候选 2 · Service B · Octop · 第 1 次重复 · 重试';
   await until('trial approval on retry attempt',()=>!!document.activeElement?.matches('[aria-label="工具审批"] article')
     && document.activeElement.textContent.includes('重试后待写入的报告')
     && document.activeElement.textContent.includes(trialLabel));

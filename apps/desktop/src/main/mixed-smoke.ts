@@ -1,0 +1,197 @@
+import { createHash } from 'node:crypto';
+import type { BrowserWindow } from 'electron';
+import { harnessLabel, isHarness, isPluginHarness } from '@harniqo/client/harness-id';
+import { SmokeFailure } from './policy';
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
+const digest = /^[a-f0-9]{64}$/u;
+
+// Each invocation has one privilege. Only a separately confirmed, pinned
+// experiment may start. Reading a report cannot publish or submit work.
+export function mixedDrill(env:NodeJS.ProcessEnv) {
+  const value=env.HARNIQO_SMOKE_MIXED_DRILL;
+  if(value===undefined) return;
+  const [phase,native,plugin,pluginId,...ref]=value.split(':');
+  const nativeId=env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
+  const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
+  if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
+    (phase!=='save' && phase!=='start' && phase!=='read') || (phase==='save'?ref.length!==0:!source) ||
+    !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
+    !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
+    Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
+      (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_MIXED_DRILL' ||
+       k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
+       k==='HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  return {phase,nativeId,pluginId,source,targets:[
+    {id:nativeId,harness:native,label:harnessLabel(native)},
+    {id:pluginId,harness:plugin,label:harnessLabel(plugin)},
+  ]};
+}
+
+type Fixture=NonNullable<ReturnType<typeof mixedDrill>>;
+type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'REPLY';
+const prompt='Return the sum of 17 and 8 as digits.';
+
+// Serialized into the installed renderer. Exercise the visible controls and
+// their normal IPC handlers. Do not call a second API to fill missing results.
+async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:string) {
+  const wait=async<T>(read:()=>T)=>{
+    const until=performance.now()+15000;
+    do {
+      const value=read();
+      if(value) return value;
+      await new Promise(resolve=>setTimeout(resolve,75));
+    } while(performance.now()<until);
+    throw Error();
+  };
+  const panel=await wait(()=>document.querySelector<HTMLDetailsElement>('details.datasets'));
+  if(!panel.open) panel.querySelector('summary')!.click();
+  const all=(root:ParentNode,query:string)=>Array.from(root.querySelectorAll<HTMLElement>(query));
+  const click=async(label:string,root:ParentNode=panel)=>{
+    const button=await wait(()=>all(root,'button:enabled').find(b=>b.textContent?.trim()===label));
+    if(!navigator.userActivation.isActive) throw Error();
+    button.click();
+  };
+  if(step==='PREVIEW') {
+    await wait(()=>panel.querySelector(':scope > .comparison-history'));
+    await click('载入单题纯文本示例');
+    const input=await wait(()=>panel.querySelector<HTMLTextAreaElement>(':scope > fieldset textarea')?.value);
+    const data=JSON.parse(input),task=data.tasks[0];
+    if(data.name!=='Mixed text'||data.license!=='MIT'||!data.confidential||data.tasks.length!==1||
+      task.prompt!==prompt||task.id!=='sum'||task.files.length||task.require_approval||
+      task.verifier.kind!=='exact_text'||task.verifier.expected!=='25') throw Error();
+    await click('校验并预览');
+    return;
+  }
+  if(step==='PUBLISH') {
+    const preview=await wait(()=>panel.querySelector(':scope > fieldset > section'));
+    if(!preview.textContent?.includes('Mixed text · v1 · 1 项') || !preview.textContent.includes('保密，仅维护者可预览')
+      || preview.querySelector('pre')?.textContent!==prompt) throw Error();
+    if(preview.textContent.includes('打开已发布版本 v1')) {
+      await click('打开已发布版本 v1',preview);
+    } else {
+      if(!panel.textContent?.includes('项目还没有已发布的任务集。')) throw Error();
+      preview.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      await click('发布任务集 v1',preview);
+    }
+    return;
+  }
+  if(step==='PLAN') {
+    const form=await wait(()=>panel.querySelector('.experiment-editor > fieldset'));
+    if(form.querySelector('input:checked') || form.querySelector('select')!.value!=='exploratory') throw Error();
+    for(const {id,label} of targets) {
+      const input=form.querySelector<HTMLInputElement>('input[type=checkbox][value="'+id+'"]:enabled');
+      if(!input?.parentElement?.textContent?.endsWith(' · '+label)) throw Error();
+      input.click();
+    }
+    const repeat=all(form,'input[type=number]').find(e=>e.parentElement?.textContent?.includes('重复次数'))!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(repeat,'1');
+    repeat.dispatchEvent(new Event('input',{bubbles:true}));
+    await click('预检实验');
+    return;
+  }
+  if(step==='OPEN') {
+    await click('查看项目实验');
+    const button=await wait(()=>all(panel,'button:enabled').find(b=>b.textContent?.endsWith(' · 可执行 2/2 · '+source!.id)));
+    button.click();
+    return;
+  }
+  const plan=await wait(()=>panel.querySelector('.experiment-matrix'));
+  const summary=plan.textContent!;
+  const pins=all(plan,':scope > details > details > pre').map(p=>JSON.parse(p.textContent!));
+  const id=summary.match(/实验 ID · ([a-f0-9-]{36})/u)?.[1];
+  const sha=summary.match(/清单 SHA-256 · ([a-f0-9]{64})/u)?.[1];
+  if(!id || !sha || (source && (id!==source.id || sha!==source.sha))
+    || !summary.includes('Mixed text · v1 · 探索实验') || !summary.includes('1 项任务 × 2 个候选 × 1 次重复，共 2 项试验')
+    || !summary.includes('可执行 2 · 不兼容 0 · 要求审批 0') || !summary.includes('未启用自动重试')
+    || !summary.includes('最大并发 1 /') || !summary.includes('实验最多 2 次运行')
+    || pins.length!==2 || targets.some((t,i)=>pins[i].harness!==t.harness || pins[i].deployment_id!==t.id)) throw Error();
+  if(step==='SAVE') {
+    await click('确认保存实验');
+    await wait(()=>panel.textContent?.includes('已保存实验清单 · '+id));
+    return {id,sha};
+  }
+  const progress=()=>panel.querySelector('.experiment-execution')?.textContent;
+  if(step==='START') {
+    await click('启动实验');
+    await wait(()=>progress()?.includes('将按清单派发 2 项试验'));
+    await click('确认启动实验');
+    await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''));
+    return {id,sha};
+  }
+  if(step==='REPORT') {
+    await wait(()=>progress()?.includes('执行结束 · 计划 2 · 运行成功 2') &&
+      progress()?.includes('评分异常 0 · 待出分 0 · 缺少评分 0'));
+    await click('查看实验报告');
+    const rates=await wait(()=>panel.querySelector('table[aria-label="首次与最终结果"]'));
+    return all(rates,'tbody tr').map(r=>all(r,'th,td').slice(0,4).map(c=>c.textContent));
+  }
+  const rows=all(panel,'table[aria-label="报告试验明细"] > tbody');
+  if(rows.length!==2) throw Error();
+  const row=rows[index]!;
+  const name=pins[index].name+' · '+targets[index]!.label;
+  const cells=all(row,':scope > tr:first-child > td').map(c=>c.textContent);
+  if(cells[1]!=='sum / '+name+' / 1') throw Error();
+  await click('查看试验 '+(index+1),row);
+  const view=await wait(()=>all(row,'summary').find(s=>s.textContent==='指令与回复'));
+  view.click();
+  const [task,answer]=all(view.parentElement!,'pre').map(e=>e.textContent);
+  if(task!==prompt || !answer || answer==='暂无文本回复') throw Error();
+  const passed=answer.trim()==='25';
+  const label=passed?'评分通过':'任务未通过';
+  if(cells[2]!==label || cells[3]!==label || cells[4]!== (passed?'交付已核验':'未计入交付')) throw Error();
+  const texts=(root:ParentNode)=>all(root,'p').map(e=>e.textContent!);
+  const get=(root:ParentNode,prefix:string)=>texts(root).find(p=>p.startsWith(prefix))?.slice(prefix.length);
+  const detail=row.querySelector('.report-detail')!;
+  const grade=get(detail,'主评分 · ');
+  if(!grade?.startsWith(passed?'通过 · 1 分 · ':'未通过 · 0 分 · ')) throw Error();
+  await click('查看评分证据',detail);
+  const file=await wait(()=>detail.querySelector('.verification-file > div'));
+  if(file.querySelector('strong')?.textContent!=='归档已核对 · '+Number(passed)+' 分') throw Error();
+  const attempt=get(detail,'首次 Attempt · ');
+  const trial=get(detail,'试验 ID · ');
+  if(get(file,'试验 ID · ')!==trial || get(file,'候选执行 ID · ')!==attempt || get(file,'清单 SHA-256 · ')!==sha)
+    throw Error();
+  return {name,harness:pins[index].harness,passed,answer,trial,attempt,run:get(detail,'Run · '),
+    grade:grade.split(' · ').at(-1),archive:get(file,'归档 SHA-256 · '),output:get(file,'回复 SHA-256 · ')};
+}
+
+type Row={name:string;harness:string;passed:boolean;answer:string;trial:string;attempt:string;run:string;
+  grade:string;archive:string;output:string};
+
+export function checkedResults(rows:Row[],rates:string[][]) {
+  if(rows.length!==2 || !['trial','attempt','run','grade','archive'].every(k=>{
+    const values=rows.map(row=>row[k as keyof Row]);
+    return values[0]!==values[1] && values.every(v=>typeof v==='string' && (k==='archive'?digest:uuid).test(v));
+  })) throw new SmokeFailure('HARNESS_MIXED_BINDING');
+  const expected=['全部',...rows.map(row=>row.name)].flatMap((name,i)=>{
+    const total=i?1:2;
+    const passed=i?Number(rows[i-1]!.passed):rows.filter(row=>row.passed).length;
+    const metric=passed+' / '+total+' · '+(100*passed/total)+'%';
+    return ['首次','最终'].map(stage=>[name+' · '+stage,metric,metric,total+' / '+total+' · 100%']);
+  });
+  if(JSON.stringify(rates)!==JSON.stringify(expected)) throw new SmokeFailure('HARNESS_MIXED_RATES');
+  return rows.map(({answer,name,...record})=>{
+    if(createHash('sha256').update(answer).digest('hex')!==record.output || record.passed!==(answer.trim()==='25'))
+      throw new SmokeFailure('HARNESS_MIXED_OUTPUT');
+    return record;
+  });
+}
+
+export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
+  const step=async(action:Step,index=0)=>{
+    try {
+      const args=JSON.stringify([fixture,action,index,prompt]);
+      return await window.webContents.executeJavaScript('('+exercise.toString()+')(...'+args+')',true);
+    } catch { throw new SmokeFailure('HARNESS_MIXED_'+action+'_'+index); }
+  };
+  if(fixture.phase==='save') {
+    for(const action of ['PREVIEW','PUBLISH','PLAN'] as const) await step(action);
+    return {phase:'save',...await step('SAVE')};
+  }
+  await step('OPEN');
+  if(fixture.phase==='start') return {phase:'start',...await step('START')};
+  const rates=await step('REPORT');
+  const rows=checkedResults([await step('REPLY',0),await step('REPLY',1)],rates);
+  return {phase:'read',...fixture.source,rows};
+}
