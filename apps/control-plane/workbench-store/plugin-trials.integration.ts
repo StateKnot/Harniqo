@@ -75,6 +75,12 @@ export async function publishPluginPair(owner:Kysely<unknown>,env:DedicatedEnvir
   external.b.budgetPolicyId=native.b.budgetPolicyId;
   await publishTarget(owner,env,native,{harness:'openclaw',approval:false});
   await publishTarget(owner,env,external,{harness:plugin,external:true,sharedProject:true});
+  const catalog=await env.http('/v1/workbench/deployments?include_history=true',env.bearer);
+  assert.equal(catalog.status,200);
+  const {deployments}=await catalog.json() as {deployments:{id:string;handoff_mode:string}[]};
+  for (const root of [native,external]) {
+    assert.equal(deployments.find(d=>d.id===root.deployment)?.handoff_mode,'fresh');
+  }
   return {native,external,project};
 }
 
