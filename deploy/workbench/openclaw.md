@@ -51,6 +51,8 @@ Publication checks the original seed, approval profile and mTLS readiness with t
 
 ## Continuing a session
 
+Upgrade the control-plane worker and the OpenClaw connector together. A cold `sessions.create` can use the remaining time in the 25-second assignment window. Ordinary Gateway calls keep the 8-second limit. A shorter configured connector timeout or cancellation still takes precedence. If a start is unconfirmed, check its original Run and native receipt before resubmitting.
+
 The connector checks every locally recorded turn against Gateway history during resume, attachment and before a new send. Older pages use the offset supplied by the same physical session. Input receipts from the latest turn cannot identify earlier turns. Polling a running task reads only through its own user message. It requires the original physical session, matching input and turn evidence, and for a completed turn the recorded reply, valid final state and matching provider and model across every assistant step, including intermediate tool calls. An empty or rolled-back transcript can retain both session identifiers. The connector refuses that continuation. A compacted or truncated transcript without sufficient evidence also requires an explicit new session. Keep the existing history for inspection. A new connection alone cannot establish continuity.
 
 ## Offline native regression

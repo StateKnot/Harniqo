@@ -50,7 +50,8 @@
       "desktopTargeted": 72,
       "desktopSmoke": 31,
       "mtlsConnector": 10,
-      "openClawRunner": 25
+      "openClawRunner": 25,
+      "releaseDrill": 5
     }
   },
   "controlledProviders": {
@@ -136,7 +137,8 @@
       "sessionsCreated": 1,
       "chatSends": 1,
       "matchedChatCompletions": 1,
-      "observedCreateMilliseconds": 11587
+      "observedCreateMilliseconds": 11587,
+      "adapterSha256": "ed1140a1b19bd2373994982cc43d1b10408a6cf2b7572c2bf599278ae184079e"
     },
     "langGraph": {
       "version": "1.3.6",
@@ -188,6 +190,8 @@
     "real-test.sh": "bd83080742005478c6cf549584e3a9dcef68cace2ad638ea5f0ca63d86fd6935",
     "pair-phase.ts": "d7867a6b94a7a5c87fb795c8b9d729aac5550764e7b38903a337f8c44eeb0b48",
     "oc-loopback.mjs": "7630b44e786e40de4b7ffe06d88f10fea632fc8795c0d3b47d46e9afd5e5b1d0",
-    "gateway.mjs": "edff4f69210ed281251a9c9b9f24dbf124bbef2b1e4f87146b18f7629234f585"
+    "gateway.mjs": "edff4f69210ed281251a9c9b9f24dbf124bbef2b1e4f87146b18f7629234f585",
+    "release-pin-red.log": "4214e42ce3e7f7b63e7dd2498ba39f253b4d822eb239fa85ca3048e0fb68641b",
+    "release-pin-verified.log": "2c08281bb4c4f6ac8c9c9b5dae948adb0983263b72779c0cf824e9b70281a47e"
   }
 }
