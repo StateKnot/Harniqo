@@ -3706,6 +3706,16 @@
         }
       ]
     },
+    "ExportHarnessId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkbenchHarnessId"
+        },
+        {
+          "const": "other"
+        }
+      ]
+    },
     "WorkbenchDeploymentTarget": {
       "type": "object",
       "properties": {
@@ -10445,14 +10455,7 @@
                 "$ref": "#/$defs/Identifier"
               },
               "harness": {
-                "type": "string",
-                "enum": [
-                  "hermes",
-                  "openclaw",
-                  "opencode",
-                  "octop",
-                  "other"
-                ]
+                "$ref": "#/$defs/ExportHarnessId"
               },
               "integration_mode": {
                 "$ref": "#/$defs/IntegrationMode"
@@ -15530,13 +15533,7 @@
                         "type": "object",
                         "properties": {
                           "harness": {
-                            "enum": [
-                              "hermes",
-                              "opencode",
-                              "openclaw",
-                              "octop",
-                              "other"
-                            ]
+                            "$ref": "#/$defs/ExportHarnessId"
                           },
                           "model_sha256": {
                             "$ref": "#/$defs/Sha256"

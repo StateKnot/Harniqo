@@ -457,6 +457,19 @@ async function main() {
         assert.deepEqual(detail.checkedGrades,['verification']);
         assert.equal(detail.run.deploymentId,opened.experiment.manifest.candidates[i]!.deployment_id);
       }
+      const parent=await mkdtemp(join(tmpdir(),'harniqo-mixed-'));
+      try {
+        const saved=await client.experiment({action:'exportExperiment',...scope,sha256:progress.sha256,
+          asOf:usage.as_of,ledger:true,withEvidence:true},async(_name,folder)=>folder?parent:undefined);
+        assert.ok(saved.ok&&'exported' in saved&&saved.exported&&saved.folder,saved.ok?'export':saved.error);
+        const {readAuditFolder}=await import('@harniqo/client/experiment-reader');
+        const local=await readAuditFolder(join(parent,saved.folder));
+        assert.equal(local.manifest,progress.sha256);
+        assert.deepEqual(local.candidates.map(c=>c?.harness),expected);
+        assert.deepEqual(local.rows.map(r=>r.evidence?.verification.id),progress.items.map(t=>t.verification!.id));
+        assert.deepEqual(local.rows.map(r=>r.evidence?.output_sha256),
+          ['24','25'].map(text=>createHash('sha256').update(text).digest('hex')));
+      } finally {await rm(parent,{recursive:true,force:true});}
     } finally {client.close();}
     return;
   }

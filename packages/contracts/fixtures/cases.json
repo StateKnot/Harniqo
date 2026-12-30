@@ -9992,6 +9992,32 @@
       }
     },
     {
+      "id": "export-plugin-id",
+      "schema": "ExportHarnessId",
+      "valid": true,
+      "instance": "plugin-new-agent-7"
+    },
+    {
+      "id": "export-unknown-harness",
+      "schema": "ExportHarnessId",
+      "valid": true,
+      "instance": "other"
+    },
+    {
+      "id": "export-malformed-plugin-id",
+      "schema": "ExportHarnessId",
+      "valid": false,
+      "instance": "plugin-bad--id",
+      "expected_keyword": "pattern"
+    },
+    {
+      "id": "export-invalid-harness-label",
+      "schema": "ExportHarnessId",
+      "valid": false,
+      "instance": "Free form label",
+      "expected_keyword": "anyOf"
+    },
+    {
       "id": "comparison-reuse-report",
       "schema": "ComparisonReport",
       "valid": true,

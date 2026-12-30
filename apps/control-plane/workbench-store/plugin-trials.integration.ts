@@ -16,7 +16,7 @@ import {initializeConnectorState,openHermesConnector} from '../../runner/hermes-
 import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
 import {prepareTextGrader} from './verification.integration.ts';
 import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
-import type {WorkspaceAvailability} from '@harniqo/client/runtime';
+import type {ComparisonReport,WorkspaceAvailability} from '@harniqo/client/runtime';
 import type {InstalledPair} from '../workbench-access/installed-pair.integration.ts';
 
 const testPlugin='plugin-mixed-test';
@@ -461,6 +461,13 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     assert.deepEqual(pair.map(i=>i.root_id),session_ids);
     assert.deepEqual(pair.map(i=>i.session_id),[left.sid,right.sid]);
     assert.equal(new Set([...branchIds,left.sid,right.sid]).size,4);
+    assert.equal((await http(path+resource+'/report',other)).status,403);
+    const exported=await read<ComparisonReport>(resource+'/report');
+    assert.deepEqual(exported.items.map(i=>i.harness),['openclaw',plugin]);
+    assert.equal((await db.query(`SELECT report_id FROM harniqo.comparison_exports
+      WHERE report_id=$1 AND comparison_id=$2 AND actor=$3
+        AND report_sha256=encode(sha256(convert_to($4::jsonb::text,'UTF8')),'hex')`,
+      [exported.report_id,saved.id,principalId,exported])).rowCount,1);
     for(const [index,item] of pair.entries()) {
       const url=resource+'/runs/'+item.run_id;
       assert.equal((await http(path+url,other)).status,403);
