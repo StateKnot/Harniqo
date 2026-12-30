@@ -14,8 +14,10 @@ import {loadHermesConnector} from '../../apps/control-plane/workbench-connector/
 import {connectorPaths} from '../../apps/control-plane/workbench-connector/protocol.ts';
 import {openHermesConnector} from '../../apps/runner/hermes-connector/index.ts';
 import {externalPlugin} from '../../apps/runner/hermes-connector/external-plugin.ts';
+import {readNativeEventPage} from '../../apps/runner/hermes-connector/events.ts';
+import {protectPage} from '../../apps/runner/hermes-connector/output-credentials.ts';
 import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
-import {parseManifest,decode,payload,processReceipt,turnDigest} from '../../packages/adapters/plugin/protocol.ts';
+import {parseManifest,decode,payload,processReceipt,turnDigest,answerStream} from '../../packages/adapters/plugin/protocol.ts';
 import {manageRuntime} from './runtime-catalog.mjs';
 import {connectPlugin,publish,pluginWorker} from './dedicated-provision.mjs';
 import {invocation,finalReply,provider} from './cli-provider.mjs';
@@ -62,7 +64,8 @@ test('all bundled recipes serialize user data once and read only a terminal answ
           {type:'RUN_FINISHED',threadId:'s',runId:'r'});
         assert.throws(()=>decode(manifest,body,'another','s')); break;
       case 'dify-stream':body=sse({event:'agent_message',answer:'ok'},{event:'message_end'});break;
-      case 'trueforge':body=sse({type:'turn.created'},{type:'model.message.delta',thread_id:'main',content:'ok'},
+      case 'trueforge':body=sse({type:'turn.created'},{type:'model.message.delta',thread_id:'child',content:'ignored'},
+        {type:'model.message.delta',thread_id:'main',content:'ok'},
         {type:'turn.done',state:{status:'done'}});break;
       case 'letta':body=JSON.stringify({messages:[{message_type:'assistant_message',content:'ok'}]});break;
       case 'langgraph':body=JSON.stringify({messages:[{type:'ai',content:'ok'}]});break;
@@ -82,6 +85,16 @@ test('all bundled recipes serialize user data once and read only a terminal answ
         body=JSON.stringify({text:'ok',output:manifest.id==='plugin-soat'?{content:'ok'}:'ok',choices:[{message:{content:'ok'}}]});break;
     }
     assert.equal(decode(manifest,body,'r','s'),'ok');
+    if (manifest.protocol==='ag-ui' || manifest.protocol==='trueforge') {
+      const seen=[];
+      const stream=answerStream(manifest,'r','s',delta=>seen.push(delta));
+      const end=body.lastIndexOf('data:');
+      for (const ch of body.slice(0,end)) stream.push(ch);
+      assert.deepEqual(seen,['ok']);
+      stream.push(body.slice(end).trimEnd());
+      assert.equal(stream.finish(),'ok');
+      assert.deepEqual(seen,['ok']);
+    }
     assert.throws(()=>decode(manifest,body.slice(0,body.length/2),'r','s'));
   }
   assert.ok(ids.size>=26);
@@ -113,7 +126,12 @@ async function certificates(root) {
   for (const name of ['ca.pem','worker.pem','connector.pem']) await chmod(join(root,name),0o600);
 }
 
-test('a new manifest connects, publishes and executes a text turn over mutual TLS without a registry edit',async t=>{
+const dify={schema:1,id:'plugin-lab-stream',version:'1.0.0',path:'/ask',health:'/health',protocol:'dify-stream'};
+for(const manifest of [custom,dify])
+test(manifest.protocol+' connects, publishes and executes a text turn over mutual TLS without a registry edit',async t=>{
+  const streaming=manifest.protocol==='dify-stream';
+  const finish=Promise.withResolvers();
+  const answer=streaming?'合计 115':'115';
   const root=await fixture(t);
   const put=(name,data)=>writeFile(join(root,name),data,{mode:0o600});
   const json=async name=>JSON.parse(await readFile(join(root,name)));
@@ -124,20 +142,35 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     assert.equal(req.url,'/ask');posts++;
     let raw='';for await(const ch of req) raw+=ch;
     const body=JSON.parse(raw);
+    if(streaming) {
+      assert.equal(body.user,profile.sessionId);
+      assert.equal(body.query,'汇总 55+60');
+      res.writeHead(200,{'content-type':'text/event-stream'});
+      const first=Buffer.from(sse({event:'workflow_started',workflow_run_id:'w'},{event:'message',answer:'合计 '}));
+      const split=first.indexOf('合')+1;
+      res.write(first.subarray(0,split));
+      await delay(5);
+      res.write(first.subarray(split,first.length-1));
+      await delay(5);
+      res.write(first.subarray(-1));
+      await finish.promise;
+      return res.end(sse({event:'message',answer:'115'},{event:'message_end'},
+        {event:'workflow_finished',workflow_run_id:'w',data:{status:'succeeded'}}));
+    }
     assert.equal(body.session,profile.sessionId);assert.equal(body.question,'汇总 55+60');
     assert.equal(body.run,req.headers['idempotency-key']);
     res.end(JSON.stringify({answers:[{text:'115'}]}));
   },10092); // The runtime matrix reserves 10083 and 10088 for PostgreSQL.
   await certificates(root);
   const profile={...Object.fromEntries(bindingKeys.filter(k=>k!=='instanceGeneration').map(k=>[k,randomUUID()])),
-    sessionId:randomUUID(),deploymentId:randomUUID(),inputSnapshotId:randomUUID(),name:'test',harness:custom.id};
+    sessionId:randomUUID(),deploymentId:randomUUID(),inputSnapshotId:randomUUID(),name:'test',harness:manifest.id};
   await put('seed-input.json',JSON.stringify({profile,identities:[{issuer:'https://example.invalid',subject:'subject',
     principalId:profile.principalId,canRead:true,canSubmit:true}],budget:{organizationRunLimit:2,projectRunLimit:2,concurrentLimit:1}}));
   await put('native-api-token',secret);
-  const manifestSha256=createHash('sha256').update(JSON.stringify(custom)).digest('hex');
+  const manifestSha256=createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
   await put('deployment.json',JSON.stringify({nativeOrigin,connectorPort:10084,manifestSha256}));
   await put('plugin.json','{}');await assert.rejects(connectPlugin(root),/PLUGIN_PIN/);
-  await put('plugin.json',JSON.stringify(custom));await connectPlugin(root);
+  await put('plugin.json',JSON.stringify(manifest));await connectPlugin(root);
   const config=await json('connector.json'),target=await json('worker-target.json');
   assert.equal(config.modelKeyFile,config.nativeTokenFile);
   assert.throws(()=>parseWorkerTarget({...target,outputApproval:true}));
@@ -147,7 +180,7 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
   const authority=externalPlugin(adapter);
   const tls={key:await readFile(config.tls.keyFile),cert:await readFile(config.tls.certFile),ca:await readFile(config.tls.caFile)};
   const service=openHermesConnector({binding:config.binding,tls,controllerFingerprint256:config.controllerFingerprint256,
-    stateDirectory:config.stateDirectory,hermes:adapter,harness:custom.id,authority});
+    stateDirectory:config.stateDirectory,hermes:adapter,harness:manifest.id,authority,outputSecrets:()=>[secret]});
   const identity={...target.binding,attemptId:randomUUID(),inputSnapshotId:profile.inputSnapshotId,runId:randomUUID(),
     commandId:randomUUID(),leaseGeneration:1,nativeSessionId:'plugin:'+profile.sessionId};
   const input={nativeSessionId:identity.nativeSessionId,text:'汇总 55+60',idempotencyKey:identity.attemptId};
@@ -155,8 +188,9 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     const registry=join(root,'registry');
     await mkdir(registry,{mode:0o700});
     await new Promise((resolve,reject)=>service.server.once('error',reject).listen(config.port,config.host,resolve));
-    assert.equal((await publish(custom.id,root,registry)).registered,true);
+    assert.equal((await publish(manifest.id,root,registry)).registered,true);
     const open=await loadHermesConnector(target),signal=AbortSignal.timeout(7000);
+    assert.equal(!!(await open.ready(signal)).supportsNativeEvents,streaming);
     assert.equal(await open({...identity,nativeSessionId:'plugin:'+randomUUID()},signal),null);
     const exec=await open(identity,signal);assert.ok(exec);
     await exec.hermes.attach(identity.nativeSessionId,undefined,signal);
@@ -164,14 +198,32 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     await assert.rejects(exec.hermes.start(input,signal),/access_denied/);
     const sha=createHash('sha256').update(JSON.stringify([input.nativeSessionId,input.text,input.idempotencyKey])).digest('hex');
     assert.deepEqual(await open.lookupStart(identity,sha,signal),{nativeRunId});
+    if(streaming) {
+      assert.equal(typeof exec.readNativeEvents,'function');
+      const first=await exec.readNativeEvents(nativeRunId,null,signal);
+      assert.equal(first.state,'idle');
+      assert.deepEqual(first.events.map(e=>[e.seq,e.text,e.record?.run_id]),[[0,'合计 ',nativeRunId]]);
+      assert.equal((await exec.hermes.inspect(nativeRunId,input.nativeSessionId,signal)).status,'running');
+      finish.resolve();
+    } else assert.equal(exec.readNativeEvents,undefined);
     const run=await inspect(exec.hermes,nativeRunId,input.nativeSessionId);
-    assert.equal(run.output,'115');
-    assert.equal(await exec.hermes.readReply(run,signal),'115');
+    assert.equal(run.output,answer);
+    assert.equal(await exec.hermes.readReply(run,signal),answer);
+    if(streaming) {
+      const rest=await exec.readNativeEvents(nativeRunId,0,signal);
+      assert.equal(rest.state,'closed');
+      assert.deepEqual(rest.events.map(e=>[e.seq,e.text]),[[1,'115']]);
+    }
     assert.equal((await exec.confirmTerminal(nativeRunId,signal)).writerExited,true);
-  } finally {await service.close();await authority.close();}
+  } finally {finish.resolve();await service.close();await authority.close();}
   const restored=new PluginAdapter(options);
   try {
-    assert.equal((await restored.start(input)).replayed,true);
+    const replay=await restored.start(input);
+    assert.equal(replay.replayed,true);
+    if(streaming) {
+      const rows=await Array.fromAsync(restored.followEvents(replay.nativeRunId,null,AbortSignal.timeout(1000)));
+      assert.deepEqual(rows.map(e=>[e.seq,e.delta]),[[0,'合计 '],[1,'115']]);
+    }
     await assert.rejects(restored.start({...input,text:'different'}),/conflict/);
     assert.equal(posts,1);
   } finally {await restored.close();}
@@ -218,6 +270,82 @@ test('plugin workers pin the interactive deployment, with separate service, TLS,
   await writeFile(join(slot,'plugin.json'),JSON.stringify({...custom,path:'/changed'}));
   await assert.rejects(add(policy),/PLUGIN_PIN_MISMATCH/);
   await assert.rejects(publish(custom.id,slot,join(slot,'targets')),/PLUGIN_PIN_MISMATCH/);
+});
+
+test('the preview limit leaves a boundary event and the complete verified reply intact',async t=>{
+  const origin=await serve(t,(_req,res)=>res.end(sse({event:'message',answer:'a'}).repeat(4100)+sse({event:'message_end'})),10082);
+  const a=new PluginAdapter({manifest:dify,sessionId:randomUUID(),token:randomUUID(),sensitive:()=>false,
+    stateDirectory:await fixture(t),origin});
+  try {
+    const {nativeRunId}=await a.start({nativeSessionId:a.nativeSessionId,idempotencyKey:randomUUID(),text:'count'});
+    const run=await inspect(a,nativeRunId,a.nativeSessionId);
+    assert.equal(await a.readReply(run),'a'.repeat(4100));
+    const page=await readNativeEventPage(a,nativeRunId,4094,AbortSignal.timeout(1500));
+    assert.deepEqual(page.events.map(e=>e.seq),[4095,4096]);
+    assert.equal(page.state,'truncated');
+  } finally {await a.close();}
+});
+
+test('a partial workflow is replayable as truncated but never a final answer, stop proof or retry',async t=>{
+  let posts=0;
+  const origin=await serve(t,(_req,res)=>{
+    posts++;
+    res.end(sse({event:'workflow_started',workflow_run_id:'one'},{event:'message',answer:'partial'},{event:'message_end'}));
+  },10082);
+  const a=new PluginAdapter({manifest:dify,sessionId:randomUUID(),token:randomUUID(),sensitive:()=>false,
+    stateDirectory:await fixture(t),origin});
+  const nativeSessionId=a.nativeSessionId,attemptId=randomUUID(),signal=AbortSignal.timeout(3000);
+  const input={nativeSessionId,idempotencyKey:attemptId,text:'count'};
+  try {
+    const {nativeRunId}=await a.start(input);
+    const run=await inspect(a,nativeRunId,nativeSessionId);
+    assert.equal(run.status,'unknown');
+    const page=await readNativeEventPage(a,nativeRunId,null,signal);
+    assert.equal(page.state,'truncated');
+    assert.deepEqual(page.events.map(e=>[e.seq,e.text]),[[0,'partial']]);
+    await assert.rejects(a.readReply({...run,output:'partial'}),/unverified/);
+    assert.equal(await externalPlugin(a).confirmTerminal({nativeSessionId,attemptId},nativeRunId,signal),null);
+    assert.deepEqual(await a.start(input),{nativeRunId,replayed:true});
+    await assert.rejects(a.start({...input,idempotencyKey:randomUUID()}),/unavailable/);
+    assert.equal(posts,1);
+  } finally {await a.close();}
+});
+
+test('a split credential never reaches previews or history, and a confirmed oversized reply releases the slot',async t=>{
+  const secret=randomUUID(),resume=Promise.withResolvers();
+  const message=answer=>sse({event:'message',answer});
+  let posts=0;
+  const origin=await serve(t,async(_req,res)=>{
+    posts++;
+    if (posts===1) {
+      res.write(message(secret.slice(0,9)));
+      await resume.promise;
+      res.write(message(secret.slice(9)));
+    } else res.write(message(posts===2?'界'.repeat(22000):'safe'));
+    res.end(sse({event:'message_end'}));
+  },10082);
+  const a=new PluginAdapter({manifest:dify,sessionId:randomUUID(),token:secret,sensitive:s=>s.includes(secret),
+    stateDirectory:await fixture(t),origin});
+  const nativeSessionId=a.nativeSessionId,signal=AbortSignal.timeout(5000);
+  try {
+    for (const [index,status] of ['failed','failed','completed'].entries()) {
+      const {nativeRunId}=await a.start({nativeSessionId,idempotencyKey:randomUUID(),text:'count'});
+      const page=async()=>protectPage(await readNativeEventPage(a,nativeRunId,null,signal),[secret]);
+      if (index===0) {
+        const first=await readNativeEventPage(a,nativeRunId,null,signal);
+        assert.equal(first.events.length,1);
+        assert.deepEqual(protectPage(first,[secret]),{events:[],state:'idle'});
+        resume.resolve();
+      }
+      const run=await inspect(a,nativeRunId,nativeSessionId);
+      assert.equal(run.status,status);
+      if (status==='failed') {
+        assert.equal(run.output,undefined);
+        assert.deepEqual(await page(),{events:[],state:'truncated'});
+      } else assert.equal(run.output,'safe');
+    }
+    assert.equal(posts,3);
+  } finally {resume.resolve();await a.close();}
 });
 
 test('secret echo fails closed and an ambiguous upstream reply cannot authorize a second POST or stop proof',async t=>{

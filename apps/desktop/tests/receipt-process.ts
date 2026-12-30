@@ -404,6 +404,20 @@ async function main() {
     try {
       const directory=await client.dataset({action:'projects',cursor:null});
       assert.ok(directory.ok && 'directory' in directory && directory.directory.items.some(p=>p.project_id===projectId));
+      if(mixedExperiment.previewRunId) {
+        const list=await client.comparison('',{action:'directory',cursor:null});
+        assert.ok(list.ok&&'directory' in list&&list.directory.items.some(row=>row.id===id));
+        const saved=await client.comparison('',{action:'read',id});
+        assert.ok(saved.ok&&'comparison' in saved);
+        const progress=await client.comparison('',{action:'progress',id});
+        assert.ok(progress.ok&&'progress' in progress);
+        const runId=mixedExperiment.previewRunId;
+        assert.equal(progress.progress.items[1]?.run_id,runId);
+        const result=await client.comparison('',{action:'result',id,runId,before:null});
+        assert.ok(result.ok&&'detail' in result,result.ok?'detail':result.error);
+        assert.partialDeepStrictEqual(result.detail,{state:'running',output_text:null,preview:'2',run_id:runId});
+        return;
+      }
       const expected=['openclaw','plugin-mixed-test'];
       if(draft) {
         const list=await client.list();

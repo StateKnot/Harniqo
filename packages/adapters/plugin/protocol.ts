@@ -80,55 +80,97 @@ export function processReceipt(m:Manifest,body:string,run:string,session:string,
   return v.output;
 }
 
-export function decode(m:Manifest,body:string,run:string,session:string):string {
-  if (m.protocol==='process') return malformed(); // requires the stored input digest
-  if (m.protocol==='trueforge' || m.protocol==='ag-ui' || m.protocol==='dify-stream') {
-    let text='',done=false,started=false,active:string|undefined;
-    let workflow:string|undefined,finished=false;
-    for (const block of body.replaceAll('\r\n','\n').split(/\n\n+/u)) {
-      const data=block.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
-      if (!data || data==='[DONE]') continue;
-      const e=JSON.parse(data);
-      if (!record(e)) malformed();
-      // Dify Chatflow can finish the workflow after closing the message.
-      if (m.protocol==='dify-stream' && e.event==='workflow_finished') {
-        if (!workflow || workflow!==e.workflow_run_id || finished || e.data?.status!=='succeeded') malformed();
-        finished=true;
-        continue;
-      }
-      if (done) malformed();
-      if (m.protocol==='trueforge') {
-        if (e.type==='turn.created') started=true;
-        else if (e.type==='model.message.delta' && e.thread_id==='main' && typeof e.content==='string') text+=e.content;
-        else if (e.type==='turn.done') {
-          if (!started || e.state?.status!=='done') malformed();
-          done=true;
-        }
-      } else if (m.protocol==='ag-ui') {
-        if (e.type==='RUN_STARTED' || e.type==='RUN_FINISHED') {
-          if (e.runId!==run || e.threadId!==session || (e.type==='RUN_STARTED')===started) malformed();
-          started=true; done=e.type==='RUN_FINISHED';
-        } else if (e.type==='TEXT_MESSAGE_START') {
-          if (!started || active || typeof e.messageId!=='string' || (e.role!==undefined && e.role!=='assistant')) malformed();
-          active=e.messageId;
-        } else if (e.type==='TEXT_MESSAGE_CONTENT') {
-          if (!active || e.messageId!==active || typeof e.delta!=='string') malformed();
-          text+=e.delta;
-        } else if (e.type==='TEXT_MESSAGE_END') {
-          if (!active || e.messageId!==active) malformed();
-          active=undefined;
-        } else if (e.type==='RUN_ERROR' || e.type==='INTERRUPT') malformed();
-      } else if (e.event==='workflow_started') {
-        if (workflow || typeof e.workflow_run_id!=='string' || !e.workflow_run_id) malformed();
-        workflow=e.workflow_run_id;
-      } else if (e.event==='message' || e.event==='agent_message') {
-        if (typeof e.answer!=='string') malformed();
-        text+=e.answer;
-      } else if (e.event==='message_end') done=true;
-      else if (e.event==='error' || e.event==='message_replace') malformed();
+export function streamsText(m:Manifest) {
+  return m.protocol==='trueforge' || m.protocol==='ag-ui' || m.protocol==='dify-stream';
+}
+
+// Preserve SSE line and event boundaries independently of UTF-8 transport chunks.
+// Only assistant text goes into previews. A stream is final only after the native
+// completion markers have been checked and the response has ended.
+export function answerStream(m:Manifest,run:string,session:string,onText?:(delta:string)=>void) {
+  if (!streamsText(m)) return malformed();
+  let text='',done=false,started=false,active:string|undefined;
+  let workflow:string|undefined,finished=false;
+  let tail='';
+  const fields:string[]=[];
+  function append(delta:string) {
+    if (!delta) return;
+    if (!delta.isWellFormed() || delta.includes('\0')) malformed();
+    text+=delta;
+    onText?.(delta);
+  }
+  function dispatch() {
+    const data=fields.join('\n');
+    fields.length=0;
+    if (!data || data==='[DONE]') return;
+    const e=JSON.parse(data);
+    if (!record(e)) malformed();
+    // Dify Chatflow can finish the workflow after closing the message.
+    if (m.protocol==='dify-stream' && e.event==='workflow_finished') {
+      if (!workflow || workflow!==e.workflow_run_id || finished || e.data?.status!=='succeeded') malformed();
+      finished=true;
+      return;
     }
+    if (done) malformed();
+    if (m.protocol==='trueforge') {
+      if (e.type==='turn.created') {
+        if (started) malformed();
+        started=true;
+      } else if (e.type==='model.message.delta' && e.thread_id==='main') {
+        if (!started || typeof e.content!=='string') malformed();
+        append(e.content);
+      } else if (e.type==='turn.done') {
+        if (!started || e.state?.status!=='done') malformed();
+        done=true;
+      }
+    } else if (m.protocol==='ag-ui') {
+      if (e.type==='RUN_STARTED' || e.type==='RUN_FINISHED') {
+        if (e.runId!==run || e.threadId!==session || (e.type==='RUN_STARTED')===started) malformed();
+        started=true; done=e.type==='RUN_FINISHED';
+      } else if (e.type==='TEXT_MESSAGE_START') {
+        if (!started || active || typeof e.messageId!=='string' || (e.role!==undefined && e.role!=='assistant')) malformed();
+        active=e.messageId;
+      } else if (e.type==='TEXT_MESSAGE_CONTENT') {
+        if (!active || e.messageId!==active || typeof e.delta!=='string') malformed();
+        append(e.delta);
+      } else if (e.type==='TEXT_MESSAGE_END') {
+        if (!active || e.messageId!==active) malformed();
+        active=undefined;
+      } else if (e.type==='RUN_ERROR' || e.type==='INTERRUPT') malformed();
+    } else if (e.event==='workflow_started') {
+      if (workflow || typeof e.workflow_run_id!=='string' || !e.workflow_run_id) malformed();
+      workflow=e.workflow_run_id;
+    } else if (e.event==='message' || e.event==='agent_message') {
+      if (typeof e.answer!=='string') malformed();
+      append(e.answer);
+    } else if (e.event==='message_end') done=true;
+    else if (e.event==='error' || e.event==='message_replace') malformed();
+  }
+  function push(chunk:string) {
+    let start=0;
+    for(let end=chunk.indexOf('\n');end>=0;end=chunk.indexOf('\n',start)) {
+      const line=(tail+chunk.slice(start,end)).replace(/\r$/u,'');
+      start=end+1;
+      tail='';
+      if (!line) dispatch();
+      else if (line.startsWith('data:')) fields.push(line.slice(5).trimStart());
+    }
+    tail+=chunk.slice(start);
+  }
+  function finish() {
+    push('\n\n');
     if (!done || active || (workflow && !finished) || !text.trim()) return malformed();
     return text;
+  }
+  return {push,finish};
+}
+
+export function decode(m:Manifest,body:string,run:string,session:string):string {
+  if (m.protocol==='process') return malformed(); // requires the stored input digest
+  if (streamsText(m)) {
+    const stream=answerStream(m,run,session);
+    stream.push(body);
+    return stream.finish();
   }
   if (m.protocol==='oao') return malformed(); // requires polling the specific run first
   let v:unknown=JSON.parse(body);

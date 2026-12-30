@@ -3169,6 +3169,7 @@ async function configureComparison() {
   const keys:string[]=[];
   let plan:ReturnType<typeof comparisonPlan>;
   let started=false,cancelled=false,offline=true,revoked=false,missing=false;
+  let streaming=true;
   let missingModel=true;
   const reads:string[]=[];
   const commands:string[]=[],startKeys:string[]=[];
@@ -3325,6 +3326,16 @@ async function configureComparison() {
         if(!context && i && missing) return {ok:false,error:'history_not_found'};
         if(!context && i && offline) return {ok:false,error:'interrupted'};
         const detail=comparisonRun(plan,id,action.runId,i?other.sessionId:runtimeId,i);
+        if(!context && !i && streaming) {
+          detail.state='running';
+          detail.revision--;
+          detail.ended_at=null;
+          detail.output_text=null;
+          detail.preview='answer fr';
+          detail.artifacts=[];
+          detail.events=[];
+          detail.next_before=null;
+        }
         if(!context && i) detail.served_model='gateway-group';
         if(!context && !i && missingModel) detail.served_model=null;
         if(i) detail.attempt_id=detail.artifacts[0]!.attempt_id=failedAttempt;
@@ -3351,7 +3362,7 @@ async function configureComparison() {
         return {ok:true,progress:{comparison_id:id,snapshot_sha256:plan.snapshot_sha256,can_control:false,
           ...(delegate?{can_delegate_stop:true as const}:{}),
           items:plan.draft.session_ids.map((root_id,i)=>({root_id,attempt_id:i?failedAttempt:runtimeId,issue:null,
-            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):'succeeded'}))}};
+            session_id:i?other.sessionId:runtimeId,run_id:i?peer:run,state:i?(delegate?(delegatedReason?'stopping':'running'):'failed'):streaming?'running':'succeeded'}))}};
       }
       if(action.action==='preview') {
         if (holdPreview) await new Promise<void>(resolve=>{returnPreview=resolve;});
@@ -3643,7 +3654,14 @@ async function configureComparison() {
   root.querySelector('summary')!.click();
   await until('project-visible comparison',()=>textIncludes('saved task'));
   root.querySelector<HTMLButtonElement>('.comparison-history button')!.click();
-  await until('one candidate offline',()=>textIncludes('answer from A') && !!button('重试读取'));
+  const firstReply=()=>root.querySelector('.comparison-grid .comparison-reply')?.textContent;
+  const previewLabel='最近的流式片段，尚无完整回复';
+  await until('partial reply while peer is offline',()=>firstReply()==='answer fr' && textIncludes(previewLabel)
+    && !textIncludes('answer from A') && !!button('重试读取') && enabled('刷新执行状态'));
+  streaming=false;
+  click('刷新执行状态');
+  await until('one final answer replaces preview while peer remains offline',()=>firstReply()==='answer from A'
+    && !textIncludes(previewLabel) && !!button('重试读取'));
   offline=false;
   window.dispatchEvent(new Event('online'));
   await until('reconnected beside first result',()=>textIncludes('partial result')&&textIncludes('answer from A')

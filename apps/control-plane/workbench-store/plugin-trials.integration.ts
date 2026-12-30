@@ -20,6 +20,7 @@ import type {ComparisonReport,WorkspaceAvailability} from '@harniqo/client/runti
 import type {InstalledPair} from '../workbench-access/installed-pair.integration.ts';
 
 const testPlugin='plugin-mixed-test';
+const testManifest={schema:1,id:testPlugin,version:'1.0.0',protocol:'dify-stream',path:'/ask',health:'/health'};
 const prompt='Return the sum of 17 and 8 as digits.';
 type Target=ReturnType<typeof targetFixture>;
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
@@ -64,7 +65,8 @@ async function checkDispatchWait(db:Client,env:DedicatedEnvironment,project:stri
 }
 
 export type MixedDesktopPhase={project:string} & (
-  {draft:Omit<ExperimentDraft,'experiment_id'>;output:string}
+  {id:string;previewRunId:string}
+  |{draft:Omit<ExperimentDraft,'experiment_id'>;output:string}
   |{id:string;wideIds:string[]}
   |{id:string;command:{sha256:string;revision:number;action:'start'}}
   |{id:string;prompt:string;branches:string[]}
@@ -183,7 +185,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       inputSnapshotId:randomUUID(),deploymentId:root.deployment,name:'isolated',harness};
     if(isPlugin) {
       const proof={rootWorkspace:binding.workspaceId,rootInstance:binding.runtimeInstanceId,
-        rootOrigin:sha('interactive'),origin:sha('http://127.0.0.1:'+port),manifest:installed?.manifestSha??sha('manifest')};
+        rootOrigin:sha('interactive'),origin:sha('http://127.0.0.1:'+port),manifest:installed?.manifestSha??sha(JSON.stringify(testManifest))};
       const add=(child:object,claim:object,policy:object=profile)=>db.query(
         'SELECT harniqo.add_plugin_worker($1,$2,$3,$4,$5) AS id',[root.sid,release,policy,child,claim]);
       assert.equal((await add(p,proof)).rows[0].id,p.sessionId);
@@ -309,7 +311,8 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     await inventory(2);
 
     const branchIds=[nativeSlot.sid,pluginSlot.sid];
-    async function runPair(a:Target,b:Target,port:number,start:()=>Promise<unknown>,done:()=>Promise<boolean>) {
+    async function runPair(a:Target,b:Target,port:number,start:()=>Promise<unknown>,done:()=>Promise<boolean>,
+      preview?:()=>Promise<boolean>) {
       const waitFor=async(check:()=>Promise<boolean>,label:string)=>{
         const until=Date.now()+20000;
         while(!(await check())) {
@@ -317,7 +320,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
           await delay(80);
         }
       };
-      await withPluginBranch(env,b,port,async spec=>{
+      await withPluginBranch(env,b,port,async (spec,finish)=>{
         await withOpenClawBranch(env,a,async (gateway,restart)=>{
           await waitFor(async()=>Number((await db.query(`SELECT count(*) FROM harniqo.hermes_execution_bindings
             WHERE runtime_instance_id=ANY($1) AND ready_until>now()`,[[a.b.runtimeInstanceId,b.b.runtimeInstanceId]])).rows[0].count)===2,'ready');
@@ -350,6 +353,8 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
           await waitFor(async()=>gateway.active,'OpenClaw');
           gateway.finish('24');
           gateway.chat('final',2);
+          if(preview) await waitFor(preview,'streaming plugin reply');
+          finish();
           await waitFor(done,'terminal');
         },[spec]);
       });
@@ -457,7 +462,19 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     const left=await slot(native),right=await slot(external,10094);
     const current=()=>read<ComparisonProgress>(resource+'/execution');
     await runPair(left,right,10094,()=>read(resource+'/execution',{action:'start',snapshot_sha256}),
-      async()=>(await current()).items.filter(i=>i.state==='succeeded').length===2);
+      async()=>(await current()).items.filter(i=>i.state==='succeeded').length===2,async()=>{
+        // The upstream cannot finish until the authorized reader sees its first event.
+        const job=(await current()).items[1];
+        if(!job?.run_id||!job.attempt_id) return false;
+        const url=resource+'/runs/'+job.run_id;
+        const detail=await read<ComparisonRun>(url);
+        if(detail.preview===null) return false;
+        assert.partialDeepStrictEqual(detail,{session_id:right.sid,root_id:external.sid,attempt_id:job.attempt_id,
+          preview:'2',state:'running',output_text:null,ended_at:null});
+        assert.equal((await http(path+url,other)).status,403);
+        if(desktop) await desktop({project,id:saved.id,previewRunId:job.run_id});
+        return true;
+      });
     const pair=(await current()).items;
     assert.deepEqual(pair.map(i=>i.root_id),session_ids);
     assert.deepEqual(pair.map(i=>i.session_id),[left.sid,right.sid]);
@@ -473,8 +490,12 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       const url=resource+'/runs/'+item.run_id;
       assert.equal((await http(path+url,other)).status,403);
       assert.partialDeepStrictEqual(await read<ComparisonRun>(url),{input_matches:true,attempt_id:item.attempt_id,
-        session_id:item.session_id,root_id:session_ids[index],output_text:['24','25'][index]});
+        session_id:item.session_id,root_id:session_ids[index],output_text:['24','25'][index],preview:null});
     }
+    const deltas=await db.query(`SELECT source#>>'{payload,text}' AS text FROM harniqo.run_events
+      WHERE run_id=$1 AND source->>'type'='text.preview_delta' ORDER BY seq`,[pair[1]!.run_id]);
+    assert.deepEqual(deltas.rows.map(row=>row.text),['2','5']);
+    console.info(JSON.stringify({scope:'M3-01 plugin stream',desktopPreview:!!desktop,deltas:deltas.rowCount,final:'25'}));
     assert.equal((await db.query('SELECT FROM harniqo.runs WHERE session_id=ANY($1)',[session_ids])).rowCount,0);
     const assigned=await db.query(`SELECT session_id,experiment_id,comparison_id FROM harniqo.comparison_workspaces
       WHERE root_id=ANY($1)`,[session_ids]);
@@ -526,18 +547,20 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     if(desktop) await desktop({project,id:wide.experiment_id,wideIds});
     console.info(JSON.stringify({scope:'M6-02 candidate limit',planned:wideReport.usage.planned,
       admitted:wideReport.usage.admitted,desktopReadback:!!desktop}));
-    console.info(JSON.stringify({scope:'M4-01 mixed plugin and OpenClaw',controlled:true,desktopProcesses:desktop?3:0,isolatedSlots:4,comparisonResults:pair.length,
+    console.info(JSON.stringify({scope:'M4-01 mixed plugin and OpenClaw',controlled:true,desktopProcesses:desktop?5:0,isolatedSlots:4,comparisonResults:pair.length,
       terminal:results.length,scored:reports.length,delivered:report.summary.final.delivered,interactiveRuns:0}));
   } finally {await runner.end();await db.end();}
 }
 
-async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number,exercise:(spec:WorkerTarget)=>Promise<void>) {
+async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number,
+  exercise:(spec:WorkerTarget,finish:()=>void)=>Promise<void>) {
   const plugin=testPlugin;
   const dir=join(env.temp,'plugin-'+slot.sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);
   const secret=randomUUID();
   const seen:unknown[]=[];
+  const finish=Promise.withResolvers<void>();
   const upstream=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer '+secret) return res.writeHead(403).end();
     if(req.url==='/health') return res.end('ok');
@@ -545,11 +568,12 @@ async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number
     let text='';
     for await(const chunk of req) text+=chunk;
     seen.push(JSON.parse(text));
-    res.end(JSON.stringify({answer:'25'}));
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.write('data: {"event":"message","answer":"2"}\n\n');
+    await finish.promise;
+    res.end('data: {"event":"message","answer":"5"}\n\ndata: {"event":"message_end"}\n\n');
   });
-  const manifest={schema:1,id:plugin,version:'1.0.0',protocol:'json',path:'/ask',health:'/health',
-    body:{prompt:'$prompt',session:'$session'},result:'answer'};
-  const adapter=new PluginAdapter({manifest,origin:'http://127.0.0.1:'+port,token:secret,stateDirectory:dir,
+  const adapter=new PluginAdapter({manifest:testManifest,origin:'http://127.0.0.1:'+port,token:secret,stateDirectory:dir,
     sensitive:value=>value.includes(secret),sessionId:slot.sid});
   const cert=await readFile(env.certPath),key=await readFile(env.keyPath);
   const connector=openHermesConnector({tls:{cert,key,ca:cert},binding:slot.b,stateDirectory:dir,
@@ -563,9 +587,10 @@ async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number
       });
     }
     await exercise({binding:slot.b,harness:plugin,origin:'https://127.0.0.1:'+(port+1),
-      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath});
-    assert.deepEqual(seen,[{prompt,session:slot.sid}]);
+      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath},finish.resolve);
+    assert.deepEqual(seen,[{inputs:{},query:prompt,user:slot.sid,response_mode:'streaming'}]);
   } finally {
+    finish.resolve();
     await connector.close();
     await adapter.close();
     upstream.close();

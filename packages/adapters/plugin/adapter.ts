@@ -3,14 +3,17 @@ import {lstatSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
-import type {HermesStartInput,HermesRun,HermesCompletedRun} from '../hermes/adapter.ts';
-import {decode,parseManifest,payload,processReceipt,turnDigest,type Manifest} from './protocol.ts';
+import {HermesAdapterError,type HermesAdapter,type HermesNativeEvent,type HermesStartInput,type HermesRun,type HermesCompletedRun} from '../hermes/adapter.ts';
+import {answerStream,decode,parseManifest,payload,processReceipt,streamsText,turnDigest,type Manifest} from './protocol.ts';
 
 type Options={
   manifest:unknown; origin:string; sessionId:string; token:string; stateDirectory:string;
   sensitive:(value:string)=>boolean;
 };
 type Row={id:string;digest:string;status:'running'|'completed'|'failed'|'unknown';output:string|null};
+const maxAnswerBytes=65536;
+// The worker needs one extra event to record the 4096-event capture limit.
+const maxPreviewRows=4096+1;
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 function idFor(key:string) {
@@ -18,26 +21,33 @@ function idFor(key:string) {
   return 'run_'+key.replaceAll('-','');
 }
 
-async function boundedBody(response:Response) {
+async function* responseText(response:Response) {
   const reader=response.body?.getReader();
   if (!reader) throw Error('missing_plugin_reply');
   let size=0;
-  const data:Uint8Array[]=[];
+  const decoder=new TextDecoder('utf-8',{fatal:true});
   try {
     for (;;) {
       const {done,value}=await reader.read();
       if (done) break;
       size+=value.byteLength;
       if (size>2*1024*1024) throw Error('oversized_plugin_reply');
-      data.push(value);
+      yield decoder.decode(value,{stream:true});
     }
+    yield decoder.decode();
   } finally { await reader.cancel().catch(()=>{}); }
-  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(data));
+}
+
+async function boundedBody(response:Response) {
+  let text='';
+  for await(const chunk of responseText(response)) text+=chunk;
+  return text;
 }
 
 export class PluginAdapter {
   readonly nativeSessionId:string;
   readonly manifest:Manifest;
+  readonly followEvents?:HermesAdapter['followEvents'];
   #opts:Options;
   #db:DatabaseSync;
   #shutdown=new AbortController();
@@ -63,6 +73,11 @@ export class PluginAdapter {
     }
     // A lost reply cannot prove that an external service stopped. Never repeat the POST.
     this.#db.exec("UPDATE turns SET status='unknown' WHERE status='running'");
+    if (streamsText(this.manifest)) {
+      this.#db.exec(`CREATE TABLE IF NOT EXISTS deltas(
+        turn TEXT NOT NULL,seq INTEGER NOT NULL,delta TEXT NOT NULL,PRIMARY KEY(turn,seq)) WITHOUT ROWID`);
+      this.followEvents=this.#follow.bind(this);
+    }
   }
   #headers() {
     const {token}=this.#opts;
@@ -149,8 +164,60 @@ export class PluginAdapter {
     }
     throw Error('oao_page_limit');
   }
+  async #stream(response:Response,id:string) {
+    const deltas:string[]=[];
+    const stream=answerStream(this.manifest,id,this.#opts.sessionId,delta=>deltas.push(delta));
+    const insert=this.#db.prepare('INSERT INTO deltas(turn,seq,delta) SELECT ?,?+key,value FROM json_each(?)');
+    let seq=0,preview='',blocked=false;
+    const flush=()=>{
+      if (!deltas.length) return;
+      if (!blocked && seq<maxPreviewRows) {
+        preview+=deltas.join('');
+        // Keep reading through the native terminal marker even if output must
+        // be rejected. A lost terminal marker would leave the slot occupied.
+        blocked=Buffer.byteLength(preview)>maxAnswerBytes || this.#opts.sensitive(preview);
+        if (!blocked) {
+          const page=deltas.slice(0,maxPreviewRows-seq);
+          insert.run(id,seq,JSON.stringify(page));
+          seq+=page.length;
+        }
+      }
+      deltas.length=0;
+    };
+    for await(const part of responseText(response)) {
+      stream.push(part);
+      flush();
+    }
+    const answer=stream.finish();
+    flush();
+    return blocked?null:answer;
+  }
+  async *#follow(id:string,after:number|null,signal=AbortSignal.timeout(8000),onOpen?:()=>void):AsyncGenerator<HermesNativeEvent> {
+    let from=after??-1;
+    if (after!==null && (!Number.isSafeInteger(after)||after<0)) throw Error('invalid_plugin_cursor');
+    const active=AbortSignal.any([signal,this.#shutdown.signal]);
+    active.throwIfAborted();
+    const read=this.#db.prepare('SELECT seq,delta FROM deltas WHERE turn=? AND seq>? ORDER BY seq LIMIT 32');
+    if (!this.#row(id,this.nativeSessionId)) throw Error('unknown_plugin_attempt');
+    onOpen?.();
+    for (;;) {
+      active.throwIfAborted();
+      const state=this.#row(id,this.nativeSessionId)!.status;
+      const rows=read.all(id,from);
+      for(const row of rows) {
+        active.throwIfAborted();
+        from=Number(row.seq);
+        yield {run_id:id,seq:from,event:'message.delta',delta:String(row.delta)};
+      }
+      if (rows.length===32) continue;
+      if (from>=maxPreviewRows-1) throw new HermesAdapterError('event_gap');
+      if (state==='completed') return;
+      if (state!=='running') throw new HermesAdapterError('event_gap');
+      await delay(50,undefined,{signal:active});
+    }
+  }
   #finish(id:string,answer:string|null) {
-    const valid=answer!==null && Buffer.byteLength(answer)<=65536 && !this.#opts.sensitive(answer);
+    const valid=answer!==null && Buffer.byteLength(answer)<=maxAnswerBytes && !this.#opts.sensitive(answer);
     this.#db.prepare("UPDATE turns SET status=?,output=? WHERE id=? AND status IN ('running','unknown')")
       .run(valid?'completed':'failed',valid?answer:null,id);
   }
@@ -166,7 +233,7 @@ export class PluginAdapter {
       const r=await fetch(this.#opts.origin+this.manifest.path+(this.manifest.wait?'?wait=true':''),{
         method:'POST',body,redirect:'error',signal,
         headers:{...this.#headers(),'content-type':'application/json','idempotency-key':id,
-          accept:['ag-ui','dify-stream','trueforge'].includes(this.manifest.protocol)?'text/event-stream':'application/json'},
+          accept:streamsText(this.manifest)?'text/event-stream':'application/json'},
       });
       if (processTurn) {
         if (r.status===200) return this.#finish(id,processReceipt(this.manifest,await boundedBody(r),id,this.#opts.sessionId,hash));
@@ -175,7 +242,8 @@ export class PluginAdapter {
         await r.body?.cancel();
         if ([400,401,403,404,405,413,415,422,429].includes(r.status)) status='failed';
       } else {
-        const answer=this.manifest.protocol==='oao'?await this.#oao(r,signal):decode(this.manifest,await boundedBody(r),id,this.#opts.sessionId);
+        const answer=streamsText(this.manifest)?await this.#stream(r,id):
+          this.manifest.protocol==='oao'?await this.#oao(r,signal):decode(this.manifest,await boundedBody(r),id,this.#opts.sessionId);
         return this.#finish(id,answer);
       }
     } catch(error) { if ((error as Error).message==='oao_terminal_failure') status='failed'; }
