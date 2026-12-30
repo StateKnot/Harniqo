@@ -135,7 +135,9 @@ export async function launchInstalled({app,browser,dir,deploymentId,timeout,dril
     String(child.pid),offline?'open':'save',chooseFolder],{timeout,stdio:['ignore','ignore','inherit']});
   const selected=picker&&once(picker,'close');
   const [code]=await once(child,'close');
-  if(picker && picker.exitCode===null) picker.kill();
+  // Allow the successful picker's final window check to finish even if
+  // the fresh offline process exits before the X server reports closure.
+  if(code!==0 && picker && picker.exitCode===null) picker.kill();
   const records=output.split(/\r?\n/).filter(line=>line.startsWith('HARNIQO_SMOKE_RESULT='));
   assert.equal(records.length,1);
   const result=JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));

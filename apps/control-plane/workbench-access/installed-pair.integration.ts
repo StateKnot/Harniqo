@@ -93,6 +93,13 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       assert.equal(count('/execution'),0);
       return;
     }
+    if(code!==0&&destination) {
+      // The picker, API and renderer finish independently. Keep diagnostics
+      // limited to counters from this disposable project.
+      const files=(await readdir(destination)).length;
+      const reads=[...archiveReads.values()].reduce((sum,n)=>sum+n,0);
+      console.info('HARNESS_MIXED_DIRECTORIES_'+files+'_READS_'+reads);
+    }
     assert.equal(code,0,'packaged '+phase+' failed '+(/^[A-Z_0-9]+$/.test(result.error)?result.error:''));
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
       runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
