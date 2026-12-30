@@ -4443,6 +4443,20 @@ async function configureDatasets() {
   click('查看候选 2 的 1 项核对记录');
   await until('locate peer without submitting',()=>visibleTrials().join()==='175' &&
     trialTable().textContent?.includes(execution.items[174]!.attempt_id!)===true);
+  const tracked=execution.items[174]!;
+  const gradeId=crypto.randomUUID();
+  Object.assign(tracked,{state:'succeeded',verification:{id:gradeId,state:'passed',reason:'matched'}});
+  Object.assign(execution.items[175]!,{state:'reconciling',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
+    attempt_id:crypto.randomUUID()});
+  click('刷新进度');
+  await until('keep the selected row and grade when another trial begins reconciling',()=>
+    visibleTrials().join()==='175' && trialTable().textContent?.includes(gradeId)===true
+    && trialTable().textContent?.includes(tracked.run_id!)===true && trialTable().textContent?.includes('运行成功')===true
+    && textIncludes('其中 0 项仍在核对') && textIncludes('可复核 4 项 · 未复核 4 项'));
+  const liveFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
+  liveFilter.value='reconciling';
+  liveFilter.dispatchEvent(new Event('change',{bubbles:true}));
+  await until('live filter shows the new outstanding trial only',()=>visibleTrials().join()==='176');
   if(controlPosts.join()!=='start,start') throw Error('drill down repeated an experiment command');
   click('清除明细筛选');
   await until('restore all experiment rows',()=>textIncludes('匹配 180 / 180 项试验'));
@@ -4481,7 +4495,7 @@ async function configureDatasets() {
   click('核对后继续编辑');
   await until('explicit draft reconciliation',()=>!comment.matches(':disabled')&&comment.value==='补充材料后仍未通过');
   click('放弃草稿并返回抽样');
-  await until('remaining samples',()=>textIncludes('未复核 2 项'));
+  await until('remaining samples include the recovered grade',()=>textIncludes('可复核 4 项 · 未复核 3 项'));
   const waitFilter=root.querySelector<HTMLSelectElement>('.experiment-matrix select')!;
   waitFilter.value='failedScore';
   waitFilter.dispatchEvent(new Event('change',{bubbles:true}));
