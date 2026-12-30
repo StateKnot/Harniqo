@@ -147,12 +147,16 @@ async function startWorker(env:DedicatedEnvironment,fixture:Awaited<ReturnType<t
 // The comparison has already provisioned its own branch. Never publish a
 // replacement target or start the root session to stand in for that branch.
 export async function withOpenClawBranch(env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  exercise:(gateway:Transcript)=>Promise<void>,additional:WorkerTarget[]=[]) {
+  exercise:(gateway:Transcript,restartWorker:()=>Promise<void>)=>Promise<void>,additional:WorkerTarget[]=[]) {
   const fixture=await bindOpenClaw(env,target,false);
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
     worker=await startWorker(env,fixture,additional);
-    await exercise(fixture.gateway);
+    await exercise(fixture.gateway,async()=>{
+      await worker!.stop();
+      worker=undefined;
+      worker=await loadHermesWorker(join(env.temp,'oc-worker-'+target.sid+'.json'),env.workerDatabase);
+    });
     assert.equal(fixture.gateway.calls.filter(c=>c==='chat.send').length,1);
   } finally {
     await worker?.stop();

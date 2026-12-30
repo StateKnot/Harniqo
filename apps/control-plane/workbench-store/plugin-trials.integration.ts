@@ -8,6 +8,7 @@ import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetFixture,publishTarget,type DedicatedEnvironment} from '../workbench-worker/dedicated-fixture.integration.ts';
 import {withOpenClawBranch} from '../workbench-worker/openclaw.integration.ts';
+import {databaseConnectionString} from '../workbench-runtime.ts';
 import {model} from '../../runner/hermes-connector/openclaw.fixture.ts';
 import {PluginAdapter} from '../../../packages/adapters/plugin/adapter.ts';
 import {externalPlugin} from '../../runner/hermes-connector/external-plugin.ts';
@@ -20,6 +21,45 @@ const plugin='plugin-mixed-test';
 const prompt='Return the sum of 17 and 8 as digits.';
 type Target=ReturnType<typeof targetFixture>;
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
+
+async function checkDispatchWait(db:Client,env:DedicatedEnvironment,project:string,run:string) {
+  const {organizationId:org,principalId:principal}=env;
+  const scope=async(client:Client,ids:string[])=>client.query(`SELECT set_config('app.organization_id',$1,true),
+    set_config('app.project_id',$2,true),set_config('app.principal_id',$3,true)`,ids);
+  const waiting=async(client:Client)=>(await client.query(
+    'SELECT harniqo.worker_waiting_for_harbor($1) AS waiting',[run])).rows[0].waiting;
+  const worker=new Client({connectionString:await databaseConnectionString(env.workerDatabase)});
+  await worker.connect();
+  try {
+    await worker.query('BEGIN');
+    await scope(worker,[org,project,principal]);
+    assert.equal(await waiting(worker),true);
+    for(const ids of [[randomUUID(),project,principal],[org,randomUUID(),principal],[org,project,randomUUID()]]) {
+      await scope(worker,ids);
+      assert.equal(await waiting(worker),false);
+    }
+    await scope(worker,[org,project,principal]);
+    await assert.rejects(worker.query('SELECT * FROM harniqo.harbor_exchanges WHERE run_id=$1',[run]),{code:'42501'});
+  } finally {await worker.end();}
+
+  // Both conditions must bring the Run back into recovery. Roll back the
+  // changes so the same unissued Run can resume on a fresh worker.
+  await db.query('BEGIN');
+  try {
+    await scope(db,[org,project,principal]);
+    assert.equal(await waiting(db),true);
+    await db.query('SAVEPOINT before_revocation');
+    await db.query(`UPDATE harniqo.project_memberships SET can_submit=false
+      WHERE (organization_id,project_id,principal_id)=($1,$2,$3)`,[org,project,principal]);
+    assert.equal(await waiting(db),false);
+    await db.query('ROLLBACK TO before_revocation');
+    assert.equal(await waiting(db),true);
+    await db.query(`INSERT INTO harniqo.commands(organization_id,project_id,principal_id,id,operation,idempotency_key,
+      canonical_request_sha256,state,resource_id,created_at)
+      VALUES($1,$2,$3,gen_random_uuid(),'request_stop',$4,$5,'accepted',$6,now())`,[org,project,principal,randomUUID(),sha('stop'),run]);
+    assert.equal(await waiting(db),false);
+  } finally {await db.query('ROLLBACK');}
+}
 
 export type MixedDesktopPhase={project:string} & (
   {draft:Omit<ExperimentDraft,'experiment_id'>;output:string}
@@ -142,10 +182,29 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
         }
       };
       await withPluginBranch(env,b,port,async spec=>{
-        await withOpenClawBranch(env,a,async gateway=>{
+        await withOpenClawBranch(env,a,async (gateway,restart)=>{
           await waitFor(async()=>Number((await db.query(`SELECT count(*) FROM harniqo.hermes_execution_bindings
             WHERE runtime_instance_id=ANY($1) AND ready_until>now()`,[[a.b.runtimeInstanceId,b.b.runtimeInstanceId]])).rows[0].count)===2,'ready');
-          await start();
+          if(!desktop && a===nativeSlot) {
+            // Hold the first real exchange in the disposable route database
+            // until its activation has been ACKed and its worker replaced.
+            await db.query("ALTER TABLE harniqo.harbor_exchanges ALTER COLUMN due SET DEFAULT 'infinity'");
+            try {
+              await start();
+              await waitFor(async()=>(await db.query(`SELECT FROM harniqo.trial_jobs j
+                JOIN harniqo_queue.job q ON q.id=j.run_id
+                WHERE j.experiment_id=$1 AND j.ordinal=1 AND q.state='completed'`,[draft.experiment_id])).rowCount===1,'waiting ACK');
+            } finally {
+              await db.query('ALTER TABLE harniqo.harbor_exchanges ALTER COLUMN due SET DEFAULT clock_timestamp()');
+            }
+            const first=(await status()).items[0]!;
+            assert.ok(first.run_id && !first.attempt_id && !gateway.active);
+            await checkDispatchWait(db,env,project,first.run_id);
+            await restart();
+            const released=await db.query(`UPDATE harniqo.harbor_exchanges SET due=clock_timestamp()
+              WHERE run_id=$1 AND issued_at IS NULL AND disposition IS NULL AND due='infinity'`,[first.run_id]);
+            assert.equal(released.rowCount,1);
+          } else await start();
           await waitFor(async()=>gateway.active,'OpenClaw');
           gateway.finish('24');
           gateway.chat('final',2);

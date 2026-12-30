@@ -102,7 +102,8 @@ async function recoverable(db: Kysely<unknown>, scope: WorkerScope, after: strin
         AND r.principal_id = ${scope.principalId} AND c.operation = 'submit_run'
         AND c.state IN ('accepted', 'applied')
         AND r.state IN ('accepted', 'queued', 'provisioning', 'running', 'waiting_approval', 'waiting_input', 'stopping', 'reconciling')
-        AND (r.state = 'accepted' OR (r.state = 'stopping' AND r.active_attempt_id IS NULL)
+        AND ((r.state = 'accepted' AND NOT harniqo.worker_waiting_for_harbor(r.id))
+          OR (r.state = 'stopping' AND r.active_attempt_id IS NULL)
           OR (a.released_at IS NULL AND a.attempt_id IS NOT NULL))
         ${after ? sql`AND r.id > ${after}::uuid` : sql``}
       ORDER BY r.id LIMIT ${limit}`.execute(tx);
@@ -156,8 +157,9 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
           const assigned = await assignHermesJob(db, job);
           if (assigned === 'assigned') pending.set(job.runId, job);
           try {
-            // Settle only the activation we fetched. Its replacement remains
-            // eligible even if the original completion response was delayed.
+            // A waiting trial stays accepted. Recovery picks it up after
+            // issuance even if this process exits immediately after ACK.
+            // Settle only this activation, never a later replacement.
             await queue.complete(WORKBENCH_RUN_QUEUE, { id: message.id, retryCount: message.retryCount });
           } catch { issue('queue_unavailable', job); }
         } catch { issue('assignment_unavailable', job); }

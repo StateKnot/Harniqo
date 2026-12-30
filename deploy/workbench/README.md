@@ -5,9 +5,11 @@
 
 Before updating an existing site, check the [component version window and database migration plan](upgrade.md).
 
+Migration 144 requires the control plane and dedicated Workers from the same release. Drain and seal the site using the [upgrade procedure](upgrade.md) before applying the migration. While Harbor prepares a trial, its Run stays accepted without holding a workspace lease. A restarted Worker picks it up after authorization.
+
 Upgrade the desktop and API together for migration 139. Older clients can reject the new comparison measurement field. Archived exports without a total remain readable.
 
-Apply migrations in order through `143-plugin-comparison-workers.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `144-harbor-dispatch-wait.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 

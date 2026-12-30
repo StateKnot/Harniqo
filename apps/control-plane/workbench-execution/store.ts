@@ -267,7 +267,7 @@ export function cancelUnstartedAssignment(db: Db, job: HermesJob): Promise<boole
   });
 }
 
-export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' | 'terminal'> {
+export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' | 'waiting' | 'terminal'> {
   if (!isHermesJob(job)) throw new HermesExecutionError('invalid_job');
   return withScope(db, job, async tx => {
     const run = await lockRun(tx, job);
@@ -284,6 +284,10 @@ export async function assignHermesJob(db: Db, job: unknown): Promise<'assigned' 
       await finalizeReservation(tx, job);
       return 'terminal';
     }
+    // Harbor issuance holds the same Run lock. Until then harbor_first
+    // suppresses INSERT, which would look like a workspace conflict.
+    const gate = await sql<{ waiting: boolean }>`SELECT harniqo.worker_waiting_for_harbor(${job.runId}) AS waiting`.execute(tx);
+    if (gate.rows[0]?.waiting) return 'waiting';
     const attemptId = randomUUID();
     const result = await sql<{ attempt_id: string }>`
       INSERT INTO harniqo.hermes_attempts (organization_id, project_id, principal_id, run_id, attempt_id,
