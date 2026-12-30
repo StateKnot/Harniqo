@@ -115,6 +115,8 @@ export async function loadWorkbench(
         AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('harniqo.deployment_configuration_options')
           AND attname='mcp' AND NOT attisdropped)
         AND to_regprocedure('harniqo.deployment_lifecycle(uuid,uuid,uuid)') IS NOT NULL
+        AND to_regprocedure('harniqo.external_connection(uuid,uuid,uuid)') IS NOT NULL
+        AND to_regprocedure('harniqo.set_deployment_admission(uuid,uuid,text,text,bigint,uuid,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.change_rollout(uuid,uuid,text,jsonb,uuid)') IS NOT NULL
         AND to_regprocedure('harniqo.bind_restored_workspace(uuid,uuid,jsonb)') IS NOT NULL
         AND to_regprocedure('harniqo.rollout_data_subject(uuid)') IS NOT NULL

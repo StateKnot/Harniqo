@@ -68,13 +68,13 @@ export type MixedDesktopPhase={project:string} & (
   |{id:string;command:{sha256:string;revision:number;action:'start'}}
   |{id:string;prompt:string;branches:string[]}
 );
-export async function publishPluginPair(owner:Kysely<unknown>,env:DedicatedEnvironment,plugin:InstalledPair['plugin']|typeof testPlugin) {
+export async function publishPluginPair(owner:Kysely<unknown>,env:DedicatedEnvironment,plugin:InstalledPair['plugin']|typeof testPlugin,stage=false) {
   const native=targetFixture(env),external=targetFixture(env);
   const project=native.projectId;
   external.b.projectId=external.projectId=project;
   external.b.budgetPolicyId=native.b.budgetPolicyId;
   await publishTarget(owner,env,native,{harness:'openclaw',approval:false});
-  await publishTarget(owner,env,external,{harness:plugin,external:true,sharedProject:true});
+  await publishTarget(owner,env,external,{harness:plugin,external:true,sharedProject:true,stage});
   const catalog=await env.http('/v1/workbench/deployments?include_history=true',env.bearer);
   assert.equal(catalog.status,200);
   const {deployments}=await catalog.json() as {deployments:{id:string;handoff_mode:string}[]};
@@ -84,13 +84,85 @@ export async function publishPluginPair(owner:Kysely<unknown>,env:DedicatedEnvir
   return {native,external,project};
 }
 
+async function verifyPluginConnection(db:Client,env:DedicatedEnvironment,target:Target) {
+  const {bearer,other,http,organizationId,principalId}=env;
+  const {projectId,deployment,b}=target;
+  const directory='/v1/organizations/'+organizationId+'/projects/'+projectId+'/deployments';
+  const path=directory+'/'+deployment;
+  const put=(change:object,key=randomUUID(),token=bearer,url=path)=>http(url+'/admission',token,change,key);
+  const grant=(allow:boolean)=>db.query(
+    'UPDATE harniqo.project_memberships SET can_manage_deployments=$3 WHERE project_id=$1 AND principal_id=$2',
+    [projectId,principalId,allow]);
+  const lease=(on:boolean)=>db.query(
+    "UPDATE harniqo.hermes_execution_bindings SET ready_until=now() + ($2 * interval '1 minute') WHERE runtime_instance_id=$1",
+    [b.runtimeInstanceId,on?1:-1]);
+  const read=async()=>{
+    const res=await http(path+'/lifecycle?include_connection=true',bearer);
+    assert.equal(res.status,200);
+    return await res.json() as {external_release_id:string;connection:{pending:boolean;status:string}};
+  };
+  const resume={mode:'accepting',expected_revision:2};
+  assert.equal((await http(path+'/lifecycle?include_connection=true',bearer)).status,403);
+  await grant(true);
+  try {
+    const listed=await (await http(directory,bearer)).json() as {deployments:{deployment_id:string}[]};
+    assert.partialDeepStrictEqual(listed.deployments.find(d=>d.deployment_id===deployment),
+      {mode:'draining',revision:2,connection_pending:true});
+    const state=await read();
+    const {manageRuntime}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
+    const pin=[organizationId,projectId,target.sid,b.deploymentRevisionId,state.external_release_id];
+    const stage=()=>manageRuntime(db,['stage-external',...pin]);
+    assert.equal((await stage()).connection_pending,true);
+    await assert.rejects(manageRuntime(db,['connect-external',...pin]),/INVALID_EXTERNAL_BINDING/);
+    assert.partialDeepStrictEqual(state,{kind:'external',connection:{
+      harness:testPlugin,pending:true,status:'offline',assigned_to_me:true,missing:[]}});
+    const accept={...resume,connect_release_id:state.external_release_id};
+    assert.equal((await put(accept,randomUUID(),other)).status,403);
+    assert.equal((await put(accept,randomUUID(),bearer,path.replace(projectId,randomUUID()))).status,403);
+    assert.equal((await put(accept)).status,409,'a connection needs a live worker');
+    await lease(true);
+    assert.equal((await read()).connection.status,'ready');
+    await lease(false);
+    assert.equal((await put(accept)).status,409,'an expired heartbeat invalidates a previous ready preview');
+    await lease(true);
+    const requireApproval=(on:boolean)=>db.query(
+      'UPDATE harniqo.deployment_admissions SET required_features=$2 WHERE deployment_id=$1',
+      [deployment,on?['tool_approval']:[]]);
+    await requireApproval(true);
+    assert.partialDeepStrictEqual((await read()).connection,{status:'incompatible',missing:['tool_approval']});
+    assert.equal((await put(accept)).status,422);
+    await requireApproval(false);
+    assert.equal((await put(resume)).status,409,'resume cannot confirm a pending connection');
+    assert.equal((await put({...accept,connect_release_id:randomUUID()})).status,409);
+    assert.equal((await put({...accept,mode:'draining'})).status,400);
+    const visible=async()=>((await (await http('/v1/workbench/deployments?include_history=true',bearer)).json()) as
+      {deployments:{id:string;can_submit:boolean}[]}).deployments.find(d=>d.id===deployment)?.can_submit;
+    assert.equal(await visible(),false);
+    const key=randomUUID();
+    for (const result of await Promise.all([put(accept,key),put(accept,key)])) {
+      assert.equal(result.status,200);
+      assert.deepEqual(await result.json(),{deployment_id:deployment,can_manage:true,mode:'accepting',revision:3});
+    }
+    assert.equal((await stage()).connection_pending,false,'registration retries never pause a confirmed deployment');
+    assert.equal((await read()).connection.pending,false);
+    assert.equal(await visible(),true);
+    assert.equal((await put(resume,key)).status,409);
+    assert.equal((await put(accept)).status,409);
+    await grant(false);
+    assert.equal((await put(accept,key)).status,403);
+  } finally {
+    await grant(false);
+    await lease(false);
+  }
+}
+
 export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvironment,runnerUrl:URL,
   client?:((phase:MixedDesktopPhase)=>Promise<void>)|InstalledPair) {
   const desktop=typeof client==='function'?client:undefined;
   const installed=typeof client==='object'?client:undefined;
   const plugin=installed?.plugin??testPlugin;
   const {organizationId:org,principalId,bearer,other,http}=env;
-  const {native,external,project}=await publishPluginPair(owner,env,plugin);
+  const {native,external,project}=await publishPluginPair(owner,env,plugin,!client);
   const {manageRuntime}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
   const db=new Client({connectionString:env.ownerUrl.href});
   await db.connect();
@@ -135,6 +207,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       inputSnapshotId:p.inputSnapshotId}};
   }
   try {
+    if(!client) await verifyPluginConnection(db,env,external);
     const pluginSlot=await slot(external,10092);
     const nativeSlot=await slot(native);
     const path='/v1/organizations/'+org+'/projects/'+project;

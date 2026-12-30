@@ -597,7 +597,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     const denied = await jwt('no-project');
     const otherPrincipal = await jwt('other-principal');
     const http = (path: string, token?: string, input?: unknown, key?: string, base = origin) => fetch(base + path, {
-      method: input === undefined ? 'GET' : 'POST',
+      method: input === undefined ? 'GET' : path.endsWith('/admission') ? 'PUT' : 'POST',
       headers: {
         'x-request-id': injectedId, 'request-id': injectedId,
         ...(token && { authorization: 'Bearer ' + token }), ...(key && { 'idempotency-key': key }),

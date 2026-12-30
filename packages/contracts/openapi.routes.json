@@ -1780,7 +1780,7 @@
             }
           }
         },
-        "description": "A project deployment manager changes admission for new submissions. Active and accepted Runs retain their original authorization and lifecycle. Replays return the original receipt after the current permission check.",
+        "description": "A project deployment manager changes admission for new submissions. Active and accepted Runs retain their original authorization and lifecycle. Replays return the original receipt after the current permission check. A staged external connector needs connect_release_id, the exact expected revision and a live worker before first admission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4928,7 +4928,19 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "include_connection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            },
+            "description": "Read approved external release and live worker status for a deployment manager."
+          }
+        ]
       }
     },
     "/v1/organizations/{organization_id}/projects/{project_id}/deployments/{deployment_id}/configuration/rollouts": {

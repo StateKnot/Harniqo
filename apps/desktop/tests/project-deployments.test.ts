@@ -84,6 +84,49 @@ test('recovery requires both revisions and an exact superseded rollout ID in the
   client.close();
 });
 
+test('only a project manager can confirm a specific offered release, with no host or service secrets', async () => {
+  const release=randomUUID(),key=randomUUID();
+  const pending={...deploymentRow(firstDeployment),mode:'draining',connection_pending:true,revision:2};
+  let writes=0;
+  const client=fixture((url,init)=>{
+    if(url.pathname===projectsPath) return catalog([projectRow(first)]);
+    if(url.pathname===projectPath(first)) return deployments([pending]);
+    const path=projectPath(first)+'/'+firstDeployment;
+    if(url.pathname===path+'/lifecycle') {
+      assert.equal(url.search,'?include_connection=true');
+      return Response.json({deployment_id:firstDeployment,kind:'external',mode:'draining',revision:2,
+        deployment_revision_id:randomUUID(),external_release_id:release,enabled_targets:1,ready_targets:1,
+        active_runs:0,unreleased_attempts:0,checked_at:'2026-12-21T08:10:00.123456Z',connection:{
+          pending:true,assigned_to_me:true,harness:'plugin-two',harness_version:'2',adapter_version:'1',
+          license:'MIT',image_digest:'sha256:'+'a'.repeat(64),stage:'preview',missing:[],status:'ready'}});
+    }
+    assert.equal(url.pathname,path+'/admission');
+    if(init.method==='PUT'){
+      writes++;
+      assert.equal(new Headers(init.headers).get('idempotency-key'),key);
+      assert.deepEqual(JSON.parse(String(init.body)),{mode:'accepting',expected_revision:2,connect_release_id:release});
+      return Response.json({deployment_id:firstDeployment,mode:'accepting',revision:3,can_manage:true});
+    }
+    return Response.json({...pending,can_manage:true});
+  });
+  await client.managementProjects(undefined);
+  const page=await client.projectDeployments(first,undefined);
+  assert.ok(page.ok && page.deployments[0]?.connectionPending);
+  const policy=await client.readAdmission(firstDeployment,first);
+  assert.ok(policy.ok && policy.admission.connectionPending);
+  const status=await client.deploymentLifecycle(first,firstDeployment);
+  assert.ok(status.ok && status.lifecycle.connection?.assigned_to_me);
+  for (const invalid of [null,{},'https://example.invalid']) {
+    assert.deepEqual(await client.setAdmission(firstDeployment,'accepting',2,key,first,invalid),{ok:false,error:'invalid_workbench_input'});
+  }
+  assert.equal((await client.setAdmission(firstDeployment,'draining',2,key,first,release)).ok,false);
+  assert.equal((await client.setAdmission(firstDeployment,'accepting',2,key,undefined,release)).ok,false);
+  assert.equal(writes,0);
+  assert.equal((await client.setAdmission(firstDeployment,'accepting',2,key,first,release)).ok,true);
+  assert.equal(writes,1);
+  client.close();
+});
+
 test('deployment status is manager scoped and rejects mismatched pins, counts and private fields', async () => {
   const good = { ...deploymentRow(firstDeployment), kind: 'external', deployment_revision_id: randomUUID(),
     external_release_id: randomUUID(), active_runs: 0, unreleased_attempts: 1, enabled_targets: 1, ready_targets: 0,

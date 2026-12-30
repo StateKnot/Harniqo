@@ -65,7 +65,7 @@ const validateHistoryCursor = contractValidator<string>('RunHistoryCursor');
 const validateBranch = contractValidator<BranchRequest>('CreateSessionBranch');
 const validateSubmit = contractValidator<SubmitRun>('SubmitRunRequest');
 const validateDeploymentCreate = contractValidator<{ name: string }>('CreateProjectDeployment');
-const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number }>('DeploymentAdmissionChange');
+const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'draining'; expected_revision: number; connect_release_id?: string }>('DeploymentAdmissionChange');
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
@@ -807,7 +807,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope = scopeFor(principal(request), request.params);
     if (Object.keys(request.query).length || !validateAdmissionChange(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     const receipt = await setDeploymentAdmission(db, scope, identifier(request.params.deploymentId),
-      idempotencyKey(request), request.body);
+      idempotencyKey(request), request.body,platform.platform_epoch);
     return sendContract(reply, 'DeploymentAdmission', receipt);
   });
   const configurationRoute = projectRoute + '/deployments/:deploymentId/configuration';
@@ -816,9 +816,9 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     await requireManagedDeployment(db,scopeFor(principal(request),request.params),identifier(request.params.deploymentId));
   };
   server.get<ConfigurationRequest>(projectRoute+'/deployments/:deploymentId/lifecycle',async(request,reply)=>{
-    if(Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');
+    const includeConnection=queryOptIn(request.query,'include_connection');
     return sendContract(reply,'DeploymentLifecycle',await readDeploymentLifecycle(db,scopeFor(principal(request),request.params),
-      identifier(request.params.deploymentId),platform.platform_epoch));
+      identifier(request.params.deploymentId),platform.platform_epoch,includeConnection));
   });
   server.get<ConfigurationRequest>(configurationRoute + '/rollouts', {preHandler:managedOnly}, async (request, reply) => {
     if (Object.keys(request.query).length) throw new WorkbenchProblem('VALIDATION_FAILED');

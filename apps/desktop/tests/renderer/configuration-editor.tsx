@@ -620,6 +620,8 @@ async function emptyProject() {
   let createKey='',firstGrants=0;
   const externalId=crypto.randomUUID(),releaseId=crypto.randomUUID(),pin=crypto.randomUUID();
   let external=true,unreleased=1;
+  const stagedId=crypto.randomUUID();
+  let ready=false,confirmed=false,opened='',connectionKey='';
   const installation=crypto.randomUUID();
   let versionRevoked=false,revokeKey='';
   const extra:Partial<DesktopInterface>={
@@ -649,9 +651,27 @@ async function emptyProject() {
       verified_at:'2026-12-18T00:00:00Z',revoked_at:'2026-12-19T00:00:00Z',
     }]}),
     listProjectDeployments:async()=>({ok:true,deployments:external
-      ? [{id:externalId,name:'外部 OpenCode',mode:'draining',revision:1}] : [],nextCursor:null}),
-    readDeploymentAdmission:async id=>({ok:true,admission:{id,mode:id===externalId?'draining':'accepting',revision:1,canManage:true}}),
-    readDeploymentLifecycle:async(_project,id)=>({ok:true,lifecycle:{
+      ? [{id:externalId,name:'外部 OpenCode',mode:'draining',revision:1},
+        {id:stagedId,name:'研究助手',mode:'draining',revision:2,connectionPending:true}] : [],nextCursor:null}),
+    readDeploymentAdmission:async id=>({ok:true,admission:id===stagedId
+      ? {id,mode:confirmed?'accepting':'draining',revision:confirmed?3:2,canManage:true,...(!confirmed && {connectionPending:true})}
+      : {id,mode:id===externalId?'draining':'accepting',revision:1,canManage:true}}),
+    setDeploymentAdmission:async(id,mode,revision,key,project,release)=>{
+      if (project!==projectId || id!==stagedId || mode!=='accepting' || revision!==2 || release!==releaseId || !ready)
+        throw Error('unreviewed connection');
+      if (!connectionKey) {connectionKey=key;return {ok:false,error:'business_unavailable'};}
+      if(key!==connectionKey) throw Error('replaced connection key');
+      confirmed=true;
+      return {ok:true,admission:{id,mode,revision:3,canManage:true}};
+    },
+    readDeploymentLifecycle:async(_project,id)=>({ok:true,lifecycle:id===stagedId?{
+      deployment_id:id,kind:'external',mode:confirmed?'accepting':'draining',revision:confirmed?3:2,
+      deployment_revision_id:pin,external_release_id:releaseId,active_runs:0,unreleased_attempts:0,
+      enabled_targets:1,ready_targets:ready?1:0,checked_at:'2026-12-21T08:10:00Z',
+      connection:{harness:'plugin-langgraph',harness_version:'1.3.6',adapter_version:'1',license:'MIT',
+        stage:'preview',image_digest:'sha256:'+'b'.repeat(64),missing:[],pending:!confirmed,
+        status:ready?'ready':'offline',assigned_to_me:true},
+    }:{
       deployment_id:id,kind:id===externalId?'external':'managed',mode:id===externalId?'draining':'accepting',revision:1,
       deployment_revision_id:id===externalId?pin:head.published?.deployment_revision_id??null,
       external_release_id:id===externalId?releaseId:null,active_runs:0,unreleased_attempts:unreleased,
@@ -679,7 +699,7 @@ async function emptyProject() {
     },
   };
   Object.assign(api,extra);
-  tree.render(<ProjectDeploymentManagement onPublished={()=>{}} onChange={()=>{}} />);
+  tree.render(<ProjectDeploymentManagement onPublished={()=>{}} onChange={()=>{}} onOpen={id=>{opened=id;}} />);
   await until('management entry',()=>textIncludes('项目部署管理'));
   root.querySelector<HTMLElement>('summary')!.click();
   async function choose(value:string) {
@@ -700,6 +720,20 @@ async function emptyProject() {
   unreleased=0;
   click('刷新运行状态');
   await until('execution released',()=>textIncludes('已排空') && textIncludes('外部服务连接'));
+  root.querySelectorAll<HTMLButtonElement>('.project-deployment-list button')[1]!.click();
+  await until('offline external connection',()=>textIncludes('待接入') && textIncludes('插件 · langgraph') && textIncludes('1.3.6'));
+  if(enabled('恢复接单') || enabled('确认接入') || connectionKey || opened) throw Error('offline connection can be activated');
+  ready=true;
+  click('刷新运行状态');
+  await until('ready target',()=>enabled('确认接入'));
+  click('确认接入');
+  await until('confirm again after uncertain receipt',()=>enabled('重新确认接入'));
+  if(confirmed || opened || enabled('恢复接单')) throw Error('unknown activation result');
+  click('重新确认接入');
+  await until('confirmed live target',()=>confirmed && enabled('前往指令'));
+  if (opened || textIncludes('待接入')) throw Error('premature navigation or stale offer');
+  click('前往指令');
+  await until('exact external target',()=>opened===stagedId);
   external=false;
   tree.render(<ProjectDeploymentManagement key="empty" onPublished={()=>{}} onChange={()=>{}} />);
   await until('empty management entry',()=>!textIncludes('外部 OpenCode') && textIncludes('项目部署管理'));

@@ -173,19 +173,27 @@ export async function manageRuntime(client,args,privateText) {
   }
   // Register a dedicated provider-owned connector. This never creates,
   // modifies, or stops a remote service. Replays require the identical pin.
-  if (action==='connect-external' && values.length===5 && values.every(v=>identifier(v))) {
+  if ((action==='connect-external' || action==='stage-external') && values.length===5 && values.every(v=>identifier(v))) {
+    const stage=action==='stage-external';
     const target=await client.query(`SELECT deployment_id FROM harniqo.run_targets
       WHERE (organization_id,project_id,session_id,deployment_revision_id)=($1,$2,$3,$4)`,values.slice(0,4));
     if (!target.rowCount) throw Error('INVALID_EXTERNAL_BINDING');
     const args=[...values,target.rows[0].deployment_id];
-    await client.query(`INSERT INTO harniqo.external_deployments
+    // Pin and close admission in the same statement. Never pause an already
+    // confirmed connection when a provider retries after losing its receipt.
+    await client.query(`WITH registered AS (INSERT INTO harniqo.external_deployments
       (organization_id,project_id,session_id,deployment_revision_id,release_id,deployment_id)
       SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS(SELECT FROM harniqo.external_deployments WHERE session_id=$3)
-      ON CONFLICT DO NOTHING`,args);
-    const receipt=await client.query(`SELECT deployment_id,session_id,release_id FROM harniqo.external_deployments
+      ON CONFLICT DO NOTHING RETURNING organization_id,project_id,deployment_id)
+      UPDATE harniqo.deployment_admissions a SET mode='draining',connection_pending=true,revision=a.revision+1
+      FROM registered x WHERE $7 AND (a.organization_id,a.project_id,a.deployment_id)=(x.organization_id,x.project_id,x.deployment_id)`,
+      [...args,stage]);
+    const receipt=await client.query(`SELECT deployment_id,session_id,release_id,connection_pending
+      FROM harniqo.external_deployments JOIN harniqo.deployment_admissions USING(organization_id,project_id,deployment_id)
       WHERE (organization_id,project_id,session_id,deployment_revision_id,release_id,deployment_id)=($1,$2,$3,$4,$5,$6)`,args);
-    if (!receipt.rowCount) throw Error('INVALID_EXTERNAL_BINDING');
-    return receipt.rows[0];
+    if (!receipt.rowCount || (!stage && receipt.rows[0].connection_pending)) throw Error('INVALID_EXTERNAL_BINDING');
+    const {connection_pending,...registered}=receipt.rows[0];
+    return stage?{...registered,connection_pending}:registered;
   }
   // Old personal targets have no immutable configuration snapshot. The operator
   // attests the exact active session, revision and release installed on that host.

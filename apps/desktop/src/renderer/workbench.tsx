@@ -1162,7 +1162,20 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
       <section id="workspace-admin" tabIndex={-1} aria-label="部署与管理">
         <h3>部署与管理</h3>
         {projectAvailable && currentProjectId && directory.status === 'loaded' && <ProjectDeploymentManagement activeProjectId={currentProjectId}
-          onPublished={() => setCatalogAttempt(attempt => attempt + 1)} onChange={id => { if (id === deployment?.id) admission.refresh(); }} />}
+          onPublished={() => setCatalogAttempt(attempt => attempt + 1)}
+          onChange={id => {
+            if (id === deployment?.id) admission.refresh();
+            else setCatalogAttempt(attempt=>attempt+1);
+          }}
+          {...(!hasDraft && !refreshDisabled && !transfer && {onOpen:async (id:string)=>{
+            if (!projects.get(project)?.some(item=>item.id===id)) {
+              refreshCatalog();
+              goTo('workbench-targets');
+              return;
+            }
+            await changeDeployment(id);
+            window.requestAnimationFrame(()=>goTo('harness-input'));
+          }})}/>}
         {subject && <TeamPanel key={project} subject={subject} changed={()=>setCatalogAttempt(n=>n+1)}/>}
         <RuntimeCatalog message={errorMessage}/>
       </section>

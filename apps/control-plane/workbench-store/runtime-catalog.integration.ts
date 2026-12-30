@@ -5,7 +5,7 @@ import { Client } from 'pg';
 import contract from '../../../packages/contracts/schemas/contract.schema.json' with {type:'json'};
 
 export async function registerFixture(ownerUrl:URL, option:{memory_policy?:string;harness_release_id:string;adapter_release_id:string;image_digest:string},
-  profile:'dedicated'|'workspace_vm'|'external', legacy?:string[], harness:HarnessId='hermes') {
+  profile:'dedicated'|'workspace_vm'|'external', legacy?:string[], harness:HarnessId='hermes',stage=false) {
   const {manageRuntime,verifyRelease}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
   const url='https://example.invalid/fixture';
   const subject={id:randomUUID(),harness,harness_release_id:option.harness_release_id,harness_version:harness==='openclaw'?'2026.10.8':harness==='opencode'?'1.19.5':harness==='octop'?'1.0.3b1':'fixture',
@@ -48,7 +48,7 @@ export async function registerFixture(ownerUrl:URL, option:{memory_policy?:strin
     assert.ok(row.missing_faults.includes('fault_isolated'));
     assert.deepEqual(matrix.qualified,[]);
     if (legacy) {
-      const command=[profile==='external'?'connect-external':'link-legacy',...legacy,doc.id];
+      const command=[profile==='external'?(stage?'stage-external':'connect-external'):'link-legacy',...legacy,doc.id];
       await manageRuntime(client,command,load);
       if(profile==='external') await manageRuntime(client,command,load);
     }

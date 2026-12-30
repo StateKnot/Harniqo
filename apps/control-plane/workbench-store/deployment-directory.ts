@@ -5,7 +5,7 @@ import type { Principal, ProjectPrincipal } from './index.ts';
 import type { DeploymentAdmission } from './deployment-admission.ts';
 
 type Project = { organization_id: string; project_id: string; can_manage: true };
-type Deployment = Pick<DeploymentAdmission, 'deployment_id' | 'mode' | 'revision'> & { name: string };
+type Deployment = Pick<DeploymentAdmission, 'deployment_id' | 'mode' | 'revision' | 'connection_pending'> & { name: string };
 
 function checkLimit(limit: number) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RunStoreError('VALIDATION_FAILED');
@@ -32,8 +32,9 @@ export function listProjectDeployments(db: Kysely<unknown>, scope: ProjectPrinci
     // The same statement distinguishes an empty project from a lost grant.
     const { rows } = await sql<{ deployments: Deployment[] }>`
       SELECT COALESCE((
-        SELECT jsonb_agg(to_jsonb(item) ORDER BY item.deployment_id) FROM (
-          SELECT n.deployment_id, n.display_name AS name, a.mode, a.revision
+        SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(item)) ORDER BY item.deployment_id) FROM (
+          SELECT n.deployment_id, n.display_name AS name, a.mode, a.revision,
+            nullif(a.connection_pending,false) AS connection_pending
           FROM harniqo.deployment_directory_names n
           JOIN harniqo.deployment_admissions a USING (organization_id,project_id,deployment_id)
           WHERE (n.organization_id,n.project_id)=(m.organization_id,m.project_id)
@@ -75,10 +76,12 @@ export function listMcpInstallations(db: Kysely<unknown>, scope: ProjectPrincipa
   });
 }
 
-export function readDeploymentLifecycle(db:Kysely<unknown>,scope:ProjectPrincipal,deploymentId:string,epoch:string) {
+export function readDeploymentLifecycle(db:Kysely<unknown>,scope:ProjectPrincipal,deploymentId:string,epoch:string,includeConnection=false) {
   return inScope(db,scope,async tx=>{
     const {rows}=await sql<{result:object|{error:RunStoreError['code']}}>`SELECT harniqo.deployment_lifecycle(
-      ${scope.projectId},${deploymentId},${epoch}) AS result`.execute(tx);
+      ${scope.projectId},${deploymentId},${epoch}) ${includeConnection ? sql`
+        || jsonb_strip_nulls(jsonb_build_object('connection',harniqo.external_connection(
+             ${scope.projectId},${deploymentId},${epoch})))` : sql``} AS result`.execute(tx);
     const result=rows[0]!.result;
     if ('error' in result) throw new RunStoreError(result.error);
     return result;

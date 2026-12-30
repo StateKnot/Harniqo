@@ -175,7 +175,7 @@ export interface DesktopInterface {
   readonly deploymentRollout: (projectId: string, deploymentId: string, command?: RolloutCommand, key?: string) => Promise<WorkspaceResult<{ rollout: RolloutStatus }>>;
   readonly readDeploymentLifecycle: (projectId: string, deploymentId: string) => Promise<WorkspaceResult<{ lifecycle: DeploymentLifecycle }>>;
   readonly readDeploymentAdmission: (deploymentId: string, projectId?: string) => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
-  readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string)
+  readonly setDeploymentAdmission: (deploymentId: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string, connectReleaseId?: string)
     => Promise<WorkspaceResult<{ admission: DeploymentAdmission }>>;
   readonly listWorkbenchProjects: (cursor?: string) => Promise<WorkspaceResult<{projects: string[]; nextCursor: string | null}>>;
   readonly selectWorkbenchProject: (scope: string) => Promise<WorkspaceResult<{ deployments: ListedDeployment[]; legacyDirectory?: true }>>;
@@ -321,6 +321,7 @@ export interface DeploymentPreparation {
 }
 
 export interface DeploymentAdmission {
+  connectionPending?: true;
   id: string;
   mode: 'accepting' | 'draining';
   revision: number;
@@ -338,6 +339,7 @@ export interface McpInstallation {
 }
 
 export interface ManagedDeployment {
+  connectionPending?: true;
   id: string;
   name: string;
   mode: DeploymentAdmission['mode'];

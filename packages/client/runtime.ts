@@ -1,4 +1,4 @@
-import {isHarness} from '@harniqo/client/harness-id';
+import {isHarness,type HarnessId} from '@harniqo/client/harness-id';
 export { acceptsComponent, supportedPlatform, contractVersion } from '@harniqo/contracts/compatibility';
 import { contractValidator as compileContract } from '@harniqo/contracts/validation';
 
@@ -54,10 +54,17 @@ export type DeploymentLifecycle={
   deployment_id:string; kind:'managed'|'external'; mode:'accepting'|'draining'; revision:number;
   deployment_revision_id:string|null; external_release_id:string|null;
   active_runs:number; unreleased_attempts:number; enabled_targets:number; ready_targets:number; checked_at:string;
+  connection?: Pick<RuntimeRelease,'harness_version'|'adapter_version'|'license'|'image_digest'|'stage'> & {
+    harness:HarnessId; pending:boolean; assigned_to_me:boolean; missing:RequiredCapability[];
+    status:'ready'|'disabled'|'offline'|'incompatible';
+  };
 };
 const checkLifecycle=contractValidator<DeploymentLifecycle>('DeploymentLifecycle');
 export function validDeploymentLifecycle(value:unknown):value is DeploymentLifecycle {
-  return checkLifecycle(value) && value.ready_targets<=value.enabled_targets;
+  if (!checkLifecycle(value) || value.ready_targets>value.enabled_targets) return false;
+  const link=value.connection;
+  return !link || (isHarness(link.harness) && (link.status!=='ready' ||
+    (link.stage!=='incompatible' && !link.missing.length && value.ready_targets===1)));
 }
 
 export type SessionCapabilities={

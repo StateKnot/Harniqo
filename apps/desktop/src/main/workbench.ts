@@ -418,11 +418,17 @@ function branchFiles(snapshot: Record<string, unknown>): BranchFile[] {
   return files;
 }
 
+function connectionFlag(row:Record<string, unknown>): Pick<DeploymentAdmission,'connectionPending'> {
+  if (row.connection_pending === undefined) return {};
+  if (row.connection_pending !== true || row.mode !== 'draining') throw new WorkbenchError('invalid_workbench_response');
+  return {connectionPending:true};
+}
+
 function parseAdmission(raw: Record<string, unknown>, deploymentId: string): DeploymentAdmission {
   const { mode, revision } = raw;
   if (raw.deployment_id !== deploymentId || (mode !== 'accepting' && mode !== 'draining') || typeof raw.can_manage !== 'boolean'
     || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) throw new WorkbenchError('invalid_workbench_response');
-  return { id: deploymentId, mode, revision, canManage: raw.can_manage };
+  return { id: deploymentId, mode, revision, canManage: raw.can_manage, ...connectionFlag(raw) };
 }
 
 // A live run can advance after sampling. A terminal result cannot change,
@@ -1214,6 +1220,7 @@ export class DesktopWorkbench {
         if (problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       }
       if (response.status === 409 && path.endsWith('/admission') && problem.code === 'REVISION_CONFLICT') throw new WorkbenchError('admission_revision_changed');
+      if (response.status === 409 && path.endsWith('/admission') && problem.code === 'CONFIGURATION_UNAVAILABLE') throw new WorkbenchError('configuration_option_unavailable');
       if (response.status === 409 && problem.code === 'PLATFORM_DRAINING') throw new WorkbenchError('platform_draining');
       if (response.status === 409 && problem.code === 'DEPLOYMENT_DRAINING') throw new WorkbenchError('deployment_draining');
       if (path.endsWith('/branches') && problem.code === 'CAPABILITY_UNSUPPORTED') throw new WorkbenchError('branch_unsupported');
@@ -1487,7 +1494,7 @@ export class DesktopWorkbench {
           if (typeof row.name !== 'string' || !row.name.trim() || [...row.name].length > 128 || /[\p{Cc}\p{Cf}]/u.test(row.name)
             || (row.mode !== 'accepting' && row.mode !== 'draining') || typeof row.revision !== 'number'
             || !Number.isSafeInteger(row.revision) || row.revision < 1) throw new WorkbenchError('invalid_workbench_response');
-          return { id: identifier(row.deployment_id), name: row.name, mode: row.mode, revision: row.revision };
+          return { id: identifier(row.deployment_id), name: row.name, mode: row.mode, revision: row.revision, ...connectionFlag(row) };
         });
         const ids = deployments.map(row => row.id);
         const nextCursor = directoryCursor(cursor, ids, raw.next_cursor);
@@ -1590,7 +1597,12 @@ export class DesktopWorkbench {
 
   deploymentLifecycle(projectId: unknown, deploymentId: unknown) {
     return this.withManagedDeployment(projectId, deploymentId, async (path, id) => {
-      const lifecycle = await this.request(path + '/lifecycle', 200);
+      const lifecycle = await this.request(path + '/lifecycle?include_connection=true', 200).catch(error=>{
+        // Older control planes reject the opt-in flag. Keep existing deployment
+        // management readable there. Never retry a mutation in a different form.
+        if (error instanceof WorkbenchError && error.message==='invalid_workbench_input') return this.request(path+'/lifecycle',200);
+        throw error;
+      });
       if (!validDeploymentLifecycle(lifecycle) || lifecycle.deployment_id !== id) throw new WorkbenchError('invalid_workbench_response');
       return { lifecycle };
     });
@@ -1787,8 +1799,10 @@ export class DesktopWorkbench {
     });
   }
 
-  setAdmission(deploymentId: unknown, mode: unknown, revision: unknown, key: unknown, projectId?: unknown) {
+  setAdmission(deploymentId: unknown, mode: unknown, revision: unknown, key: unknown, projectId?: unknown, connectReleaseId?:unknown) {
     return this.result(async () => {
+      if (connectReleaseId!==undefined && (mode!=='accepting' || projectId===undefined ||
+        typeof connectReleaseId!=='string' || !uuid.test(connectReleaseId))) throw new WorkbenchError('invalid_workbench_input');
       if (typeof deploymentId !== 'string' || !uuid.test(deploymentId) || (mode !== 'accepting' && mode !== 'draining')
         || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 || typeof key !== 'string' || !uuid.test(key)) {
         throw new WorkbenchError('invalid_workbench_input');
@@ -1800,10 +1814,11 @@ export class DesktopWorkbench {
       try {
         const raw = await this.request(`${scope}/deployments/${deploymentId}/admission`, 200, {
           method: 'PUT', headers: { 'content-type': 'application/json', 'idempotency-key': key },
-          body: JSON.stringify({ mode, expected_revision: revision }),
+          body: JSON.stringify({ mode, expected_revision: revision,connect_release_id:connectReleaseId }),
         });
         const admission = parseAdmission(raw, deploymentId);
-        if (admission.mode !== mode || admission.revision < revision) throw new WorkbenchError('invalid_workbench_response');
+        if (admission.mode !== mode || admission.revision < revision || (connectReleaseId && admission.revision!==revision+1))
+          throw new WorkbenchError('invalid_workbench_response');
         const current = this.admissionContext(deploymentId, projectId);
         if (current.scope !== scope || current.grants !== grants) throw new WorkbenchError('deployment_changed');
         if (!admission.canManage) this.revokeAdmission(deploymentId, grants, projectId);

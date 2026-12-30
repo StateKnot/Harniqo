@@ -51,10 +51,12 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
   const secure=createControlPlane(meta,{key:await readFile(process.env.HARNIQO_TEST_KEY_FILE!),
     cert:await readFile(process.env.HARNIQO_TEST_CERT!)},api);
   const posts:string[]=[];
+  const admissions:{path:string;status:number}[]=[];
   let archives=0;
   secure.addHook('onResponse',async(req,res)=>{
     const path=req.url.split('?')[0]!;
     if(req.method==='POST') posts.push(path);
+    if(req.method==='PUT' && path.endsWith('/admission')) admissions.push({path,status:res.statusCode});
     if(req.method==='GET' && res.statusCode===200 && path.includes('/evidence/')) archives++;
   });
   const count=(suffix:string)=>posts.filter(path=>path.endsWith(suffix)).length;
@@ -125,11 +127,34 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     await discovery.listen({host:'127.0.0.1',port:10056});
     await secure.listen({host:'127.0.0.1',port:10057});
     if(process.env.HARNIQO_TEST_HANDOFF_PROGRAMS==='true') {
-      const {native,external,project}=await publishPluginPair(owner,env,'plugin-langgraph');
+      const {native,external,project}=await publishPluginPair(owner,env,'plugin-langgraph',true);
+      await sql`UPDATE harniqo.project_memberships SET can_manage_deployments=true
+        WHERE (organization_id,project_id,principal_id)=(${organizationId},${project},${principalId})`.execute(owner);
+      const pending=await sql<{release_id:string}>`SELECT x.release_id FROM harniqo.external_deployments x
+        JOIN harniqo.deployment_admissions a USING (organization_id,project_id,deployment_id)
+        WHERE (x.organization_id,x.project_id,x.deployment_id)=(${organizationId},${project},${external.deployment})
+          AND a.connection_pending AND a.mode='draining'`.execute(owner);
+      assert.equal(pending.rows.length,1);
+      const id=pending.rows[0]!.release_id;
+      const pin={id,sha:hash(JSON.stringify(['connect',native.deployment,external.deployment,id]))};
       const prompt='Return the sum of 17 and 8 as digits.';
       const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
       let source:Plan|undefined,target:string|undefined;
       recovery=await drivePrograms(env,manifest,native,external,prompt,async()=>{
+        const connection=await startClient('connect',native,external,pin);
+        assert.equal(connection.code,0,/^\w+$/.test(connection.result.error)?connection.result.error:'HARNESS_HANDOFF_CLIENT');
+        assert.partialDeepStrictEqual(connection.result,{status:'passed',sourceCommit:revision,sourceDirty:false,
+          runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
+            deploymentId:native.deployment,directSubmissions:0,mixed:{phase:'connect',...pin}}}});
+        assert.deepEqual(admissions,[{status:200,
+          path:`/v1/organizations/${organizationId}/projects/${project}/deployments/${external.deployment}/admission`}]);
+        const confirmation=await sql`SELECT c.connected_release_id,c.principal_id,a.mode,a.connection_pending
+          FROM harniqo.deployment_admission_commands c
+          JOIN harniqo.deployment_admissions a USING (organization_id,project_id,deployment_id)
+          WHERE (c.organization_id,c.project_id,c.deployment_id)=(${organizationId},${project},${external.deployment})`.execute(owner);
+        assert.deepEqual(confirmation.rows,[{connected_release_id:id,principal_id:principalId,mode:'accepting',connection_pending:false}]);
+        assert.equal(count('/runs')+count('/branches'),0);
+        phases.push('connect');
         for(const phase of ['offer','accept','trace']) {
           const {code,result}=await startClient(phase,native,external,source);
           assert.equal(code,0,/^\w+$/.test(result.error)?result.error:'HARNESS_HANDOFF_CLIENT');
@@ -161,7 +186,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       assert.deepEqual(history.rows,[{session_id:external.sid,source_run_id:source!.id,summary,include_prompt:false,transfer_snapshot_id:null}]);
       assert.equal(count('/execution'),0);
       await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({revision,...evidence,phases,
-        commands:count('/runs'),reservations:count('/branches'),recovery,programs:['openclaw','plugin-langgraph'],
+        confirmedConnections:admissions.length,commands:count('/runs'),reservations:count('/branches'),recovery,programs:['openclaw','plugin-langgraph'],
         model:'scripted-local',matched:[1,1],replies:['24','25'],reopened:true})+'\n',{mode:0o600,flag:'wx'});
       return;
     }

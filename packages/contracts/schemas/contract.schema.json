@@ -4463,6 +4463,9 @@
         },
         "can_manage": {
           "type": "boolean"
+        },
+        "connection_pending": {
+          "const": true
         }
       },
       "required": [
@@ -4471,7 +4474,19 @@
         "revision",
         "can_manage"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "connection_pending"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "draining"
+          }
+        }
+      }
     },
     "DeploymentAdmissionChange": {
       "type": "object",
@@ -4487,13 +4502,28 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "connect_release_id": {
+          "$ref": "#/$defs/Identifier"
         }
       },
       "required": [
         "mode",
         "expected_revision"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "connect_release_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "accepting"
+          }
+        }
+      }
     },
     "DeploymentProjectPage": {
       "type": "object",
@@ -4566,6 +4596,9 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 9007199254740991
+              },
+              "connection_pending": {
+                "const": true
               }
             },
             "required": [
@@ -4574,7 +4607,19 @@
               "mode",
               "revision"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "if": {
+              "required": [
+                "connection_pending"
+              ]
+            },
+            "then": {
+              "properties": {
+                "mode": {
+                  "const": "draining"
+                }
+              }
+            }
           },
           "maxItems": 50
         },
@@ -8301,6 +8346,9 @@
         },
         "checked_at": {
           "$ref": "#/$defs/Timestamp"
+        },
+        "connection": {
+          "$ref": "#/$defs/ExternalConnection"
         }
       },
       "required": [
@@ -8338,9 +8386,35 @@
         "properties": {
           "external_release_id": {
             "type": "null"
+          },
+          "connection": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "connection"
+            ],
+            "properties": {
+              "connection": {
+                "properties": {
+                  "pending": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "const": "draining"
+              }
+            }
           }
         }
-      }
+      ]
     },
     "RolloutCommand": {
       "oneOf": [
@@ -18888,6 +18962,91 @@
           }
         }
       }
+    },
+    "ExternalConnection": {
+      "type": "object",
+      "properties": {
+        "pending": {
+          "type": "boolean"
+        },
+        "assigned_to_me": {
+          "type": "boolean"
+        },
+        "harness": {
+          "$ref": "#/$defs/WorkbenchHarnessId"
+        },
+        "harness_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "adapter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]*$"
+        },
+        "image_digest": {
+          "$ref": "#/$defs/ImageDigest"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "preview",
+            "incompatible"
+          ]
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "new_session",
+              "native_resume",
+              "tool_approval",
+              "clarification",
+              "files",
+              "strong_stop",
+              "usage",
+              "workspace_memory",
+              "mcp_tools"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 9,
+          "uniqueItems": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "disabled",
+            "offline",
+            "incompatible"
+          ]
+        }
+      },
+      "required": [
+        "pending",
+        "assigned_to_me",
+        "harness",
+        "harness_version",
+        "adapter_version",
+        "license",
+        "image_digest",
+        "stage",
+        "missing",
+        "status"
+      ],
+      "additionalProperties": false
     }
   }
 }

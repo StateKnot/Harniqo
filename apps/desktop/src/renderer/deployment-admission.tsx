@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DeploymentAdmission, HarnessDeployment, ListedDeployment } from '../shared/interface';
 
-type Change = { mode: DeploymentAdmission['mode']; revision: number; key: string };
+type Change = { mode: DeploymentAdmission['mode']; revision: number; key: string; connectReleaseId?: string };
 type State = { id: string; busy: boolean; blockSubmit: boolean; eligibilityUnknown?: boolean; admission?: DeploymentAdmission;
   issue?: string; notice?: string; pending?: Change };
 
@@ -13,6 +13,8 @@ const issueText: Record<string, string> = {
   business_unavailable: '暂时无法读取接单策略。',
   invalid_workbench_response: '平台返回的接单策略无法读取。',
   idempotency_conflict: '此变更编号与平台记录冲突。',
+  configuration_option_unavailable: '确认时连接已失效，请核对提供方和执行节点，刷新运行状态后再试。',
+  capability_unsupported: '此版本不满足项目的必需能力，请核对部署要求。',
   user_action_required: '请点击接单管理按钮进行变更。',
 };
 
@@ -47,7 +49,7 @@ export function useDeploymentAdmission(id: string | undefined, onDirectory?: (di
     writing.current = true;
     const ticket = ++sequence.current;
     setState({ ...selected, busy: true, blockSubmit: !!command || selected.blockSubmit });
-    const result = command ? await window.harniqo.setDeploymentAdmission(id, command.mode, command.revision, command.key, projectId)
+    const result = command ? await window.harniqo.setDeploymentAdmission(id, command.mode, command.revision, command.key, projectId, command.connectReleaseId)
       .catch(unavailable) : undefined;
     if (sequence.current !== ticket) return;
     // The PUT receipt can be replayed after another operator has changed the policy.
@@ -100,12 +102,18 @@ export function useDeploymentAdmission(id: string | undefined, onDirectory?: (di
   }
 
   function change() {
-    if (!selected?.admission?.canManage) return;
+    if (!selected?.admission?.canManage || selected.admission.connectionPending || selected.pending?.connectReleaseId) return;
     const { revision, mode } = selected.admission;
     const command = selected.pending ?? { mode: mode === 'accepting' ? 'draining' : 'accepting', revision, key: window.crypto.randomUUID() };
     void synchronize(command);
   }
-  return { selected, change, refresh: () => void synchronize() };
+  function connect(connectReleaseId:string) {
+    if (!management || !selected?.admission?.canManage || !selected.admission.connectionPending) return;
+    const {revision}=selected.admission;
+    if (selected.pending && (selected.pending.connectReleaseId!==connectReleaseId || selected.pending.revision!==revision)) return;
+    void synchronize(selected.pending ?? {mode:'accepting',revision,key:window.crypto.randomUUID(),connectReleaseId});
+  }
+  return { selected, change, connect, refresh: () => void synchronize() };
 }
 
 export function AdmissionControls({ deployment, control, disabled, stale }: {
@@ -124,7 +132,10 @@ export function AdmissionControls({ deployment, control, disabled, stale }: {
     {selected?.notice && <p role="status">{selected.notice}</p>}
     {selected?.issue && <p role="status">{issueText[selected.issue] ?? '无法确认部署的接单状态。'}</p>}
     {selected?.busy && <p role="status">正在核对平台状态…</p>}
-    {policy?.canManage && <button type="button" disabled={disabled || stale || selected?.busy} onClick={control.change}>
+    {deployment && policy?.connectionPending && <p role="status">{policy.canManage
+      ? '待接入。请到「部署与管理 → 项目部署管理」核对外部服务并确认接入。'
+      : '外部服务尚待项目维护者确认接入。'}</p>}
+    {policy?.canManage && !policy.connectionPending && <button type="button" disabled={disabled || stale || selected?.busy} onClick={control.change}>
       {selected?.pending ? '重新确认上次变更' : policy.mode === 'accepting' ? '排空接单' : '恢复接单'}</button>}
     <button type="button" disabled={disabled || !selected || selected.busy} onClick={control.refresh}>{deployment ? '刷新接单状态' : '刷新运行状态'}</button>
   </div>;

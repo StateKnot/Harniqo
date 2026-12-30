@@ -2,12 +2,14 @@ import { AuditTrail } from './audit';
 import {RetentionPanel} from './retention-settings';
 import { useEffect, useRef, useState } from 'react';
 import type { DeploymentLifecycle } from '@harniqo/client/runtime';
+import {harnessLabel,isPluginHarness} from '@harniqo/client/harness-id';
 import type { ManagedDeployment, McpSecretTarget, McpSecretInfo, WorkspaceResult } from '../shared/interface';
 import { PageButtons, usePages, type Pages } from './directory-pages';
 import { DeploymentConfigurationPanel } from './deployment-configuration';
 import { AdmissionControls, useDeploymentAdmission } from './deployment-admission';
 
-type ChangeListener = { onChange: (deploymentId: string) => void; onPublished: () => void };
+type OpenTarget = {onOpen?: (id:string)=>void};
+type ChangeListener = OpenTarget & { onChange: (deploymentId: string) => void; onPublished: () => void };
 
 const unavailable = () => ({ ok: false, error: 'business_unavailable' } as const);
 
@@ -66,7 +68,44 @@ function CreateDeployment({projectId,onCreated,onLost}: {
   </form>;
 }
 
-function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, onLost, onPublished }: {
+function ExternalConnection({snapshot,controls,onOpen}: OpenTarget & {
+  snapshot:DeploymentLifecycle; controls:ReturnType<typeof useDeploymentAdmission>;
+}) {
+  const connection=snapshot.connection;
+  const release=snapshot.external_release_id;
+  if (!connection || !release) return null;
+  const {assigned_to_me:assigned,pending,status,harness}=connection;
+  const ready=status==='ready';
+  const description={
+    ready:'连接器在线，执行节点已核对服务身份。',
+    offline:'未收到有效的执行节点心跳。请确认提供方和连接器已启动，再刷新运行状态。',
+    disabled:'执行目标或使用者授权已停用。请联系平台管理员。',
+    incompatible:'版本或能力不符合当前部署要求。请核对已登记的发行包。'
+  }[status];
+  return <section className="external-connection" aria-label="外部 Harness">
+    <h4>{harnessLabel(harness)} · {pending?'待接入':'已接入'}</h4>
+    <p role="status">{description}</p>
+    <dl className="admission-facts">
+      <div><dt>服务版本</dt><dd>{connection.harness_version} · {{preview:'预览',stable:'正式',incompatible:'不兼容'}[connection.stage]}</dd></div>
+      <div><dt>适配器版本</dt><dd>{connection.adapter_version}</dd></div>
+      <div><dt>许可</dt><dd>{connection.license}</dd></div>
+      <div><dt>使用范围</dt><dd>{assigned?'当前账号':'其他已授权成员'}</dd></div>
+    </dl>
+    <details><summary>查看镜像摘要</summary><code>{connection.image_digest}</code></details>
+    {isPluginHarness(harness) && <p>单轮文本指令。文件、工具审批和原生续聊不可用。</p>}
+    {connection.missing.length>0 && <p role="alert">缺少必需能力 · {connection.missing.join('、')}</p>}
+    {pending ? <>
+      <p>确认后允许已绑定的成员向此版本下发指令。此操作不会提交任务。</p>
+      <button type="button" disabled={!ready || !controls.selected?.admission?.connectionPending || controls.selected.busy}
+        onClick={()=>controls.connect(release)}>{controls.selected?.pending?.connectReleaseId?'重新确认接入':'确认接入'}</button>
+    </> : assigned && ready && snapshot.mode==='accepting' && <>
+      <button type="button" disabled={!onOpen} onClick={()=>onOpen?.(snapshot.deployment_id)}>前往指令</button>
+      {!onOpen && <p>请先处理指令页中的草稿与附件，或刷新部署列表。</p>}
+    </>}
+  </section>;
+}
+
+function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, onLost, onPublished, onOpen }: OpenTarget & {
   projectId: string; deploymentId: string; newlyCreated: boolean; controls: ReturnType<typeof useDeploymentAdmission>;
   onLost: () => void; onPublished: () => void;
 }) {
@@ -93,7 +132,8 @@ function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, on
     return () => { current = false; };
   }, [projectId, deploymentId, policy, publication]);
   const external = snapshot?.kind === 'external';
-  const stale = snapshot && policy?.admission && snapshot.revision !== policy.admission.revision;
+  const stale = snapshot && policy?.admission && (snapshot.revision !== policy.admission.revision ||
+    !!snapshot.connection?.pending!==!!policy.admission.connectionPending);
   return <>
     {snapshot && <p>{external ? '外部服务连接 · 仅控制 Harniqo 接单，不会启停或升级上游服务。' : '托管部署'}</p>}
     <AdmissionControls control={controls} disabled={false} stale={!!stale} />
@@ -102,7 +142,7 @@ function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, on
       : stale ? <p role="status">接单策略已变化，请刷新运行状态。</p>
       : <>
         <dl className="admission-facts">
-          {snapshot.mode === 'draining' && <div><dt>排空进度</dt><dd>
+          {snapshot.mode === 'draining' && !snapshot.connection?.pending && <div><dt>排空进度</dt><dd>
             {snapshot.active_runs || snapshot.unreleased_attempts ? '排空中' : '已排空'}
           </dd></div>}
           <div><dt>活动任务</dt><dd>{snapshot.active_runs}</dd></div>
@@ -112,20 +152,22 @@ function DeploymentDetails({ projectId, deploymentId, newlyCreated, controls, on
         {snapshot.external_release_id && <p>固定的运行时版本 <code>{snapshot.external_release_id}</code></p>}
         {snapshot.deployment_revision_id && <p>部署版本 <code>{snapshot.deployment_revision_id}</code></p>}
         <small>核对时间 {new Date(snapshot.checked_at).toLocaleString()} · 目标就绪后仍需通过成员授权与能力检查。</small>
+        {external && <ExternalConnection snapshot={snapshot} controls={controls} {...(onOpen && {onOpen})}/>}
       </>}
     {snapshot?.kind === 'managed' && <DeploymentConfigurationPanel newlyCreated={newlyCreated} projectId={projectId}
       deploymentId={deploymentId} onLost={onLost} onPublished={() => { setPublication(n => n + 1); controls.refresh(); onPublished(); }} />}
   </>;
 }
 
-function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { projectId: string; pages: Pages; onLost: () => void } & ChangeListener) {
+function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished, onOpen }: { projectId: string; pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ deployments: ManagedDeployment[]; nextCursor: string | null }>>();
   const [created,setCreated]=useState<Created>();
   const [selected, setSelected] = useState<string>();
   const controls = useDeploymentAdmission(selected, undefined, {
     projectId, lost: onLost, changed: () => { if (selected) onChange(selected); },
     updated: admission => setPage(previous => previous?.ok ? { ...previous, deployments: previous.deployments.map(item =>
-      item.id === admission.id ? { ...item, mode: admission.mode, revision: admission.revision } : item) } : previous),
+      item.id === admission.id ? { id:item.id,name:item.name,mode: admission.mode, revision: admission.revision,
+        ...(admission.connectionPending && {connectionPending:true as const}) } : item) } : previous),
   });
   useEffect(() => {
     let current = true;
@@ -148,9 +190,11 @@ function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { 
       <button type="button" onClick={()=>setSelected(created.id)} aria-pressed={selected===created.id}>
         <bdi>{created.name}</bdi> · 刚刚创建
       </button>}
+    <h4>已有部署与外部服务</h4>
+    <p>接入外部 Harness 时，选择管理员在本项目登记的服务，核对版本和连接状态后确认。</p>
     {page.deployments.length ? <ul className="project-deployment-list">{page.deployments.map(item => <li key={item.id}>
       <button type="button" aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>
-        <bdi>{item.name}</bdi> · {item.mode === 'draining' ? '暂停接单' : '允许接单'}
+        <bdi>{item.name}</bdi> · {item.connectionPending ? '待接入' : item.mode === 'draining' ? '暂停接单' : '允许接单'}
         <small>{item.id}</small>
       </button>
     </li>)}</ul> : !created && <p>此页没有项目部署。填写名称即可创建。</p>}
@@ -158,7 +202,7 @@ function DeploymentsPage({ projectId, pages, onLost, onChange, onPublished }: { 
     {selected && <section aria-label="所选部署的管理设置">
       <h4><bdi>{selected===created?.id ? created.name : page.deployments.find(item => item.id === selected)?.name}</bdi></h4>
       <DeploymentDetails key={selected} controls={controls} newlyCreated={created?.id===selected} projectId={projectId}
-        deploymentId={selected} onLost={onLost} onPublished={onPublished} />
+        deploymentId={selected} onLost={onLost} onPublished={onPublished} {...(onOpen && {onOpen})} />
     </section>}
   </>;
 }
@@ -276,18 +320,18 @@ function McpDirectory({ projectId, onLost, onRevoked }: { projectId:string; onLo
   </details>;
 }
 
-function ProjectDeployments({ id, onLost, onChange, onPublished }: { id: string; onLost: () => void } & ChangeListener) {
+function ProjectDeployments({ id, onLost, ...listener }: { id: string; onLost: () => void } & ChangeListener) {
   const pages = usePages();
   return <section aria-label="项目部署">
     <div className="workbench-heading"><h4>项目部署</h4><button type="button" onClick={pages.reload}>刷新项目部署</button></div>
     <AuditTrail projectId={id}/>
     <RetentionPanel key={id} projectId={id} />
-    <McpDirectory projectId={id} onLost={onLost} onRevoked={()=>{pages.reload();onPublished();}} />
-    <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} onChange={onChange} onPublished={onPublished} />
+    <McpDirectory projectId={id} onLost={onLost} onRevoked={()=>{pages.reload();listener.onPublished();}} />
+    <DeploymentsPage key={pages.key} projectId={id} pages={pages} onLost={onLost} {...listener} />
   </section>;
 }
 
-function ProjectsPage({ pages, onLost, onChange, onPublished, activeProjectId }: { activeProjectId?:string; pages: Pages; onLost: () => void } & ChangeListener) {
+function ProjectsPage({ pages, onLost, activeProjectId, ...listener }: { activeProjectId?:string; pages: Pages; onLost: () => void } & ChangeListener) {
   const [page, setPage] = useState<WorkspaceResult<{ projects: string[]; nextCursor: string | null }>>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -298,7 +342,7 @@ function ProjectsPage({ pages, onLost, onChange, onPublished, activeProjectId }:
   if (!page) return <p role="status">正在读取可管理项目…</p>;
   if (!page.ok) return <DirectoryError error={page.error} />;
   if (activeProjectId) return page.projects.includes(activeProjectId)
-    ? <ProjectDeployments key={activeProjectId} id={activeProjectId} onLost={onLost} onChange={onChange} onPublished={onPublished} />
+    ? <ProjectDeployments key={activeProjectId} id={activeProjectId} onLost={onLost} {...listener} />
     : <p>当前项目没有部署管理权限。</p>;
   return <>
     {page.projects.length ? <>
@@ -309,11 +353,11 @@ function ProjectsPage({ pages, onLost, onChange, onPublished, activeProjectId }:
       </select>
     </> : <p>当前页没有可管理的项目。</p>}
     <PageButtons pages={pages} next={page.nextCursor} />
-    {project && <ProjectDeployments key={project} id={project} onLost={onLost} onChange={onChange} onPublished={onPublished} />}
+    {project && <ProjectDeployments key={project} id={project} onLost={onLost} {...listener} />}
   </>;
 }
 
-export function ProjectDeploymentManagement({ onChange, onPublished, activeProjectId }: ChangeListener & {activeProjectId?:string}) {
+export function ProjectDeploymentManagement({ activeProjectId, ...listener }: ChangeListener & {activeProjectId?:string}) {
   const [open, setOpen] = useState(false);
   const [lost, setLost] = useState(false);
   const pages = usePages();
@@ -322,7 +366,7 @@ export function ProjectDeploymentManagement({ onChange, onPublished, activeProje
     {open && <>
       <button type="button" onClick={() => { setLost(false); pages.reload(); }}>刷新项目目录</button>
       {lost && <p role="status">部署或访问权限已变更，已重新读取项目目录。</p>}
-      <ProjectsPage {...(activeProjectId && {activeProjectId})} key={pages.key} pages={pages} onChange={onChange} onPublished={onPublished} onLost={() => { setLost(true); pages.reload(); }} />
+      <ProjectsPage {...(activeProjectId && {activeProjectId})} key={pages.key} pages={pages} {...listener} onLost={() => { setLost(true); pages.reload(); }} />
     </>}
   </details>;
 }

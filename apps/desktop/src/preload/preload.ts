@@ -165,9 +165,9 @@ const desktop: DesktopInterface = Object.freeze({
   },
   readDeploymentLifecycle: (projectId: string, id: string) => ipcRenderer.invoke(lifecycleChannel, projectId, id),
   readDeploymentAdmission: (id: string, projectId?: string) => ipcRenderer.invoke(readAdmissionChannel, id, projectId),
-  setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string) => {
+  setDeploymentAdmission: async (id: string, mode: DeploymentAdmission['mode'], revision: number, key: string, projectId?: string, connectReleaseId?: string) => {
     if (!navigator.userActivation.isActive) return { ok: false, error: 'user_action_required' } as const;
-    return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId);
+    return ipcRenderer.invoke(setAdmissionChannel, id, mode, revision, key, projectId, connectReleaseId);
   },
   listWorkbenchProjects: (cursor?: string) => ipcRenderer.invoke(listWorkbenchProjectsChannel, cursor),
   selectWorkbenchProject: (scope: string) => ipcRenderer.invoke(selectWorkbenchProjectChannel, scope),

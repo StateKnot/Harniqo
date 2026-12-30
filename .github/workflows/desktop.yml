@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       ubuntu_handoff:
-        description: Verify an installed OpenClaw to LangGraph handoff across three logins on Ubuntu
+        description: Connect LangGraph and verify an installed OpenClaw handoff across four logins on Ubuntu
         type: boolean
         default: false
       windows_msix:
