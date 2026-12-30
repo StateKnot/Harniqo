@@ -8,7 +8,8 @@ import { useEffect,useEffectEvent,useLayoutEffect,useRef,useState } from 'react'
 import { gradeReasons, GradeChecks, VerificationFile } from './verification-file';
 import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
-import { CandidateConditions } from './result-tables';
+import { harnessLabel, isPluginHarness } from '@harniqo/client/harness-id';
+import { CandidateConditions, conditionName } from './result-tables';
 import { ReportPanel } from './experiment-report';
 import { RerunChanges } from './experiment-history-comparison';
 import { UsagePanel } from './experiment-usage';
@@ -249,12 +250,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     const count=trials.filter(t=>t.candidate===number && t.issues.includes('release')).length;
     return [{pin,number,count}];
   }) : [];
+  const pluginTrials=trials.filter(t=>!t.issues.length && isPluginHarness(candidates[t.candidate-1]?.pin?.harness));
   const gaps=experimentBudgetGaps(plan);
   const otherBlockers=plan.blockers.filter(b=>!gaps.some(g=>g.blocker===b));
   const taskName=(n:number)=>tasks[n-1]!.id??'保密任务 '+n;
   const candidateName=(n:number)=>{
     const c=candidates[n-1]!;
-    return c.pin?c.pin.name+' · '+c.pin.harness:c.deployment_id;
+    return c.pin?conditionName(c.pin):c.deployment_id;
   };
   const marks=sampleIndex(draft.injections);
   const approval=(t:ExperimentManifest['trials'][number])=>{
@@ -279,6 +281,9 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <h4>{dataset.name} · v{dataset.version} · {purposes[draft.purpose]}</h4>
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
     <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(approval).length}</p>
+    {pluginTrials.length>0 && <p>其中 {pluginTrials.length} 项插件试验各需一个独立实例，派发时检查是否就绪。不会占用当前对话。</p>}
+    {pluginTrials.some(t=>progress?.items[t.ordinal-1]?.issue==='ISOLATED_WORKSPACE_UNAVAILABLE') &&
+      <p role="status">插件正在等待独立实例。请联系平台管理员为相应部署补充实例并确认连接器在线。</p>}
     <p>实验 ID · {draft.experiment_id}</p>
     {draft.rerun_of&&<p>重跑来源 · {draft.rerun_of.experiment_id}<br/>原清单 SHA-256 · {draft.rerun_of.sha256}</p>}
     <p>清单 SHA-256 · {plan.sha256}</p>
@@ -312,7 +317,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     {candidates.map(({session_id,pin,estimate,issues,deployment_id},i)=>{
       const count=trials.filter(t=>t.candidate===i+1&&!t.issues.length).length;
       return <details key={session_id}>
-        <summary>候选 {i+1} · {pin?pin.name+' · '+pin.harness+' · '+pin.model:deployment_id} · 可执行 {count}</summary>
+        <summary>候选 {i+1} · {pin?conditionName(pin)+' · '+pin.model:deployment_id} · 可执行 {count}</summary>
         {issues.length>0 && <p>{issues.map(v=>labels[v]).join('，')}</p>}
         {pin && <>
           <CandidateVersion item={pin}/>
@@ -541,7 +546,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
       {options.map(t=><label key={t.id}>
         <input type="checkbox" checked={chosen.includes(t)} disabled={!!missing||(sessions.length>=16&&!chosen.includes(t))}
           onChange={e=>select(e.currentTarget.checked?[...selected,{id:t.id,sessionId:t.sessionId}]:selected.filter(p=>p.id!==t.id))}/>
-        {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {t.harness}
+        {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {harnessLabel(t.harness)}
       </label>)}
       <label>实验用途<select value={purpose} onChange={e=>choose(e.currentTarget.value as typeof purpose)}>
         <option value="exploratory">探索实验</option><option value="baseline">正式基线（仅稳定集成）</option>

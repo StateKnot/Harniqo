@@ -1,6 +1,7 @@
+import { isPluginHarness } from '@harniqo/client/harness-id';
 import { useRunWithdrawal } from './use-run-page';
 import {useReportRemoved} from './report-removal';
-import { ResultRates, CandidateConditions, labels, grades, primaryGrade, delivery } from './result-tables';
+import { ResultRates, CandidateConditions, conditionName, labels, grades, primaryGrade, delivery } from './result-tables';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
 import type {HarnessRun} from '../shared/interface';
@@ -162,7 +163,7 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
     {status.retry&&<p>首次{status.retry.reason==='not_dispatched'?'已确认未下发':'未获启动授权'} · 重试 Attempt · {status.retry.attempt_id}</p>}
     {status.run_id&&candidate&&<details>
       <summary>执行来源与轨迹</summary>
-      <p>计划部署 · {candidate.name} · {candidate.harness} {candidate.harness_version}</p>
+      <p>计划部署 · {conditionName(candidate)} {candidate.harness_version}</p>
       <p>输入 SHA-256 · <code>{task.input_sha256}</code></p>
       <p>Harbor 通过引用传递任务，适配器将原始指令交给 Harness。ATIF 仅记录指令和最终输出，工具调用与审批请查看平台时间线。</p>
       {!row.first_attempt_id&&<p>采样时尚无执行尝试。</p>}
@@ -227,7 +228,12 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     return [String(r.ordinal),r.trial_id,r.first_attempt_id,t.run_id,t.attempt_id,t.retry?.attempt_id,
       t.verification?.id,t.judge?.id].some(id=>id?.toLowerCase()===key);
   }):matching;
-  const candidateName=(i:number)=>plan.candidates[i-1]?.pin?.name??'候选 '+i;
+  const hasPlugin=plan.candidates.some(c=>isPluginHarness(c.pin?.harness));
+  const candidateName=(i:number)=>{
+    const pin=plan.candidates[i-1]?.pin;
+    if(!pin) return '候选 '+i;
+    return hasPlugin?conditionName(pin):pin.name;
+  };
   // New scores may move the selected Trial to another page or out of the filter.
   const position=expanded ? visible.findIndex(r=>r.ordinal===expanded) : -1;
   const outside=expanded && position<0 ? items[expanded-1] : undefined;

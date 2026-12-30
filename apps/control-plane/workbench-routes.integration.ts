@@ -36,6 +36,7 @@ import { registerFixture } from './workbench-store/runtime-catalog.integration.t
 import { verifyRuntimeRun } from './workbench-worker/verify-runtime-run.ts';
 import { verifyOctop } from './workbench-worker/octop.integration.ts';
 import { assignHermesJob } from './workbench-execution/index.ts';
+import { verifyPluginTrials,type MixedDesktopPhase } from './workbench-store/plugin-trials.integration.ts';
 import { verifyOpenCode } from './workbench-worker/opencode.integration.ts';
 import { verifyOpenClaw } from './workbench-worker/openclaw.integration.ts';
 import { verifyConfigurationHttp } from './workbench-store/configuration-http.integration.ts';
@@ -732,6 +733,7 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         {state:'waiting_approval'} | {state:'succeeded';reply:string;nativeRunId:string;nativeSessionId:string})} |
       {datasetCheck:{project:string;v1:string;v2:string;judged:string;reader:boolean}} |
       {pauseExperiment:{project:string;id:string;runId:string}} |
+      {mixedExperiment:MixedDesktopPhase} |
       {fixedExperiment:{project:string;id:string;blocked:boolean}} |
       {experiment:{project:string;id:string;runId:string;attemptId:string;receipt:unknown;output:string;trace:string;reader:boolean}} |
       {comparisonRerun:{id:string;expectedId:string|null}} |
@@ -743,7 +745,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('experiment' in phase
+      child.stdin.end(JSON.stringify('mixedExperiment' in phase
+        ? {certPath,bearer:await jwt('authorized'),...phase}
+        : 'experiment' in phase
         ? {certPath,bearer:await jwt(phase.experiment.reader?'other-principal':'authorized'),...phase}
         : 'stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
         || ('datasetCheck' in phase && phase.datasetCheck.reader)
@@ -1955,6 +1959,9 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
         bearer:await jwt('authorized'),other:await jwt('other-principal'),http},handoffSource);
+      await verifyPluginTrials(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+        bearer:await jwt('authorized'),other:await jwt('other-principal'),http},runnerUrl,
+        desktopRecovery?mixedExperiment=>desktopPhase({mixedExperiment}):undefined);
       await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', await jwt('authorized'), () => server!.close());
       server = undefined;
     }

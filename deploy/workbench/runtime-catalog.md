@@ -171,7 +171,9 @@ The exact fields are in `ComparisonProfile` in the [contract](../../packages/con
 
 For a managed deployment the comparison allocator requests a fresh preparation with unique session, workspace and runtime identifiers. A pre-bound service needs an unused dedicated instance for each comparison. Provision that service in its own private directory with a separate writable volume, native thread or session, and memory store. Reuse the root's **configuration**, deployment, execution target, budget policy, principal and release. Generate fresh session, workspace, input snapshot and runtime instance UUIDs. Use the dedicated provisioner's completed private seed and verify the effective profile against the root.
 
-Register the new service with the following command **instead of** seeding it as an interactive deployment. This command reads the worker binding and leaves the memberships and budgets untouched.
+For an external plugin, follow [plugin comparison registration](plugins.md#插件参与对比与实验). It takes two private directories and checks both connector identities. It supports configuration comparisons and exploratory text trials. Baseline eligibility still requires a stable release.
+
+For a dedicated native driver, register the new service with the following command **instead of** seeding it as an interactive deployment. This command reads the worker binding and leaves the memberships and budgets untouched.
 
 ```sh
 node deploy/workbench/bootstrap.mjs "$private" runtime add-comparison-worker \

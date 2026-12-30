@@ -211,13 +211,7 @@ export async function connectOpenCode(root) {
   return {runtimeInstanceId:binding.runtimeInstanceId,nativeSessionId:p.opencodeSessionId};
 }
 
-// A plugin occupies one existing external target. All paths and the origin
-// come from the provider, never from a project request or a release manifest.
-export async function connectPlugin(root) {
-  await privateDirectory(root);
-  const seed=await privateJson(join(root,'seed-input.json'));
-  validateSeed(seed);
-  const p=seed.profile;
+async function checkedPlugin(root,p) {
   const spec=await privateJson(join(root,'deployment.json'));
   const {nativeOrigin,connectorPort,manifestSha256}=spec;
   const raw=privateFile(join(root,'plugin.json'),8192);
@@ -227,6 +221,17 @@ export async function connectPlugin(root) {
   requireValue(!JSON.stringify(plugin).includes('REPLACE') && p.harness===plugin.id && !p.outputApproval && port(connectorPort) && url.origin===nativeOrigin
     && (url.protocol==='https:' || (url.protocol==='http:' && url.hostname==='127.0.0.1' && port(Number(url.port))
     && Number(url.port)!==connectorPort)), 'INVALID_EXTERNAL_PLUGIN');
+  return {plugin,nativeOrigin,connectorPort,manifestSha256};
+}
+
+// A plugin occupies one existing external target. All paths and the origin
+// come from the provider, never from a project request or a release manifest.
+export async function connectPlugin(root) {
+  await privateDirectory(root);
+  const seed=await privateJson(join(root,'seed-input.json'));
+  validateSeed(seed);
+  const p=seed.profile;
+  const {plugin,nativeOrigin,connectorPort,manifestSha256}=await checkedPlugin(root,p);
   const reserved=['seed.json','connector-state','connector.json','worker-target.json','container-id'];
   requireValue(!(await readdir(root)).some(name=>reserved.includes(name)),'DEPLOYMENT_ALREADY_INITIALIZED');
   const binding=Object.fromEntries(bindingKeys.map(k=>[k,k==='instanceGeneration'?1:p[k]]));
@@ -250,7 +255,7 @@ export async function connectPlugin(root) {
   return {runtimeInstanceId:binding.runtimeInstanceId,harness:plugin.id,manifestSha256};
 }
 
-export async function publish(harness,root,directory) {
+async function checkedDeployment(harness,root) {
   const plugin=isPluginHarness(harness);
   const octop=harness==='octop';
   const code=harness==='opencode';
@@ -261,13 +266,13 @@ export async function publish(harness,root,directory) {
   validateSeed(seed);
   const p=seed.profile;
   const external=config.external===true;
+  let manifestSha256;
   if (plugin) {
-    const spec=await privateJson(join(root,'deployment.json'));
-    const raw=privateFile(join(root,'plugin.json'),8192);
-    requireValue(external && config.plugin?.id===harness && config.pluginSessionId===p.sessionId
-      && createHash('sha256').update(raw).digest('hex')===spec.manifestSha256
-      && isDeepStrictEqual(config.plugin,parseManifest(JSON.parse(raw)))
-      && spec.nativeOrigin===config.nativeOrigin && spec.connectorPort===config.port,'PLUGIN_PIN_MISMATCH');
+    const spec=await checkedPlugin(root,p);
+    manifestSha256=spec.manifestSha256;
+    requireValue(external && config.pluginSessionId===p.sessionId && isDeepStrictEqual(config.plugin,spec.plugin)
+      && spec.nativeOrigin===config.nativeOrigin && spec.connectorPort===config.port
+      && isDeepStrictEqual(config.tls,credentials(root,'connector').files),'PLUGIN_PIN_MISMATCH');
   }
   requireValue((!external || ((code || plugin) && !p.outputApproval && config.containerId===undefined && config.imageId===undefined
       && config.runDeadlineMs===undefined && config.workspaceDirectory===undefined
@@ -285,6 +290,33 @@ export async function publish(harness,root,directory) {
     && config.controllerFingerprint256===credentials(root,'worker').pin
     && target.keyFile===join(root,'worker.key') && target.certFile===join(root,'worker.pem') && target.caFile===join(root,'ca.pem'),
     'TARGET_BINDING_MISMATCH');
+  return {target,config,p,manifestSha256};
+}
+
+// Registration consumes the same sealed files as publication. Never forward
+// upstream locations or credentials to the database or the desktop.
+export async function pluginWorker(root,slot) {
+  await privateDirectory(root);
+  const id=(await privateJson(join(root,'seed.json'))).profile?.harness;
+  requireValue(isPluginHarness(id),'INVALID_EXTERNAL_PLUGIN');
+  const a=await checkedDeployment(id,root);
+  const b=await checkedDeployment(id,slot);
+  const distinct=['sessionId','workspaceId','inputSnapshotId','runtimeInstanceId'];
+  const pins=[root,slot].flatMap(path=>['connector','worker'].map(role=>credentials(path,role).pin));
+  const [mainToken,slotToken]=[a,b].map(({config})=>privateFile(config.nativeTokenFile,1024).trim());
+  requireValue(a.manifestSha256===b.manifestSha256 && distinct.every(k=>a.p[k]!==b.p[k])
+    && [...bindingKeys,'deploymentId'].every(k=>distinct.includes(k)||a.p[k]===b.p[k])
+    && a.config.port!==b.config.port && a.config.nativeOrigin!==b.config.nativeOrigin
+    && new Set(pins).size===4 && mainToken && slotToken && mainToken!==slotToken,
+    'PLUGIN_ISOLATION_REQUIRED');
+  const digest=origin=>createHash('sha256').update(origin).digest('hex');
+  return {session:a.p.sessionId,child:b.p,proof:{rootWorkspace:a.p.workspaceId,rootInstance:a.p.runtimeInstanceId,
+    rootOrigin:digest(a.config.nativeOrigin),origin:digest(b.config.nativeOrigin),manifest:a.manifestSha256}};
+}
+
+export async function publish(harness,root,directory) {
+  const {target,p}=await checkedDeployment(harness,root);
+  const plugin=isPluginHarness(harness),octop=harness==='octop',code=harness==='opencode';
   const client=await loadHermesConnector(target);
   const status=await client.ready(AbortSignal.timeout(5000));
   requireValue(status.ready && (plugin || octop || status.supportsNativeEvents) && (plugin || octop || code?status.acceptsInputs===!!p.outputApproval:status.acceptsInputs)

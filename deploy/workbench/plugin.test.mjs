@@ -16,7 +16,8 @@ import {openHermesConnector} from '../../apps/runner/hermes-connector/index.ts';
 import {externalPlugin} from '../../apps/runner/hermes-connector/external-plugin.ts';
 import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
 import {parseManifest,decode,payload} from '../../packages/adapters/plugin/protocol.ts';
-import {connectPlugin,publish} from './dedicated-provision.mjs';
+import {manageRuntime} from './runtime-catalog.mjs';
+import {connectPlugin,publish,pluginWorker} from './dedicated-provision.mjs';
 import {invocation,finalReply} from './cli-provider.mjs';
 
 const custom={schema:1,id:'plugin-lab-new',version:'1.0.0',path:'/ask',health:'/health',protocol:'json',
@@ -92,6 +93,20 @@ test('registration rejects path escapes, file and process privileges and malform
     assert.throws(()=>parseManifest({...custom,...patch}));
 });
 
+async function certificates(root) {
+  const put=(name,data)=>writeFile(join(root,name),data,{mode:0o600});
+  const openssl=(...args)=>execFileSync(process.env.HARNIQO_TEST_OPENSSL??'openssl',args,{cwd:root,stdio:'ignore'});
+  openssl('req','-new','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes',
+    '-subj','/CN=test','-days','1','-keyout','ca.key','-out','ca.pem','-addext','basicConstraints=critical,CA:TRUE');
+  await put('ext','subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n');
+  for (const name of ['connector','worker']) {
+    openssl('req','-new','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-subj','/CN='+name,
+      '-keyout',name+'.key','-out','req');
+    openssl('x509','-req','-in','req','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-extfile','ext','-out',name+'.pem');
+  }
+  for (const name of ['ca.pem','worker.pem','connector.pem']) await chmod(join(root,name),0o600);
+}
+
 test('a new manifest connects, publishes and executes a text turn over mutual TLS without a registry edit',async t=>{
   const root=await fixture(t);
   const put=(name,data)=>writeFile(join(root,name),data,{mode:0o600});
@@ -107,16 +122,7 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     assert.equal(body.run,req.headers['idempotency-key']);
     res.end(JSON.stringify({answers:[{text:'115'}]}));
   },10092); // The runtime matrix reserves 10083 and 10088 for PostgreSQL.
-  const openssl=(...args)=>execFileSync(process.env.HARNIQO_TEST_OPENSSL??'openssl',args,{cwd:root,stdio:'ignore'});
-  openssl('req','-new','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes',
-    '-subj','/CN=test','-days','1','-keyout','ca.key','-out','ca.pem','-addext','basicConstraints=critical,CA:TRUE');
-  await put('ext','subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n');
-  for (const name of ['connector','worker']) {
-    openssl('req','-new','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-subj','/CN='+name,
-      '-keyout',name+'.key','-out','req');
-    openssl('x509','-req','-in','req','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-extfile','ext','-out',name+'.pem');
-  }
-  for (const name of ['ca.pem','worker.pem','connector.pem']) await chmod(join(root,name),0o600);
+  await certificates(root);
   const profile={...Object.fromEntries(bindingKeys.filter(k=>k!=='instanceGeneration').map(k=>[k,randomUUID()])),
     sessionId:randomUUID(),deploymentId:randomUUID(),inputSnapshotId:randomUUID(),name:'test',harness:custom.id};
   await put('seed-input.json',JSON.stringify({profile,identities:[{issuer:'https://example.invalid',subject:'subject',
@@ -163,6 +169,49 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     await assert.rejects(restored.start({...input,text:'different'}),/conflict/);
     assert.equal(posts,1);
   } finally {await restored.close();}
+});
+
+test('plugin workers pin the interactive deployment, with separate service, TLS, identity and ledger',async t=>{
+  const root=await fixture(t),slot=await fixture(t);
+  const primary=randomUUID(),secondary=randomUUID();
+  const pin=createHash('sha256').update(JSON.stringify(custom)).digest('hex');
+  const profile={...Object.fromEntries(bindingKeys.filter(k=>k!=='instanceGeneration').map(k=>[k,randomUUID()])),
+    sessionId:randomUUID(),deploymentId:randomUUID(),inputSnapshotId:randomUUID(),name:'interactive',harness:custom.id};
+  const child={...profile,sessionId:randomUUID(),workspaceId:randomUUID(),inputSnapshotId:randomUUID(),
+    runtimeInstanceId:randomUUID(),name:'trial'};
+  async function prepare(folder,p,connectorPort,token) {
+    await certificates(folder);
+    const files={'deployment.json':{nativeOrigin:'http://127.0.0.1:'+(connectorPort+1),connectorPort,manifestSha256:pin},
+      'plugin.json':custom,'seed-input.json':{profile:p,identities:[{issuer:'https://example.invalid',subject:'tester',
+        principalId:p.principalId,canRead:true,canSubmit:true}],budget:{organizationRunLimit:2,projectRunLimit:2,concurrentLimit:1}}};
+    for(const [name,value] of Object.entries(files)) await writeFile(join(folder,name),JSON.stringify(value),{mode:0o600});
+    await writeFile(join(folder,'native-api-token'),token,{mode:0o600});
+    await connectPlugin(folder);
+  }
+  await prepare(root,profile,10084,primary);
+  await prepare(slot,child,10086,secondary);
+  const release=randomUUID();
+  const policy={model:'fixture',endpoint_ref:randomUUID(),limits:{vcpus:1,memory_mib:1024,disk_mib:8192,
+    wall_time_seconds:60,max_output_bytes:2000},environment_sha256:pin,network_sha256:pin,parameters_sha256:pin,
+    tool_policy:{read_inputs:false,write_output:'disabled',clarify:false},memory_policy:'disabled'};
+  const db={async query(sql,params) {
+    assert.match(sql,/harniqo\.add_plugin_worker/);
+    assert.deepEqual(params.slice(0,4),[profile.sessionId,release,policy,child]);
+    assert.equal(params[4].manifest,pin);
+    assert.notEqual(params[4].rootOrigin,params[4].origin);
+    for(const text of [primary,secondary,'127.0.0.1',root,slot,'tester']) assert.ok(!JSON.stringify(params).includes(text));
+    return {rows:[{session_id:child.sessionId}]};
+  }};
+  const add=policy=>manageRuntime(db,['add-plugin-worker',release,'/profile',root,slot],async()=>JSON.stringify(policy));
+  assert.deepEqual(await add(policy),{session_id:child.sessionId});
+  await assert.rejects(add({}),/INVALID_COMPARISON_PROFILE/);
+  await assert.rejects(pluginWorker(root,root),/PLUGIN_ISOLATION_REQUIRED/);
+  await writeFile(join(slot,'native-api-token'),primary);
+  await assert.rejects(add(policy),/PLUGIN_ISOLATION_REQUIRED/);
+  await writeFile(join(slot,'native-api-token'),secondary);
+  await writeFile(join(slot,'plugin.json'),JSON.stringify({...custom,path:'/changed'}));
+  await assert.rejects(add(policy),/PLUGIN_PIN_MISMATCH/);
+  await assert.rejects(publish(custom.id,slot,join(slot,'targets')),/PLUGIN_PIN_MISMATCH/);
 });
 
 test('secret echo fails closed and an ambiguous upstream reply cannot authorize a second POST or stop proof',async t=>{

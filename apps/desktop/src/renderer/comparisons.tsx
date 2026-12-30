@@ -1,3 +1,4 @@
+import { isPluginHarness } from '@harniqo/client/harness-id';
 import { executionRequirements } from '@harniqo/client/execution-requirements';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
@@ -45,6 +46,7 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
     <div className="comparison-grid">{plan.candidates.map((c,i)=><article key={c.session_id}>
       <strong><bdi>{c.name}</bdi></strong>
       <CandidateVersion item={c}/>
+      {isPluginHarness(c.harness) && <p>此插件需要一个独立实例，派发时检查是否就绪。不会占用当前对话。</p>}
       {plan.blockers.includes('approval') && restrictions[i]!.has('approval') &&
         <p role="alert"><bdi>{c.name}</bdi> 不满足工具审批要求，请更换候选或调整部署策略。</p>}
       {plan.blockers.includes('files') && restrictions[i]!.has('files') &&

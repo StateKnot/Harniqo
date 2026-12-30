@@ -1,3 +1,4 @@
+import type {WorkerTarget} from './managed-targets.ts';
 import { verifyRuntimeRun } from './verify-runtime-run.ts';
 import assert from 'node:assert/strict';
 import { randomUUID, X509Certificate } from 'node:crypto';
@@ -131,7 +132,7 @@ export async function stalledOpenClaw(owner:Kysely<unknown>,env:DedicatedEnviron
   };
 }
 
-async function startWorker(env:DedicatedEnvironment,fixture:Awaited<ReturnType<typeof bindOpenClaw>>) {
+async function startWorker(env:DedicatedEnvironment,fixture:Awaited<ReturnType<typeof bindOpenClaw>>,additional:WorkerTarget[]=[]) {
   const {target:{b,sid},connector,profile}=fixture;
   await new Promise<void>((resolve,reject)=>{
     connector.server.once('error',reject);
@@ -139,18 +140,18 @@ async function startWorker(env:DedicatedEnvironment,fixture:Awaited<ReturnType<t
   });
   const configPath=join(env.temp,'oc-worker-'+sid+'.json');
   await writeFile(configPath,JSON.stringify({targets:[{...profile,binding:b,harness:'openclaw',origin:'https://127.0.0.1:10079',
-    caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath}],concurrency:1,pollIntervalMs:100}));
+    caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath},...additional],concurrency:1,pollIntervalMs:100}));
   return loadHermesWorker(configPath,env.workerDatabase);
 }
 
 // The comparison has already provisioned its own branch. Never publish a
 // replacement target or start the root session to stand in for that branch.
 export async function withOpenClawBranch(env:DedicatedEnvironment,target:ReturnType<typeof targetFixture>,
-  exercise:(gateway:Transcript)=>Promise<void>) {
+  exercise:(gateway:Transcript)=>Promise<void>,additional:WorkerTarget[]=[]) {
   const fixture=await bindOpenClaw(env,target,false);
   let worker:Awaited<ReturnType<typeof loadHermesWorker>>|undefined;
   try {
-    worker=await startWorker(env,fixture);
+    worker=await startWorker(env,fixture,additional);
     await exercise(fixture.gateway);
     assert.equal(fixture.gateway.calls.filter(c=>c==='chat.send').length,1);
   } finally {

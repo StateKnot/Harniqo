@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setDefaultCACertificates } from 'node:tls';
 import { DesktopWorkbench } from '../src/main/workbench';
@@ -154,7 +154,7 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dir, certPath, bearer, issuer, clientId, sessionId, prompt, key, expected, history, apiRecovery,
-    approval, rerun, cancellation, stream, disconnect, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
+    approval, rerun, cancellation, stream, disconnect, pauseExperiment, datasetCheck, comparison, comparisonRerun, experiment, mixedExperiment, fixedExperiment, organizationId, projectId, quota } = JSON.parse(input);
   setDefaultCACertificates([readFileSync(certPath)]);
   const origin = 'https://127.0.0.1:10073';
   if (apiRecovery) {
@@ -394,6 +394,57 @@ async function main() {
         assert.equal(lookups,1);
       }
       console.log(JSON.stringify({scope:'M5-05 desktop process',phase:expectedId?'recover':'submit',posts,lookups}));
+    } finally {client.close();}
+    return;
+  }
+  if (mixedExperiment) {
+    const {project:projectId,id,draft,command,branches,prompt:question}=mixedExperiment;
+    const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,fetch,
+      {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
+    try {
+      const directory=await client.dataset({action:'projects',cursor:null});
+      assert.ok(directory.ok && 'directory' in directory && directory.directory.items.some(p=>p.project_id===projectId));
+      const expected=['openclaw','plugin-mixed-test'];
+      if(draft) {
+        const list=await client.list();
+        assert.ok(list.ok,list.ok?'directory':list.error);
+        assert.deepEqual(draft.session_ids.map((sid:string)=>list.deployments.find(d=>d.sessionId===sid)?.harness),expected);
+        const preview=await client.experiment({action:'preview',projectId,draft});
+        assert.ok(preview.ok && 'manifest' in preview,preview.ok?'preview':preview.error);
+        assert.deepEqual(preview.manifest.blockers,[]);
+        assert.deepEqual(preview.manifest.candidates.map(c=>c.pin?.harness),expected);
+        const saved=await client.experiment({action:'confirm',projectId,sha256:preview.manifest.sha256});
+        assert.ok(saved.ok && 'experiment' in saved,saved.ok?'confirm':saved.error);
+        await writeFile(mixedExperiment.output,JSON.stringify({id:saved.experiment.manifest.draft.experiment_id}),
+          {mode:0o600,flag:'wx'});
+        return;
+      }
+      const scope={projectId,id};
+      const opened=await client.experiment({action:'read',...scope});
+      assert.ok(opened.ok && 'experiment' in opened,opened.ok?'read':opened.error);
+      assert.deepEqual(opened.experiment.manifest.candidates.map(c=>c.pin?.harness),expected);
+      if(command) {
+        const started=await client.experiment({action:'control',...scope,command});
+        assert.ok(started.ok && 'progress' in started,started.ok?'control':started.error);
+        assert.equal(started.progress.state,'running');
+        return;
+      }
+      const result=await client.experiment({action:'report',...scope});
+      assert.ok(result.ok && 'report' in result,result.ok?'report':result.error);
+      const {progress,usage,summary,items}=result.report;
+      assert.deepEqual(summary.candidates.map(c=>c.final.delivered),[0,1]);
+      assert.deepEqual(items.map(i=>i.final),['task_failed','passed']);
+      assert.deepEqual(progress.items.map(i=>i.session_id),branches);
+      for(const [i,trial] of progress.items.entries()) {
+        const query={action:'trialRun',...scope,ordinal:i+1,reportAsOf:usage.as_of};
+        const swapped=await client.experiment({...query,runId:progress.items[1-i]!.run_id});
+        assert.deepEqual(swapped,{ok:false,error:'invalid_workbench_input'});
+        const detail=await client.experiment({...query,runId:trial.run_id});
+        assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);
+        assert.equal(detail.run.prompt,question);
+        assert.equal(detail.run.reply,['24','25'][i]);
+        assert.equal(detail.run.deploymentId,opened.experiment.manifest.candidates[i]!.deployment_id);
+      }
     } finally {client.close();}
     return;
   }

@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {claimVerification,verificationMaterial,finishVerification,type GradingRunner} from '../runner-registration/verification.ts';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import type {Pool} from 'pg';
+import type {Pool,Client} from 'pg';
 import {verificationDocument,validExperimentUsage} from '@harniqo/client/runtime';
 import {reconcileUsagePage} from '@harniqo/client/experiment-ledger';
 import {contractValidator} from '@harniqo/contracts/validation';
@@ -27,28 +27,62 @@ function grade(data:object,bytes=Buffer.alloc(0),program=script){
   return report;
 }
 
+async function gradingFixture(db:Pool|Client,org:string,project:string,revision:string,verifier:GradingRunner,key:Buffer) {
+  const issuer=sha(key),keys=new Map([[issuer,key]]);
+  const req=randomUUID(),resource=randomUUID();
+  const register=async()=> (await db.query(`INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,
+    pool_id,platform_epoch,max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,
+    last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
+    VALUES($1,$2,$3,$4,$5,1,$6,$7,'grading fixture',clock_timestamp()+interval '5 minutes',gen_random_uuid(),
+      $6,$8,$9,1,clock_timestamp()+interval '60 seconds') RETURNING runner_id`,
+    [org,project,randomUUID(),randomUUID(),verifier.epoch,sha(randomBytes(32)),verifier.fp,verifier.build,verifier.policy])).rows[0].runner_id;
+  const {registerGradingSlot}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
+  const binding={organization_id:org,project_id:project,platform_epoch:verifier.epoch,
+    resource_id:resource,workspace_id:randomUUID(),revision_id:revision,template_id:'grading',
+    configuration_sha256:sha(randomBytes(32)),program_sha256:sha(await readFile(script)),issuer_id:issuer,recovery_generation:1};
+  const bind=(rid:string,patch={})=>registerGradingSlot(db,{...binding,runner_id:rid,...patch},keys);
+  return {register,bind,req,resource,keys};
+}
+
+function controlledStop(reservation:NonNullable<Awaited<ReturnType<typeof claimVerification>>>,id:string,key:Buffer) {
+  const {signature:_,issued_at,expires_at:__,...claims}=reservation.broker_lease.claims;
+  assert.equal(claims.attempt_id,id);
+  const stop=(method:string,change:object={})=>{
+    const payload={...claims,attempt_id:id,confirmed_at:Number(issued_at)+1,method,...change};
+    const signature=createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
+      .update(JSON.stringify(payload,Object.keys(payload).sort())).digest('hex');
+    return {...payload,signature};
+  };
+  return {stop,claims};
+}
+
+// Use the restricted Runner role and the normal archive path. The broker
+// and VM are controlled fixtures, and the exact-text grader runs locally.
+export async function claimTextTrial(db:Client,runner:Pool,epoch:string,org:string,project:string,revision:string) {
+  const key=randomBytes(32);
+  const verifier={runner,epoch,fp:sha(randomBytes(32)),build:'fixture',policy:sha(randomBytes(32))};
+  const {register,bind,req,resource,keys}=await gradingFixture(db,org,project,revision,verifier,key);
+  await bind(await register());
+  const reservation=await claimVerification(verifier,req,resource,keys);
+  assert.ok(reservation);
+  const id=reservation.owner.verification_attempt_id;
+  const material=await verificationMaterial(verifier,id);
+  assert.equal(material.agent_attempt_id,reservation.agent_attempt_id);
+  const proof=controlledStop(reservation,id,key).stop('libvirt_absent_after_confirmed_start');
+  return {id,material,report:grade(material),
+    finish:(report:Parameters<typeof finishVerification>[3])=>finishVerification(verifier,id,proof,report,keys)};
+}
+
 type GradingApi={key:Buffer;fp:string;policy:string;post:(path:string,body:object,status:number)=>Promise<unknown>};
 export async function verifyGrading(db:Pool,runId:string,attemptId:string,candidate:GradingRunner,api:GradingApi){
   const {rows}=await db.query(`SELECT id,trial_id,organization_id,project_id,verifier_revision_id
     FROM harniqo.verification_attempts WHERE run_id=$1`,[runId]);
   assert.equal(rows.length,1);
   const {id,trial_id:trial,organization_id:org,project_id:project,verifier_revision_id:revision}=rows[0];
-  const key=api.key,issuer=sha(key),keys=new Map([[issuer,key]]);
-  const req=randomUUID(),resource=randomUUID();
   const verifier={...candidate,fp:api.fp,policy:api.policy};
+  const {register,bind,req,resource,keys}=await gradingFixture(db,org,project,revision,verifier,api.key);
   const post=(path:string,extra:object={},status=200)=>api.post(path,{build_id:verifier.build,...extra},status);
   const path='/'+id+'/';
-  const register=async()=> (await db.query(`INSERT INTO harniqo.runner_registrations(organization_id,project_id,execution_target_id,
-    pool_id,platform_epoch,max_capacity,token_hash,fingerprint,certificate_pem,certificate_expires_at,last_request,
-    last_csr_hash,build_id,policy_hash,capacity,heartbeat_until)
-    VALUES($1,$2,$3,$4,$5,1,$6,$7,'grading fixture',clock_timestamp()+interval '5 minutes',gen_random_uuid(),
-      $6,$8,$9,1,clock_timestamp()+interval '60 seconds') RETURNING runner_id`,
-    [org,project,randomUUID(),randomUUID(),candidate.epoch,sha(randomBytes(32)),verifier.fp,verifier.build,verifier.policy])).rows[0].runner_id;
-  const {registerGradingSlot}=await import(new URL('../../../deploy/workbench/vm-route.mjs',import.meta.url).href);
-  const binding={organization_id:org,project_id:project,platform_epoch:candidate.epoch,
-    resource_id:resource,workspace_id:randomUUID(),revision_id:revision,template_id:'grading',
-    configuration_sha256:sha(randomBytes(32)),program_sha256:sha(await readFile(script)),issuer_id:issuer,recovery_generation:1};
-  const bind=(rid:string,patch={})=>registerGradingSlot(db,{...binding,runner_id:rid,...patch},keys);
   const previous=(await db.query('SELECT runner_id FROM harniqo.runner_registrations WHERE fingerprint=$1',[candidate.fp])).rows[0].runner_id;
   await assert.rejects(bind(previous),{code:'HQ409'});
   const registered=await register();
@@ -83,14 +117,7 @@ export async function verifyGrading(db:Pool,runId:string,attemptId:string,candid
   await post('/'+attemptId+'/material',{},403);
   await post(path+'artifact',{object_key:'arbitrary'},400);
   await post(path+'artifact',{},400);
-  const {signature:_,issued_at,expires_at:__,...claims}=reservation.broker_lease.claims;
-  assert.equal(claims.attempt_id,id);
-  const stop=(method:string,change:object={})=>{
-    const payload={...claims,attempt_id:id,confirmed_at:Number(issued_at)+1,method,...change};
-    const signature=createHmac('sha256',key).update('harniqo-resource-broker-v1\0stopped\0')
-      .update(JSON.stringify(payload,Object.keys(payload).sort())).digest('hex');
-    return {...payload,signature};
-  };
+  const {stop,claims}=controlledStop(reservation,id,api.key);
   const proof=stop('libvirt_absent_after_confirmed_start');
   assert.ok(ownerValid(material.owner));
   assert.deepEqual(material.owner,{kind:'verification_attempt',trial_id:trial,verification_attempt_id:id});

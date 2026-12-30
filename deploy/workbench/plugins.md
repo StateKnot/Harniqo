@@ -115,6 +115,36 @@ HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/
 
 6. 在另一个进程执行 `node deploy/workbench/plugin.mjs publish "$root" "$targets"`。确认 Worker 已获得目标、健康租约有效、项目准入已恢复，再刷新桌面工作台。更新或回滚要新建部署并切换，保留旧账本。禁止将账本迁移到其他账号。
 
+## 插件参与对比与实验
+
+桌面端选择 **比较完整配置组合**，或在 **批量评测 · 任务集与实验** 中选择 **探索实验**。选择同一项目下的插件部署和原生部署，使用单轮纯文本任务。插件处于预览阶段，不能用作正式基线。固定条件比较仍要通过全部条件检查。
+
+预检会列出插件试验数。每项试验或单次对比中的每个插件候选都要分配一个独立实例。比如 2 个插件分别跑 3 道题、每题重复 2 次，两个插件各需 6 个独立实例。原生候选另行配置。预检不预留实例。出现「暂无独立工作区」时，管理员应核对相应部署是否有尚未分配且健康的实例。切勿让试验复用交互服务的会话。
+
+### 管理员登记
+
+1. 完成数据库迁移 143 和上面的交互部署。核对提供方实际模型、端点、计算资源、网络、参数及权限，按 [ComparisonProfile](runtime-catalog.md#single-task-comparison-profiles-m5-01) 准备 `$profile_file`。插件 v1 只允许 `memory_policy=disabled` 及 `tool_policy={"read_inputs":false,"write_output":"disabled","clarify":false}`。外部服务也必须落实这些限制。无法核实就保留交互用途。
+2. 为新实例创建独立私有目录 `$slot`，使用绝对路径。按交互部署的文件布局准备独立服务、可写卷、账本、服务令牌和两张新的连接器与 Worker 证书。使用单独的上游地址和连接器端口。`plugin.json` 与 `$root` 逐字节相同。`seed-input.json` 沿用原账号、项目和配置，只为 `sessionId`、`workspaceId`、`runtimeInstanceId`、`inputSnapshotId` 生成新 UUID。不同地址和证书不能单独证明上游已隔离，需核实实际进程和存储边界。
+3. 在暂停准入期间执行。首次固定交互部署配置后，后续实例可沿用同一份配置。每个新目录只执行一次 `connect`。对该目录跳过交互部署的 seed 导入和 `connect-external`，使用专用登记命令。
+
+```sh
+node deploy/workbench/bootstrap.mjs "$private" runtime pin-comparison \
+  "$org" "$project" "$session" "$configuration_revision" "$release" "$profile_file"
+node deploy/workbench/plugin.mjs connect "$slot"
+node deploy/workbench/bootstrap.mjs "$private" runtime add-plugin-worker \
+  "$release" "$profile_file" "$root" "$slot"
+```
+
+4. 由服务管理器为该实例单独运行连接器。另一个进程发布 Worker 目标，核对健康租约后恢复准入。
+
+```sh
+HARNIQO_CONNECTOR_FILE="$slot/connector.json" node apps/runner/hermes-connector/main.ts
+# 在另一个进程执行
+node deploy/workbench/plugin.mjs publish "$slot" "$targets"
+```
+
+登记同一实例可安全重试。已分配的工作区即使失败也不会重新进入可选池。新试验需要新实例。独立评分仍需配置[评分 Runner](README.md#independent-grading)。在桌面端打开 **查看项目实验 → 查看实验报告 → 查看试验 → 指令与回复**，核对部署、执行结果、主评分和交付状态。运行成功仅表示收到终态回复。
+
 ## 进程型提供方
 
 仅在提供方预先隔离的非 root 沙箱中运行 [cli-provider.mjs](cli-provider.mjs)。每个部署单独分配工作目录、资源限额、网络出口和最小工具权限，连接器需能访问其回环服务。不要把项目源码、控制面目录或主机容器套接字挂到 Agent 的可写工作区。提供方负责隔离和进程回收。Harniqo 不会替外部服务创建沙箱。每次进程退出时标准输出必须只有答案，进度写到标准错误。

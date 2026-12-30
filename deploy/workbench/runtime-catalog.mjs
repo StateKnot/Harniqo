@@ -85,6 +85,17 @@ async function rolloutCompatibility(client,action,values,privateText) {
 export async function manageRuntime(client,args,privateText) {
   const [action,...values]=args;
   if (['inspect-rollout','plan-backup','verify-compatible'].includes(action)) return rolloutCompatibility(client,action,values,privateText);
+  if (action==='add-plugin-worker' && values.length===4) {
+    const [release,profileFile,rootDir,slotDir]=values;
+    if(!identifier(release)) throw Error('INVALID_TARGET');
+    const profile=JSON.parse(await privateText(profileFile,16384));
+    if(!contractValidator('ComparisonProfile')(profile)) throw Error('INVALID_COMPARISON_PROFILE');
+    const {pluginWorker}=await import('./dedicated-provision.mjs');
+    const {session,child,proof}=await pluginWorker(rootDir,slotDir);
+    const {rows}=await client.query('SELECT harniqo.add_plugin_worker($1,$2,$3,$4,$5) AS session_id',
+      [session,release,profile,child,proof]);
+    return rows[0];
+  }
   if (action==='add-comparison-worker' && values.length===4) {
     const [root,release,profileFile,seedFile]=values;
     if(!identifier(root)||!identifier(release)) throw Error('INVALID_TARGET');

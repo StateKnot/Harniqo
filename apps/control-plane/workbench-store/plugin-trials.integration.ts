@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import {randomUUID,createHash,X509Certificate} from 'node:crypto';
+import {Client,Pool} from 'pg';
+import type {Kysely} from 'kysely';
+import {mkdir,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {setTimeout as delay} from 'node:timers/promises';
+import {targetFixture,publishTarget,type DedicatedEnvironment} from '../workbench-worker/dedicated-fixture.integration.ts';
+import {withOpenClawBranch} from '../workbench-worker/openclaw.integration.ts';
+import {model} from '../../runner/hermes-connector/openclaw.fixture.ts';
+import {PluginAdapter} from '../../../packages/adapters/plugin/adapter.ts';
+import {externalPlugin} from '../../runner/hermes-connector/external-plugin.ts';
+import {initializeConnectorState,openHermesConnector} from '../../runner/hermes-connector/index.ts';
+import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
+import {claimTextTrial} from './verification.integration.ts';
+import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
+
+const plugin='plugin-mixed-test';
+const prompt='Return the sum of 17 and 8 as digits.';
+type Target=ReturnType<typeof targetFixture>;
+const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
+
+export type MixedDesktopPhase={project:string} & (
+  {draft:Omit<ExperimentDraft,'experiment_id'>;output:string}
+  |{id:string;command:{sha256:string;revision:number;action:'start'}}
+  |{id:string;prompt:string;branches:string[]}
+);
+export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvironment,runnerUrl:URL,
+  desktop?:(phase:MixedDesktopPhase)=>Promise<void>) {
+  const {organizationId:org,principalId,bearer,other,http}=env;
+  const native=targetFixture(env),external=targetFixture(env);
+  const project=native.projectId;
+  external.b.projectId=external.projectId=project;
+  external.b.budgetPolicyId=native.b.budgetPolicyId;
+  await publishTarget(owner,env,native,{harness:'openclaw',approval:false});
+  await publishTarget(owner,env,external,{harness:plugin,external:true,sharedProject:true});
+  const {manageRuntime}=await import(new URL('../../../deploy/workbench/runtime-catalog.mjs',import.meta.url).href);
+  const db=new Client({connectionString:env.ownerUrl.href});
+  await db.connect();
+  const runner=new Pool({connectionString:runnerUrl.href});
+  const profile={model,endpoint_ref:randomUUID(),limits:{vcpus:1,memory_mib:1024,disk_mib:8192,wall_time_seconds:60,max_output_bytes:2000},
+    environment_sha256:sha('environment'),network_sha256:sha('network'),parameters_sha256:sha('parameters'),
+    tool_policy:{read_inputs:false,write_output:'disabled',clarify:false},memory_policy:'disabled'};
+  async function slot(root:Target,port?:number) {
+    const isPlugin=port!==undefined;
+    const harness=isPlugin?plugin:'openclaw';
+    const release=(await db.query('SELECT release_id FROM harniqo.'+(isPlugin?'external_deployments':'legacy_runtime_links')+
+      ' WHERE session_id=$1',[root.sid])).rows[0].release_id;
+    await manageRuntime(db,['pin-comparison',org,project,root.sid,root.b.configurationRevisionId,release,'/profile'],
+      async()=>JSON.stringify(profile));
+    const {instanceGeneration:_,...binding}=root.b;
+    const p={...binding,sessionId:randomUUID(),workspaceId:randomUUID(),runtimeInstanceId:randomUUID(),
+      inputSnapshotId:randomUUID(),deploymentId:root.deployment,name:'isolated',harness};
+    if(isPlugin) {
+      const proof={rootWorkspace:binding.workspaceId,rootInstance:binding.runtimeInstanceId,
+        rootOrigin:sha('interactive'),origin:sha('http://127.0.0.1:'+port),manifest:sha('manifest')};
+      const add=(child:object,claim:object,policy:object=profile)=>db.query(
+        'SELECT harniqo.add_plugin_worker($1,$2,$3,$4,$5) AS id',[root.sid,release,policy,child,claim]);
+      assert.equal((await add(p,proof)).rows[0].id,p.sessionId);
+      assert.equal((await add(p,proof)).rows[0].id,p.sessionId);
+      await assert.rejects(add({...p,projectId:randomUUID()},proof),/SOURCE_MISMATCH/);
+      await assert.rejects(add({...p,principalId:randomUUID()},proof),/SOURCE_MISMATCH/);
+      await assert.rejects(add(p,proof,{...profile,model:'changed'}),/SOURCE_MISMATCH/);
+      await assert.rejects(add(p,{...proof,rootInstance:randomUUID()}),/BINDING_MISMATCH/);
+      await assert.rejects(add(p,{...proof,origin:proof.rootOrigin}),/ISOLATION/);
+      await assert.rejects(add(p,{...proof,manifest:sha('changed')}),/SLOT_CONFLICT/);
+      const another={...p,sessionId:randomUUID(),workspaceId:randomUUID(),inputSnapshotId:randomUUID(),runtimeInstanceId:randomUUID()};
+      await assert.rejects(add(another,proof),/SLOT_CONFLICT/);
+      await assert.rejects(db.query('INSERT INTO harniqo.legacy_runtime_links VALUES($1,$2,$3)',
+        [p.sessionId,p.deploymentRevisionId,release]),/EXTERNAL_CONNECTION_ONLY/);
+    } else {
+      const seed={profile:p,identities:[{issuer:'https://example.invalid',subject:'tester',principalId,canRead:true,canSubmit:true}],
+        budget:{organizationRunLimit:3,projectRunLimit:3,concurrentLimit:1}};
+      await manageRuntime(db,['add-comparison-worker',root.sid,release,'/profile','/seed'],
+        async(path:string)=>JSON.stringify(path==='/profile'?profile:seed));
+    }
+    return {...root,sid:p.sessionId,b:{...root.b,workspaceId:p.workspaceId,runtimeInstanceId:p.runtimeInstanceId,
+      inputSnapshotId:p.inputSnapshotId}};
+  }
+  try {
+    const pluginSlot=await slot(external,10092);
+    const nativeSlot=await slot(native);
+    const path='/v1/organizations/'+org+'/projects/'+project;
+    const session_ids=[native.sid,external.sid];
+    const read=async<T>(url:string,body?:object)=>{
+      const res=await http(path+url,bearer,body,body?randomUUID():undefined);
+      assert.equal(res.status,200,await res.clone().text());
+      return await res.json() as T;
+    };
+    const comparison={session_ids,mode:'configuration',prompt,concurrency:1,input_snapshot_id:null,require_approval:false};
+    const plan=await read<ComparisonPlan>('/comparisons/preview',comparison);
+    assert.deepEqual(plan.blockers,[]);
+    assert.deepEqual(plan.candidates.map(c=>c.harness),['openclaw',plugin]);
+    assert.deepEqual(plan.candidates[1]!.capabilities,['new_session']);
+    assert.ok((await read<ComparisonPlan>('/comparisons/preview',{...comparison,mode:'harness'})).blockers.includes('conditions'));
+    assert.ok((await read<ComparisonPlan>('/comparisons/preview',{...comparison,require_approval:true})).blockers.includes('approval'));
+    assert.equal((await http(path+'/comparisons/preview',other,comparison,randomUUID())).status,403);
+    const dataset={name:'Mixed text',license:'MIT',confidential:true,tasks:[{
+      id:'sum',prompt,success_condition:'Exact result',files:[],require_approval:false,
+      verifier:{kind:'exact_text',expected:'25'},
+    }]};
+    assert.equal((await http(path+'/datasets/preview',bearer,dataset,randomUUID())).status,403);
+    const publish=(allowed:boolean)=>db.query('UPDATE harniqo.project_memberships SET can_manage_deployments=$3 WHERE project_id=$1 AND principal_id=$2',
+      [project,principalId,allowed]);
+    await publish(true);
+    const {sha256:hash,previous_id}=await read<{sha256:string;previous_id:null}>('/datasets/preview',dataset);
+    const {id:dataset_id}=await read<{id:string}>('/datasets',{dataset,sha256:hash,previous_id});
+    await publish(false);
+    const draft:ExperimentDraft={experiment_id:randomUUID(),session_ids,dataset_id,repetitions:1,concurrency:1,
+      purpose:'exploratory',max_runs:2,max_spend:null,estimate:null,require_approval:false};
+    const baseline=await read<ExperimentManifest>('/experiments/preview',{...draft,purpose:'baseline'});
+    assert.equal(baseline.eligible,0);
+    assert.ok(baseline.trials.every(t=>t.issues.includes('release')));
+    const manifest=await read<ExperimentManifest>('/experiments/preview',draft);
+    assert.deepEqual(manifest.blockers,[]);
+    assert.equal(manifest.eligible,2);
+    assert.equal(manifest.candidates[1]?.pin?.harness,plugin);
+    if(desktop) {
+      // Only the interactive directory's heartbeat is synthetic. Trial slots
+      // must become ready through their own live connector probes below.
+      const roots=[native.b.runtimeInstanceId,external.b.runtimeInstanceId];
+      const ready=await db.query(`UPDATE harniqo.hermes_execution_bindings SET ready_until=now()+interval '1 minute'
+        WHERE project_id=$1 AND runtime_instance_id=ANY($2)`,[project,roots]);
+      assert.equal(ready.rowCount,2);
+      const {experiment_id:_,...input}=draft;
+      const output=join(env.temp,'mixed-experiment.json');
+      await desktop({project,draft:input,output});
+      draft.experiment_id=JSON.parse(await readFile(output,'utf8')).id;
+    } else await read('/experiments',{draft,sha256:manifest.sha256});
+    const experiment='/experiments/'+draft.experiment_id;
+    const execution=experiment+'/execution';
+    const status=()=>read<ExperimentProgress>(execution);
+
+    const branchIds=[nativeSlot.sid,pluginSlot.sid];
+    async function runPair(a:Target,b:Target,port:number,start:()=>Promise<unknown>,done:()=>Promise<boolean>) {
+      const waitFor=async(check:()=>Promise<boolean>,label:string)=>{
+        const until=Date.now()+20000;
+        while(!(await check())) {
+          if(Date.now()>until) assert.fail(label+' '+a.sid+' '+b.sid);
+          await delay(80);
+        }
+      };
+      await withPluginBranch(env,b,port,async spec=>{
+        await withOpenClawBranch(env,a,async gateway=>{
+          await waitFor(async()=>Number((await db.query(`SELECT count(*) FROM harniqo.hermes_execution_bindings
+            WHERE runtime_instance_id=ANY($1) AND ready_until>now()`,[[a.b.runtimeInstanceId,b.b.runtimeInstanceId]])).rows[0].count)===2,'ready');
+          await start();
+          await waitFor(async()=>gateway.active,'OpenClaw');
+          gateway.finish('24');
+          gateway.chat('final',2);
+          await waitFor(done,'terminal');
+        },[spec]);
+      });
+    }
+    await runPair(nativeSlot,pluginSlot,10092,async()=>{
+      if(desktop) {
+        const {sha256,revision}=await status();
+        await desktop({project,id:draft.experiment_id,command:{sha256,revision,action:'start'}});
+      } else await read(execution,{action:'start',revision:0,sha256:manifest.sha256});
+    },async()=>(await status()).items.filter(i=>i.verification?.id).length===2);
+    const results=(await status()).items;
+    assert.deepEqual(results.map(i=>i.session_id),branchIds);
+    assert.ok(results.every(i=>i.state==='succeeded' && i.run_id && i.attempt_id));
+    const attempts=await db.query(`SELECT v.id,v.run_id,v.agent_attempt_id,q.prompt,v.verifier_revision_id
+      FROM harniqo.verification_attempts v JOIN harniqo.runs q ON v.run_id=q.id
+      WHERE v.experiment_id=$1 ORDER BY v.ordinal`,[draft.experiment_id]);
+    assert.equal(attempts.rowCount,2);
+    const claimed:Awaited<ReturnType<typeof claimTextTrial>>[]=[];
+    for(const row of attempts.rows) {
+      claimed.push(await claimTextTrial(db,runner,env.epoch,org,project,row.verifier_revision_id));
+    }
+    const reports=attempts.rows.map(row=>claimed.find(item=>item.id===row.id)!);
+    assert.deepEqual(reports.map(r=>r.material.output),['24','25']);
+    assert.deepEqual(reports.map(r=>r.report.result.outcome),['failed','passed']);
+    for(const [i,row] of attempts.rows.entries()) {
+      const receipt=reports[i]!;
+      assert.equal(row.prompt,prompt);
+      assert.equal(row.run_id,results[i]!.run_id);
+      assert.equal(row.agent_attempt_id,results[i]!.attempt_id);
+      assert.equal(row.agent_attempt_id,receipt.material.agent_attempt_id);
+      assert.equal(row.id,results[i]!.verification!.id);
+      await assert.rejects(receipt.finish(reports[1-i]!.report),{code:'22023',message:'verification_binding_mismatch'});
+      assert.deepEqual(await receipt.finish(receipt.report),receipt.report.result);
+    }
+    const report=await read<ExperimentReport>(experiment+'/report');
+    assert.deepEqual(report.progress.items.map(i=>i.verification?.state),['failed','passed']);
+    assert.deepEqual(report.items.map(i=>[i.archived,i.final,i.delivery]),
+      [[true,'task_failed','not_passed'],[true,'passed','verified']]);
+    assert.partialDeepStrictEqual(report.summary.final,{planned:2,valid:2,passed:1,delivered:1});
+    assert.deepEqual(report.summary.candidates.map(c=>c.final.delivered),[0,1]);
+    assert.equal((await http(path+experiment+'/report',other)).status,403);
+    if(desktop) await desktop({project,id:draft.experiment_id,prompt,branches:branchIds});
+    // A subsequent comparison must not reuse either consumed trial workspace.
+    const next=await read<ComparisonPlan>('/comparisons/preview',comparison);
+    const {snapshot_sha256}=next;
+    const saved=await read<{id:string}>('/comparisons',{draft:next.draft,snapshot_sha256});
+    const resource='/comparisons/'+saved.id;
+    await db.query("SELECT set_config('app.organization_id',$1,false),set_config('app.principal_id',$2,false)",[org,principalId]);
+    for(const root of session_ids) {
+      const [claim]=(await db.query('SELECT harniqo.claim_comparison_workspace($1,$2,$3,$4) AS result',
+        [project,saved.id,root,env.epoch])).rows;
+      assert.deepEqual(claim.result,{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
+    }
+    const left=await slot(native),right=await slot(external,10094);
+    const current=()=>read<ComparisonProgress>(resource+'/execution');
+    await runPair(left,right,10094,()=>read(resource+'/execution',{action:'start',snapshot_sha256}),
+      async()=>(await current()).items.filter(i=>i.state==='succeeded').length===2);
+    const pair=(await current()).items;
+    assert.deepEqual(pair.map(i=>i.root_id),session_ids);
+    assert.deepEqual(pair.map(i=>i.session_id),[left.sid,right.sid]);
+    assert.equal(new Set([...branchIds,left.sid,right.sid]).size,4);
+    for(const [index,item] of pair.entries()) {
+      const url=resource+'/runs/'+item.run_id;
+      assert.equal((await http(path+url,other)).status,403);
+      assert.partialDeepStrictEqual(await read<ComparisonRun>(url),{input_matches:true,attempt_id:item.attempt_id,
+        session_id:item.session_id,root_id:session_ids[index],output_text:['24','25'][index]});
+    }
+    assert.equal((await db.query('SELECT FROM harniqo.runs WHERE session_id=ANY($1)',[session_ids])).rowCount,0);
+    const assigned=await db.query(`SELECT session_id,experiment_id,comparison_id FROM harniqo.comparison_workspaces
+      WHERE root_id=ANY($1)`,[session_ids]);
+    assert.equal(assigned.rowCount,4);
+    for(const row of assigned.rows) {
+      assert.deepEqual([row.experiment_id,row.comparison_id],branchIds.includes(row.session_id)
+        ? [draft.experiment_id,null] : [null,saved.id]);
+    }
+    console.info(JSON.stringify({scope:'M4-01 mixed plugin and OpenClaw',controlled:true,desktopProcesses:desktop?3:0,isolatedSlots:4,comparisonResults:pair.length,
+      terminal:results.length,scored:reports.length,delivered:report.summary.final.delivered,interactiveRuns:0}));
+  } finally {await runner.end();await db.end();}
+}
+
+async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number,exercise:(spec:WorkerTarget)=>Promise<void>) {
+  const dir=join(env.temp,'plugin-'+slot.sid);
+  await mkdir(dir,{mode:0o700});
+  initializeConnectorState(dir);
+  const secret=randomUUID();
+  const seen:unknown[]=[];
+  const upstream=createServer(async(req,res)=>{
+    if(req.headers.authorization!=='Bearer '+secret) return res.writeHead(403).end();
+    if(req.url==='/health') return res.end('ok');
+    if(req.method!=='POST' || req.url!=='/ask') return res.writeHead(404).end();
+    let text='';
+    for await(const chunk of req) text+=chunk;
+    seen.push(JSON.parse(text));
+    res.end(JSON.stringify({answer:'25'}));
+  });
+  const manifest={schema:1,id:plugin,version:'1.0.0',protocol:'json',path:'/ask',health:'/health',
+    body:{prompt:'$prompt',session:'$session'},result:'answer'};
+  const adapter=new PluginAdapter({manifest,origin:'http://127.0.0.1:'+port,token:secret,stateDirectory:dir,
+    sensitive:value=>value.includes(secret),sessionId:slot.sid});
+  const cert=await readFile(env.certPath),key=await readFile(env.keyPath);
+  const connector=openHermesConnector({tls:{cert,key,ca:cert},binding:slot.b,stateDirectory:dir,
+    controllerFingerprint256:new X509Certificate(cert).fingerprint256,harness:plugin,
+    hermes:adapter,authority:externalPlugin(adapter)});
+  try {
+    for(const [server,listen] of [[upstream,port],[connector.server,port+1]] as const) {
+      await new Promise<void>((resolve,reject)=>{
+        server.once('error',reject);
+        server.listen(listen,'127.0.0.1',resolve);
+      });
+    }
+    await exercise({binding:slot.b,harness:plugin,origin:'https://127.0.0.1:'+(port+1),
+      caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath});
+    assert.deepEqual(seen,[{prompt,session:slot.sid}]);
+  } finally {
+    await connector.close();
+    await adapter.close();
+    upstream.close();
+  }
+}
