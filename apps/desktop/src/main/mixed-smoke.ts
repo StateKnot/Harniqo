@@ -113,11 +113,25 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
   }
   const progress=()=>panel.querySelector('.experiment-execution')?.textContent;
   if(step==='START') {
+    // Prove both displayed candidates have an independent target before
+    // the paid smoke step. A preview or an interactive heartbeat is insufficient.
+    const slots=await wait(()=>{
+      const rows=all(panel,'.experiment-execution .workspace-readiness li');
+      return rows.length===targets.length ? rows : undefined;
+    });
+    const availability=slots.map((row,i)=>{
+      if(row.dataset.deployment!==targets[i]!.id || !row.textContent?.includes('需要 1 个')) throw Error();
+      if(row.dataset.mode==='managed' && i===0 && row.textContent.includes('按需创建')) return 'managed';
+      const count=Number(row.dataset.ready);
+      if(row.dataset.mode!=='dedicated'||!Number.isSafeInteger(count)||count<1 ||
+         !row.textContent.includes('已就绪 '+count+' 个')) throw Error();
+      return count;
+    });
     await click('启动实验');
     await wait(()=>progress()?.includes('将按清单派发 2 项试验'));
     await click('确认启动实验');
     await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''));
-    return {id,sha};
+    return {id,sha,availability};
   }
   if(step==='REPORT') {
     await wait(()=>progress()?.includes('执行结束 · 计划 2 · 运行成功 2') &&

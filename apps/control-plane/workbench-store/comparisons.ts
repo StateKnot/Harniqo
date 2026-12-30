@@ -4,6 +4,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import { checkOrigin } from './comparison-reuse.ts';
 import { comparisonBudget, comparisonExecution } from './comparison-dispatch.ts';
 import type { ComparisonOrigin,Comparison, ComparisonCandidate, ComparisonDraft, ComparisonPlan } from '@harniqo/client/runtime';
+import type { WorkspaceAvailability, WorkspaceAvailabilityRequest } from '@harniqo/client/runtime';
 import { contractValidator } from '@harniqo/contracts/validation';
 import { checkMembership, inScope, RunStoreError, type Principal, type ProjectPrincipal } from './index.ts';
 
@@ -60,6 +61,24 @@ export function previewComparison(db:Kysely<unknown>,scope:ProjectPrincipal,draf
   return inScope(db,scope,async tx=>{
     await checkMembership(tx,scope,true);
     return planFor(tx,scope,draft,epoch);
+  });
+}
+
+export function previewWorkspaces(db:Kysely<unknown>,scope:ProjectPrincipal,request:WorkspaceAvailabilityRequest,epoch:string) {
+  return inScope(db,scope,async tx=>{
+    await checkMembership(tx,scope,true);
+    if(request.platform_epoch!==epoch) throw new RunStoreError('REVISION_CONFLICT');
+    if(new Set(request.candidates.map(c=>c.session_id)).size!==request.candidates.length)
+      throw new RunStoreError('VALIDATION_FAILED');
+    const {rows}=await sql<{item:WorkspaceAvailability['items'][number]|null}>`
+      SELECT harniqo.workspace_availability(${scope.projectId},${epoch},pin) AS item
+      FROM jsonb_array_elements(${JSON.stringify(request.candidates)}::jsonb) WITH ORDINALITY s(pin,n)
+      ORDER BY s.n`.execute(tx);
+    const items=rows.map(({item})=>{
+      if(!item) throw new RunStoreError('NOT_FOUND');
+      return item;
+    });
+    return {organization_id:scope.organizationId,project_id:scope.projectId,platform_epoch:epoch,items};
   });
 }
 

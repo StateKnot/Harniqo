@@ -16,6 +16,7 @@ import {initializeConnectorState,openHermesConnector} from '../../runner/hermes-
 import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
 import {claimTextTrial} from './verification.integration.ts';
 import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
+import type {WorkspaceAvailability} from '@harniqo/client/runtime';
 
 const plugin='plugin-mixed-test';
 const prompt='Return the sum of 17 and 8 as digits.';
@@ -131,6 +132,21 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     const comparison={session_ids,mode:'configuration',prompt,concurrency:1,input_snapshot_id:null,require_approval:false};
     const plan=await read<ComparisonPlan>('/comparisons/preview',comparison);
     assert.deepEqual(plan.blockers,[]);
+    const availability='/execution-workspaces/preview';
+    const pins=plan.candidates.map(({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256})=>
+      ({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256}));
+    const query={platform_epoch:env.epoch,candidates:pins};
+    const capacity=async()=> (await read<WorkspaceAvailability>(availability,query)).items;
+    const preview=(body:object,token=bearer,base=path)=>http(base+availability,token,body,randomUUID());
+    assert.equal((await preview(query,other)).status,403);
+    assert.equal((await preview(query,bearer,path.replace(project,randomUUID()))).status,403);
+    assert.equal((await preview({...query,platform_epoch:randomUUID()})).status,409);
+    assert.equal((await preview({...query,candidates:[pins[0],{...pins[1],session_id:pins[0]!.session_id}]})).status,400);
+    assert.equal((await preview({...query,candidates:[{...pins[0],session_id:pluginSlot.sid}]})).status,404);
+    const empty=session_ids.map(session_id=>({session_id,mode:'dedicated',ready:0,files_ready:0}));
+    assert.deepEqual(await capacity(),empty);
+    const stale=await read<WorkspaceAvailability>(availability,{...query,candidates:[{...pins[1],release_id:randomUUID()}]});
+    assert.deepEqual(stale.items,[{session_id:external.sid,mode:'unavailable'}]);
     assert.deepEqual(plan.candidates.map(c=>c.harness),['openclaw',plugin]);
     assert.deepEqual(plan.candidates[1]!.capabilities,['new_session']);
     assert.ok((await read<ComparisonPlan>('/comparisons/preview',{...comparison,mode:'harness'})).blockers.includes('conditions'));
@@ -185,6 +201,11 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
         await withOpenClawBranch(env,a,async (gateway,restart)=>{
           await waitFor(async()=>Number((await db.query(`SELECT count(*) FROM harniqo.hermes_execution_bindings
             WHERE runtime_instance_id=ANY($1) AND ready_until>now()`,[[a.b.runtimeInstanceId,b.b.runtimeInstanceId]])).rows[0].count)===2,'ready');
+          const available=await capacity();
+          assert.deepEqual(available.map(w=>[w.session_id,w.mode,w.mode==='dedicated' && w.ready]),
+            session_ids.map(id=>[id,'dedicated',1]));
+          assert.deepEqual(available[1],{session_id:external.sid,mode:'dedicated',ready:1,files_ready:0});
+          assert.deepEqual(await capacity(),available);
           if(a===nativeSlot) {
             // Hold the first real exchange in the disposable route database
             // until its activation has been ACKed and its worker replaced.
@@ -199,6 +220,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
             }
             const first=(await status()).items[0]!;
             assert.ok(first.run_id && !first.attempt_id && !gateway.active);
+            assert.deepEqual(await capacity(),[empty[0],available[1]]);
             await checkDispatchWait(db,env,project,first.run_id);
             await restart();
             const released=await db.query(`UPDATE harniqo.harbor_exchanges SET due=clock_timestamp()
@@ -219,6 +241,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       } else await read(execution,{action:'start',revision:0,sha256:manifest.sha256});
     },async()=>(await status()).items.filter(i=>i.verification?.id).length===2);
     const results=(await status()).items;
+    assert.deepEqual(await capacity(),empty);
     assert.deepEqual(results.map(i=>i.session_id),branchIds);
     assert.ok(results.every(i=>i.state==='succeeded' && i.run_id && i.attempt_id));
     const attempts=await db.query(`SELECT v.id,v.run_id,v.agent_attempt_id,q.prompt,v.verifier_revision_id
@@ -252,6 +275,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     if(desktop) await desktop({project,id:draft.experiment_id,prompt,branches:branchIds});
     // A subsequent comparison must not reuse either consumed trial workspace.
     const next=await read<ComparisonPlan>('/comparisons/preview',comparison);
+    assert.deepEqual(await capacity(),empty);
     const {snapshot_sha256}=next;
     const saved=await read<{id:string}>('/comparisons',{draft:next.draft,snapshot_sha256});
     const resource='/comparisons/'+saved.id;

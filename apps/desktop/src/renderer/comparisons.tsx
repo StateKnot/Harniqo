@@ -1,4 +1,5 @@
 import { isPluginHarness } from '@harniqo/client/harness-id';
+import { WorkspaceReadiness } from './workspace-availability';
 import { executionRequirements } from '@harniqo/client/execution-requirements';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
@@ -255,6 +256,7 @@ export function ComparisonPanel({target,targets,prompt,files,disabled,errorMessa
     {issue && <p role="alert">{issue}</p>}
     {current && <>
       <Snapshot plan={current.plan}/>
+      <WorkspaceReadiness plan={current.plan} deploymentId={target.id}/>
       <p>保存对比不会预留额度。开始对比和分派各候选时会再次核对预算。</p>
       <button type="button" disabled={blocked || current.plan.blockers.length>0 || target.canSubmit===false}
         onClick={()=>void act({action:'save',...(presetId?{presetId}:{}),digest:current.plan.snapshot_sha256,key:current.key})}>保存对比</button>
@@ -357,13 +359,16 @@ function Execution({deploymentId,saved,errorMessage,denied,open}:SavedProps) {
   },[progress,busy,refresh,issue]);
 
   return <section aria-label="候选执行" className="comparison-execution">
-    <ComparisonReuse {...context} choice={choice} reviews={analysis?.items??[]} progress={progress} recovery={recovery} refresh={()=>void request()} open={open} renderPlan={p=><Snapshot plan={p}/>}/>
+    <ComparisonReuse {...context} choice={choice} reviews={analysis?.items??[]} progress={progress} recovery={recovery} refresh={()=>void request()} open={open} renderPlan={p=><>
+      <Snapshot plan={p}/><WorkspaceReadiness plan={p} deploymentId={deploymentId} comparisonId={saved.id}/>
+    </>}/>
     <h3>候选执行</h3>
     {expanded && <button type="button" onClick={()=>setExpanded(undefined)}>返回并排对比</button>}
     {issue && <p role="alert">{issue} 当前状态可能已过期。</p>}
     {progress && !progress.items.length && <>
       {budgetDenied && <p role="alert">当前运行次数、并发上限或可用金额不足，未启动任何候选。请核对预算后重试。</p>}
       <p>尚未执行。每个候选使用独立工作区，最多同时运行 {plan.draft.concurrency} 个。</p>
+      {progress.can_control && <WorkspaceReadiness plan={plan} deploymentId={deploymentId} comparisonId={saved.id}/>}
       {progress.can_control && <button type="button" disabled={busy}
         onClick={()=>void request({action:'start',snapshot_sha256:plan.snapshot_sha256})}>开始对比</button>}
     </>}

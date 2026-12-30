@@ -15,7 +15,8 @@ import { evaluationProjects,listDatasets,readDataset,previewDataset,publishDatas
 import type { DatasetImport,PublishDataset } from '@harniqo/client/runtime';
 import { comparisonPresets,publishComparisonPreset,comparisonReport } from './workbench-store/comparison-reuse.ts';
 import { comparisonAnalysis,reviewComparison } from './workbench-store/comparison-analysis.ts';
-import { comparisonDirectory, comparisonRun, createComparison, previewComparison, readComparison, listComparisons, lookupComparisonRerun } from './workbench-store/comparisons.ts';
+import { comparisonDirectory, comparisonRun, createComparison, previewComparison, previewWorkspaces, readComparison, listComparisons, lookupComparisonRerun } from './workbench-store/comparisons.ts';
+import type { WorkspaceAvailabilityRequest } from '@harniqo/client/runtime';
 import { comparisonExecution } from './workbench-store/comparison-dispatch.ts';
 import type { PublishComparisonPreset,ComparisonOrigin,ComparisonReviewDraft,ComparisonCommand,ComparisonDraft } from '@harniqo/client/runtime';
 import { changeMcpConsent, cleanupMcp } from './mcp-consent.ts';
@@ -68,6 +69,7 @@ const validateAdmissionChange = contractValidator<{ mode: 'accepting' | 'drainin
 const validComparisonReviewDraft=contractValidator<ComparisonReviewDraft>('ComparisonReviewDraft');
 const validateComparisonCommand = contractValidator<ComparisonCommand>('ComparisonCommand');
 const validateComparisonDraft = contractValidator<ComparisonDraft>('ComparisonDraft');
+const validateWorkspaceRequest = contractValidator<WorkspaceAvailabilityRequest>('WorkspaceAvailabilityRequest');
 const validateExperimentCommand=contractValidator<ExperimentCommand>('ExperimentCommand');
 const validateExperimentDraft=contractValidator<ExperimentDraft>('ExperimentDraft');
 const validateCreateExperiment=contractValidator<CreateExperiment>('CreateExperiment');
@@ -144,6 +146,7 @@ const responseValidators = {
   ComparisonRun: contractValidator('ComparisonRun'),
   ComparisonProgress: contractValidator('ComparisonProgress'),
   ComparisonPlan: contractValidator('ComparisonPlan'),
+  WorkspaceAvailability: contractValidator('WorkspaceAvailability'),
   Comparison: contractValidator('Comparison'),
   ComparisonPage: contractValidator('ComparisonPage'),
   RolloutStatus: contractValidator('RolloutStatus'),
@@ -645,6 +648,12 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     const scope=scopeFor(principal(request),request.params);
     if(!validatePublishDataset(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'DatasetVersion',await publishDataset(db,scope,idempotencyKey(request),request.body));
+  });
+  server.post<{Params:RouteParams}>(projectRoute+'/execution-workspaces/preview',{bodyLimit:8192},async(request,reply)=>{
+    const scope=scopeFor(principal(request),request.params);
+    idempotencyKey(request);
+    if(!validateWorkspaceRequest(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
+    return sendContract(reply,'WorkspaceAvailability',await previewWorkspaces(db,scope,request.body,platform.platform_epoch));
   });
   server.post<{Params:RouteParams}>(projectRoute+'/comparisons/preview',{bodyLimit:524288},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);

@@ -278,6 +278,12 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 客户端单个文件上限为 1 MiB，使用 UTF-8。任务数为 1 到 500，同一任务集内 ID 唯一。每项最多 16 个输入文件，填写 `filename`、`size_bytes`、`sha256` 和标准带填充的 `base64`。文件名不能含路径或在规范化、忽略大小写后重名。哈希基于原始字节。输入摘要固定指令和有序文件元数据，评分摘要固定成功条件与评分规则。完整内容摘要还覆盖名称、许可、保密标记、任务顺序和审批要求。所有对象键按 UTF-16 代码单元升序排列，紧凑 JSON 的 UTF-8 字节计算 SHA-256。
 
 `exact_text` 提供 `expected`，`artifact_sha256` 提供 `filename` 和 `sha256`。`file` 采用 `DocumentVerifier`，指定单个输出文件的 `filename`、与扩展名匹配的 `format` 及 1 至 16 个有序且不重复的 `checks`。见[规则与示例](../../apps/runner/evaluation/README.md#文档结构评分)。`code` 可采用 `CodeVerifier`，指定 `.py` 文件、`runtime` 为 `python3.12`，以及 1 至 8 组有序 `cases`。每组 `stdin` 互异，`expected` 为标准输出，两者分别限 8192 个字符。见[代码测试评分](../../apps/runner/evaluation/README.md#代码测试评分)。`browser` 可采用 `BrowserVerifier`，指定 `page_sha256` 和 1 至 16 项 `checks`。唯一输入 `page.html` 限 128 KiB，内容为 UTF-8，须与摘要一致。见[浏览器目标状态评分](../../apps/runner/evaluation/README.md#浏览器目标状态评分)。历史 `file`、`code`、`browser`、`judge` 引用及 `human` 提供独立评分版本 `version_id` 和 `sha256`。导入只验证引用格式。具体评分版本的可用性和匹配性由实验预检与评分服务核实。预览和读取响应均不返回标准答案、隐藏测试或附件正文。任务集发布不会启动模型、执行脚本或自动批准工具。
+## 独立工作区可用量
+
+`POST /v1/organizations/{organization_id}/projects/{project_id}/execution-workspaces/preview` 使用当前账号的访问令牌和 `Idempotency-Key`。请求包含 `platform_epoch` 和 1 至 16 个候选的根会话、发行包、部署修订、配置修订及配置摘要。只允许查询本人在当前项目有读取、提交权限的根会话。重复根会话拒绝，跨项目或越权时整批失败。平台代次不符返回 409。
+
+按请求顺序返回根会话及状态。`dedicated` 提供当前未分配且健康的独立实例数 `ready` 及其中支持文件的数量 `files_ready`。`managed` 按需创建。`unavailable` 表示原部署或配置已无法匹配，不披露新配置。响应不含子会话、工作区标识和提供方地址。查询不分配资源，返回值不进入对比快照或实验清单摘要。
+
 ## 实验清单与计划试验
 
 项目级 `POST /experiments/preview` 和 `POST /experiments` 使用同一项目身份与各自的 `Idempotency-Key`。平台每次检查读取和提交权限。第一步提交 `ExperimentDraft`，第二步提交相同的 `draft` 和预检的 `sha256`。确认时重新读取已发布版本、授权、能力与预算，条件变化时返回冲突。确认响应中断后以原键和原内容重试。新实验使用新的 `experiment_id` 和确认键。已保存实验可由有项目读取权的成员通过 `GET /experiments` 分页列出，通过 `GET /experiments/{experiment_id}` 回读。

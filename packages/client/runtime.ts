@@ -118,6 +118,16 @@ export type ComparisonPlan={
     spend:null|{revision_id:string;currency:string;amount_limit:string;per_run_hold:string;planned_hold:string}};
 };
 export type Comparison={id:string;created_at:string;plan:ComparisonPlan;origin?:ComparisonOrigin};
+export type WorkspaceAvailabilityRequest={
+  platform_epoch:string;
+  candidates:Pick<ComparisonCandidate,'session_id'|'release_id'|'deployment_revision_id'|'configuration_revision_id'|'configuration_sha256'>[];
+};
+export type WorkspaceAvailability={
+  organization_id:string;project_id:string;platform_epoch:string;
+  items:({session_id:string;mode:'managed'|'unavailable'}|
+    {session_id:string;mode:'dedicated';ready:number;files_ready:number})[];
+};
+export const validWorkspaceAvailability=contractValidator<WorkspaceAvailability>('WorkspaceAvailability');
 export type ComparisonPage={items:{id:string;created_at:string;prompt_preview:string;candidates:number}[];next_cursor:string|null};
 export const validComparisonDraft=contractValidator<ComparisonDraft>('ComparisonDraft');
 export const validComparisonPlan=contractValidator<ComparisonPlan>('ComparisonPlan');

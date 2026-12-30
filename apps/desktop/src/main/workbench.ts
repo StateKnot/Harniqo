@@ -19,6 +19,7 @@ import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
 import { experimentBudgetGaps } from '../shared/experiment-budget';
 import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
+import {validWorkspaceAvailability,type WorkspaceAvailabilityRequest} from '@harniqo/client/runtime';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -2463,6 +2464,28 @@ export class DesktopWorkbench {
     return {archive,evidence:e};
   }
 
+  // The renderer supplies a reviewed digest, never a list of arbitrary roots.
+  // Live leases are deliberately separate from saved plan hashes and exports.
+  private async workspaceAvailability(scope:Pick<Target,'organization_id'|'project_id'>,epoch:string,
+    pins:WorkspaceAvailabilityRequest['candidates']) {
+    this.checkProject(scope);
+    const candidates=pins.map(({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256})=>
+      ({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256}));
+    if(!candidates.length || new Set(candidates.map(c=>c.session_id)).size!==candidates.length)
+      throw new WorkbenchError('invalid_workbench_input');
+    const availability=await this.request(projectPath(scope)+'/execution-workspaces/preview',200,{
+      method:'POST',headers:{'content-type':'application/json','idempotency-key':randomUUID()},
+      body:JSON.stringify({platform_epoch:epoch,candidates})});
+    this.checkProject(scope);
+    if(!validWorkspaceAvailability(availability)||availability.organization_id!==scope.organization_id ||
+      availability.project_id!==scope.project_id || availability.platform_epoch!==epoch ||
+      availability.items.length!==candidates.length ||
+      availability.items.some((item,i)=>item.session_id!==candidates[i]!.session_id ||
+        (item.mode==='dedicated' && item.files_ready>item.ready)))
+      throw new WorkbenchError('invalid_workbench_response');
+    return {availability};
+  }
+
   experiment(value:unknown,picker?:(name:string,directory?:boolean)=>Promise<string|undefined>):Promise<WorkspaceResult<ExperimentResult>> {
     return this.result<ExperimentResult>(async()=>{
       const invalid=()=>new WorkbenchError('invalid_workbench_input');
@@ -2471,6 +2494,21 @@ export class DesktopWorkbench {
       const scope=typeof request.projectId==='string'?this.evaluationScopes.get(request.projectId):undefined;
       if(!scope) throw invalid();
       const path=projectPath(scope)+'/experiments';
+      if(request.action==='availability') {
+        const id=request.id;
+        if(typeof id!=='string'||typeof request.sha256!=='string') throw invalid();
+        const resolve=()=>{
+          const preview=this.experimentPreview;
+          const draft=preview && preview!=='changed' ? preview.manifest : undefined;
+          return draft?.sha256===request.sha256?draft:this.reviewedExperiments.get(id)?.manifest;
+        };
+        const plan=resolve();
+        if(!plan || plan.sha256!==request.sha256 || plan.draft.experiment_id!==request.id ||
+          projectPath(plan.dataset)!==projectPath(scope)) throw invalid();
+        const result=await this.workspaceAvailability(scope,plan.platform_epoch,plan.candidates.flatMap(c=>c.pin?[c.pin]:[]));
+        if(this.evaluationScopes.get(scope.project_id)!==scope||resolve()!==plan) throw invalid();
+        return result;
+      }
       const matches=(m:ExperimentManifest,preview=false)=>{
         const {sha256,...body}=m;
         if(manifestHash(body)!==sha256) return false;
@@ -3033,6 +3071,20 @@ export class DesktopWorkbench {
         ? (opened?.saved.id===request.id ? opened.saved.plan : this.comparisonScopes.get(request.id)) : undefined;
       if(!scope) throw new WorkbenchError('deployment_changed');
       const path=projectPath(scope)+'/comparisons';
+      if(request.action==='availability') {
+        if(typeof request.sha256!=='string') throw invalid();
+        const resolve=()=>{
+          const current=this.openedComparisons.get(deploymentId);
+          if(request.id===undefined) return this.comparisonPreview?.plan;
+          if(!current||request.id!==current.saved.id) return;
+          return current.copy?.snapshot_sha256===request.sha256?current.copy:current.saved.plan;
+        };
+        const plan=resolve();
+        if(!plan || plan.snapshot_sha256!==request.sha256 || projectPath(plan)!==projectPath(scope)) throw invalid();
+        const result=await this.workspaceAvailability(scope,plan.platform_epoch,plan.candidates);
+        if(resolve()!==plan) throw invalid();
+        return result;
+      }
       const post=(suffix:string,body:unknown,key:string)=>this.request(path+suffix,200,{method:'POST',
         headers:{'content-type':'application/json','idempotency-key':key},body:JSON.stringify(body)});
       const scoped=(plan:ComparisonPlan)=>plan.organization_id===scope.organization_id && plan.project_id===scope.project_id

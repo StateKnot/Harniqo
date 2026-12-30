@@ -1,5 +1,6 @@
 import {approvalRequirement} from '@harniqo/client/execution-requirements';
 import {experimentBudgetGaps} from '../shared/experiment-budget';
+import {WorkspaceReadiness} from './workspace-availability';
 import {experimentProgress,experimentSave,type SaveLookup} from './experiment-control';
 import { CandidateVersion, VersionSummary } from './runtime-catalog';
 import { PendingLink, type PendingCandidate } from './pending-navigation';
@@ -161,6 +162,7 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
         <p>取消样本中正在运行 {cancellations.filter(n=>progress.items[n-1]?.state==='running').length} / {cancellations.length} 项。
           在计划明细筛选「运行中取消」核对目标。取消实验会影响全部试验，尚未启动就取消的样本不计入运行中取消。</p>}
       {progress && <WaitSummary items={progress.items}/>}
+      {progress?.state==='planned' && progress.can_control && <WorkspaceReadiness plan={plan}/>}
       {notice&&!error&&<p role="status">{notice}</p>}
       {error&&<p role="alert">{error}</p>}
       {retrySeconds>0 && <p role="status">进度暂未更新。{retrySeconds} 秒后自动查询，不会重发实验指令。</p>}
@@ -282,6 +284,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
     <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(approval).length}</p>
     {pluginTrials.length>0 && <p>其中 {pluginTrials.length} 项插件试验各需一个独立实例，派发时检查是否就绪。不会占用当前对话。</p>}
+    {!denied && <WorkspaceReadiness plan={plan}/>}
     {pluginTrials.some(t=>progress?.items[t.ordinal-1]?.issue==='ISOLATED_WORKSPACE_UNAVAILABLE') &&
       <p role="status">插件正在等待独立实例。请联系平台管理员为相应部署补充实例并确认连接器在线。</p>}
     <p>实验 ID · {draft.experiment_id}</p>

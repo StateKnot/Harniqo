@@ -276,6 +276,9 @@ test('comparison saves only a matching same-project preview and verifies the ret
   const path='/v1/organizations/'+org+'/projects/'+project+'/comparisons';
   const preset=comparisonPreset(plan,run,revision);
   const measured=comparisonAnalysis(plan,run,key,null);
+  const availability={organization_id:org,project_id:project,platform_epoch:plan.platform_epoch,
+    items:plan.candidates.map(c=>({session_id:c.session_id,mode:'dedicated',ready:2,files_ready:1}))};
+  let pool=availability,checks=0;
   const first=measured.metrics[0]!;
   first.attempt_id=revision;
   first.billing='awaiting_bill';
@@ -327,6 +330,14 @@ test('comparison saves only a matching same-project preview and verifies the ret
         file:{file_object_id:revision,sha256:plan.input_sha256,size_bytes:12,media_type:'text/plain'}}]});
     }
     if(p===path+'/'+run+'/runs/'+key) return Response.json(comparisonRun(plan,run,key,revision,corrupt?1:0));
+    if(p===path.replace('/comparisons','/execution-workspaces/preview')) {
+      checks++;
+      assert.equal(init?.method,'POST');
+      assert.deepEqual(JSON.parse(String(init?.body)),{platform_epoch:plan.platform_epoch,
+        candidates:plan.candidates.map(({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256})=>
+          ({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256}))});
+      return Response.json(pool);
+    }
     if(p===path+'/preview') return Response.json(alteredPlan??{...plan,project_id:corrupt?revision:project});
     if(p===path+'/'+run+'/execution') {
       if(init?.method==='POST') posted.push(JSON.parse(String(init.body)));
@@ -354,9 +365,20 @@ test('comparison saves only a matching same-project preview and verifies the ret
   alteredPlan=undefined;
   assert.equal((await client.comparison(deployment,save)).ok,false);
   assert.deepEqual(await client.comparison(deployment,preview),{ok:true,plan});
+  const check={action:'availability',sha256:plan.snapshot_sha256};
+  assert.equal((await client.comparison(deployment,{...check,sha256:'0'.repeat(64)})).ok,false);
+  assert.equal(checks,0);
+  assert.deepEqual(await client.comparison(deployment,check),{ok:true,availability});
+  for(const change of [{project_id:org},{platform_epoch:org},{items:[...availability.items].reverse()},
+    {items:availability.items.slice(1)},{items:availability.items.map(i=>({...i,files_ready:3}))}]) {
+    pool={...availability,...change};
+    assert.deepEqual(await client.comparison(deployment,check),{ok:false,error:'invalid_workbench_response'});
+  }
+  pool=availability;
   assert.equal((await client.comparison(deployment,{...save,digest:'f'.repeat(64)})).ok,false);
   assert.equal((await client.comparison(run,save)).ok,false);
   assert.deepEqual(await client.comparison(deployment,save),{ok:true,comparison:saved});
+  assert.deepEqual(await client.comparison(deployment,{...check,id:run}),{ok:true,availability});
   assert.deepEqual(posted,[{draft,snapshot_sha256:plan.snapshot_sha256}]);
   assert.deepEqual(await client.comparison(deployment,{action:'read',id:run}),{ok:true,comparison:saved});
   const command={action:'command',id:run,key,body:{action:'start',snapshot_sha256:plan.snapshot_sha256}};

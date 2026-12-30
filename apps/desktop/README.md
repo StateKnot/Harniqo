@@ -271,7 +271,11 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
    or reopens an identical v1, checks both pinned deployments and saves the
    plan. Keep the returned `probe.workbench.mixed.id` and `sha`.
 2. `start:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`
-   starts exactly that saved plan once. This authorizes two model runs.
+   first checks both entries in the visible **独立工作区** panel. The plugin
+   needs at least one ready instance. The native side can also be provisioned
+   on demand. The drill stops before submission if either entry is missing
+   or unavailable. Otherwise it starts exactly that saved plan once and
+   records the two availability readings. This authorizes two model runs.
    If the receipt is lost, inspect execution state before doing anything else.
 3. After both primary archives are available, use
    `read:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`.

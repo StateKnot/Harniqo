@@ -3055,6 +3055,7 @@ async function configureComparison() {
   const rerunTicket=crypto.randomUUID();
   let rerunPosts=0,rerunReads=0;
   let pinned=false,shortfall=true,denyFirstStart=true;
+  let readyPeers:number|null=0;
   let holdPreview=false,returnPreview:(()=>void)|undefined;
   let stopped=false,delayMetrics=false;
   let settled=false;
@@ -3092,6 +3093,13 @@ async function configureComparison() {
       return {ok:true,saved:runId===fileId && (runId===peer || runId===run)};
     },
     comparison:async(context,action)=>{
+      if(action.action==='availability') {
+        if(readyPeers===null) return {ok:false,error:'business_unavailable'};
+        return {ok:true,availability:{organization_id:member,project_id:projectId,platform_epoch:runtimeId,items:[
+          {session_id:plan.candidates[0]!.session_id,mode:'managed'},
+          {session_id:plan.candidates[1]!.session_id,mode:'dedicated',ready:readyPeers,files_ready:0},
+        ]}};
+      }
       if(action.action==='command') {
         commands.push(action.body.action);
         if(action.body.action==='start') startKeys.push(action.key);
@@ -3306,6 +3314,15 @@ async function configureComparison() {
   shortfall=false;
   click('预览条件与预算');
   await until('combination preview',()=>button('保存对比')?.disabled===false && !textIncludes('可用金额不足'));
+  await until('isolated workspace shortage',()=>textIncludes('按需创建') && textIncludes('至少还需 1 个'));
+  readyPeers=1;
+  click('刷新可用量');
+  await until('idle workspace is available',()=>textIncludes('已就绪 1 个')&&!textIncludes('至少还需'));
+  readyPeers=null;
+  click('刷新可用量');
+  await until('failed refresh clears stale capacity',()=>textIncludes('暂时无法读取可用量') && !textIncludes('已就绪 1 个'));
+  if(keys.length || started) throw Error('availability check changed comparison state');
+  readyPeers=1;
   render('task',true,false,false);
   await until('cannot save a revoked preview',()=>textIncludes('B 无提交权限') && !button('保存对比'));
   render('task');
@@ -3850,6 +3867,10 @@ async function configureDatasets() {
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='availability') return {ok:true,availability:{
+        organization_id:member,project_id:projectId,platform_epoch:runtimeId,
+        items:roots.slice(0,2).map(session_id=>({session_id,mode:'dedicated' as const,ready:2,files_ready:1})),
+      }};
       if(action.action==='read' && recoveringSave) {
         saveReads.push([action.projectId,action.id,action.sha256].join('/'));
         if(saveReads.length===1) return {ok:false,error:'business_unavailable'};
@@ -4201,6 +4222,8 @@ async function configureDatasets() {
     textIncludes('项目剩余次数还差 4 次')&&textIncludes('组织剩余次数还差 2 次')&&textIncludes('实验运行次数上限还差 1 次')&&
     textIncludes('平台并发上限还差 2 个名额')&&textIncludes('项目可用余额还差 0.000000000001 USD')&&
     textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
+  await until('only eligible repetitions need workspaces',()=>textIncludes('需要 60 个')&&textIncludes('至少还需 58 个')
+    &&root.querySelectorAll('.workspace-readiness li').length===1);
   const conditions=root.querySelector('.experiment-matrix .candidate-conditions')!;
   if(!conditions.textContent?.includes('端点引用 2 组')||!conditions.textContent.includes('推理参数 2 组')||!conditions.textContent.includes('未固定配置 1 个')||
     conditions.querySelector('tbody tr:last-child td')?.textContent!=='未知') throw Error('unavailable pin compared as known');

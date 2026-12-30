@@ -413,6 +413,12 @@ async function main() {
         assert.ok(preview.ok && 'manifest' in preview,preview.ok?'preview':preview.error);
         assert.deepEqual(preview.manifest.blockers,[]);
         assert.deepEqual(preview.manifest.candidates.map(c=>c.pin?.harness),expected);
+        const check={action:'availability',projectId,id:preview.manifest.draft.experiment_id,sha256:preview.manifest.sha256};
+        const before=await client.experiment(check);
+        assert.ok(before.ok && 'availability' in before);
+        assert.deepEqual(before.availability.items,draft.session_ids.map((session_id:string)=>
+          ({session_id,mode:'dedicated',ready:0,files_ready:0})));
+        assert.equal((await client.experiment({...check,sha256:'f'.repeat(64)})).ok,false);
         const saved=await client.experiment({action:'confirm',projectId,sha256:preview.manifest.sha256});
         assert.ok(saved.ok && 'experiment' in saved,saved.ok?'confirm':saved.error);
         await writeFile(mixedExperiment.output,JSON.stringify({id:saved.experiment.manifest.draft.experiment_id}),
@@ -423,6 +429,9 @@ async function main() {
       const opened=await client.experiment({action:'read',...scope});
       assert.ok(opened.ok && 'experiment' in opened,opened.ok?'read':opened.error);
       assert.deepEqual(opened.experiment.manifest.candidates.map(c=>c.pin?.harness),expected);
+      const status=await client.experiment({action:'availability',...scope,sha256:opened.experiment.manifest.sha256});
+      assert.ok(status.ok && 'availability' in status);
+      assert.deepEqual(status.availability.items.map(row=>row.mode==='dedicated' && row.ready),command?[1,1]:[0,0]);
       if(command) {
         const started=await client.experiment({action:'control',...scope,command});
         assert.ok(started.ok && 'progress' in started,started.ok?'control':started.error);

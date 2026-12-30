@@ -8100,6 +8100,80 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/execution-workspaces/preview": {
+      "parameters": [
+        {
+          "name": "organization_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "previewWorkspaceAvailability",
+        "security": [
+          {
+            "PlatformAccessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read current isolated workspace counts for pinned candidates without allocating work or modifying a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceAvailability"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Typed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read current isolated workspace counts for pinned candidates without allocating work or modifying a plan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceAvailabilityRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -26850,6 +26924,131 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "WorkspaceAvailabilityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "platform_epoch",
+          "candidates"
+        ],
+        "properties": {
+          "platform_epoch": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "candidates": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "session_id",
+                "release_id",
+                "deployment_revision_id",
+                "configuration_revision_id",
+                "configuration_sha256"
+              ],
+              "properties": {
+                "session_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "release_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "deployment_revision_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "configuration_revision_id": {
+                  "$ref": "#/components/schemas/Identifier"
+                },
+                "configuration_sha256": {
+                  "$ref": "#/components/schemas/Sha256"
+                }
+              }
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "WorkspaceAvailability": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organization_id",
+          "project_id",
+          "platform_epoch",
+          "items"
+        ],
+        "properties": {
+          "organization_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "platform_epoch": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "session_id",
+                    "mode",
+                    "ready",
+                    "files_ready"
+                  ],
+                  "properties": {
+                    "session_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    "mode": {
+                      "const": "dedicated"
+                    },
+                    "ready": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "files_ready": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "session_id",
+                    "mode"
+                  ],
+                  "properties": {
+                    "session_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "managed",
+                        "unavailable"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
           }
         }
       }

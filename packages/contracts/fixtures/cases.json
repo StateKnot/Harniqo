@@ -16337,6 +16337,113 @@
         }
       },
       "expected_keyword": "dependentRequired"
+    },
+    {
+      "id": "valid-WorkspaceAvailabilityRequest",
+      "schema": "WorkspaceAvailabilityRequest",
+      "valid": true,
+      "instance": {
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "candidates": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000005",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000006",
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000007",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": 1
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000008",
+            "mode": "managed"
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000009",
+            "mode": "unavailable"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-duplicate-WorkspaceAvailabilityRequest",
+      "schema": "WorkspaceAvailabilityRequest",
+      "valid": false,
+      "instance": {
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "candidates": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000005",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000006",
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000007",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000005",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000006",
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000007",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      },
+      "expected_keyword": "uniqueItems"
+    },
+    {
+      "id": "invalid-count-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": -1
+          }
+        ]
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "invalid-detail-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": 1,
+            "workspace_id": "00000000-0000-4000-8000-000000000007"
+          }
+        ]
+      },
+      "expected_keyword": "additionalProperties"
     }
   ]
 }

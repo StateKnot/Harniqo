@@ -38,6 +38,7 @@ export interface RuntimeInfo extends BuildInfo {
 export type MainRuntimeInfo = Omit<RuntimeInfo, 'rendererSecurity'>;
 
 export type ExperimentAction =
+  | {action:'availability';projectId:string;id:string;sha256:string}
   | {action:'candidateCosts';projectId:string;id:string;sha256:string;asOf:string}
   | {action:'reference';projectId:string;currentId:string;id:string;sha256:string}
   | {action:'exportExperiment';ledger?:boolean;withEvidence?:boolean;projectId:string;id:string;sha256:string;asOf:string}
@@ -57,6 +58,7 @@ export type ExperimentAction =
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'|'rerun_of'>}
   | {action:'confirm';projectId:string;sha256:string};
 export type ExperimentResult =
+  | {availability:import('@harniqo/client/runtime').WorkspaceAvailability}
   | {costs:import('@harniqo/client/experiment-ledger').CandidateCosts[]}
   | {reference:{manifest:import('@harniqo/client/runtime').ExperimentManifest;report:import('@harniqo/client/runtime').ExperimentReport}}
   | {run:HarnessRun}
@@ -87,6 +89,7 @@ export type DatasetResult =
 export const DATASET_CHANNEL='harniqo:dataset';
 
 export type ComparisonAction =
+  | {action:'availability';id?:string;sha256:string}
   | {action:'presets';id?:string;cursor:string|null}
   | {action:'publish';id:string;rootId:string;name:string;previousId:string|null;key:string}
   | {action:'copyPreview';id:string;prompt:string;concurrency:number}
@@ -104,6 +107,7 @@ export type ComparisonAction =
   | {action:'read';id:string}
   | {action:'list';cursor:string|null};
 export type ComparisonResult =
+  | {availability:import('@harniqo/client/runtime').WorkspaceAvailability}
   | {presets:import('@harniqo/client/runtime').ComparisonPresets}
   | {published:import('@harniqo/client/runtime').ComparisonPreset}
   | {exported:boolean}
