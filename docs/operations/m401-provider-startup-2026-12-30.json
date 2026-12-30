@@ -1,0 +1,69 @@
+{
+  "dateUTC": "2026-12-30",
+  "milestone": "M4-01",
+  "status": "IMPLEMENTED",
+  "source": "42b28cc94a0b7db39878b19214fd638a3adf0424",
+  "base": "1afcc9be163ef43e07d3abb0ff3eb096d711227e",
+  "scope": "Local macOS arm64 provider startup and adapter regression. No desktop or remote deployment for this fix.",
+  "before": [
+    {
+      "plugin": "langgraph",
+      "missing": "Python SDK",
+      "healthStatus": 200,
+      "turnStatus": 502
+    },
+    {
+      "plugin": "goose",
+      "missing": "CLI executable",
+      "healthStatus": 200,
+      "turnStatus": 502
+    }
+  ],
+  "after": [
+    {
+      "plugin": "langgraph",
+      "exitBeforeListen": true,
+      "error": "provider_sdk_unavailable"
+    },
+    {
+      "plugin": "goose",
+      "exitBeforeListen": true,
+      "error": "missing_provider_program"
+    }
+  ],
+  "localSdk": {
+    "harness": "LangGraph",
+    "version": "1.3.6",
+    "model": "loopback controlled response",
+    "heartbeatModelCalls": 0,
+    "modelRequests": 1,
+    "requestMatched": true,
+    "outputMatched": true,
+    "replayedFromStorage": true,
+    "runtime": "Python 3.12.13",
+    "openaiAdapter": "langchain-openai 1.8.11",
+    "prebuilt": "langgraph-prebuilt 1.2.0",
+    "provider": "sdk-provider.mjs",
+    "adapter": "PluginAdapter",
+    "modelBilled": false
+  },
+  "regression": {
+    "passed": 15,
+    "failed": 0,
+    "pythonTurnBodiesAndImportsMatched": 12,
+    "letta": "Local file permission fixtures only"
+  },
+  "remaining": [
+    "A successful startup cannot prove authentication, model availability or turn completion.",
+    "Re-run mixed installed-client dispatch on the designated server. No new real-model results. Prior 24/26 text-turn record unchanged."
+  ],
+  "privateEvidenceSha256": {
+    "startup-red.log": "463962398e081d4afa2f875181fa3994a0eb319b6ce9cacb1a1529f77cd894f6",
+    "startup-green.log": "659eae630f00af82f4e741f7b0cee918f5bcefdb5cbf1702c99811ffff232a00",
+    "plugins-checked.log": "9754b391f27a8452ed77ccebdebcd25a25173fda8f9a1539efa3f623b85a4945",
+    "python-equivalence.log": "35f95fe20fabfe2a6b55165482f433b1fe76f54fb9bfc8b3ce76c22242a2e14c",
+    "sdk-requirements.txt": "60398c821448d2cdb736bc9561074db3eefc85fac23fa5fd95d53b460c494fcd",
+    "sdk-install.log": "8eed16c354075e47b348998c4e17f2cd2083f6683bb1305bf14386fbf4cb68a8",
+    "sdk-integration.log": "a7b30a69a26e5ed799a405968858d7a819be7ab0ec8fc356c510c3d760feafa8"
+  }
+}
