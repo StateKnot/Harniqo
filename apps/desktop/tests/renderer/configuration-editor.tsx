@@ -4115,6 +4115,10 @@ async function configureDatasets() {
           execution.items[0]!.issue='PROVIDER_INTERACTIVE_RESERVE';
           execution.items[1]!.issue='PROVIDER_CONCURRENCY';
           execution.items[2]!.issue='PROVIDER_CONCURRENCY';
+          for(const ordinal of [172,173,174,175]) {
+            Object.assign(execution.items[ordinal-1]!,{state:ordinal===174?'stopping':'reconciling',
+              run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),attempt_id:crypto.randomUUID()});
+          }
           execution.can_review=true;
           const graded=execution.items.find(t=>t.ordinal>4 && t.state==='pending')!;
           Object.assign(graded,{state:'succeeded',run_id:crypto.randomUUID(),session_id:crypto.randomUUID(),
@@ -4424,6 +4428,24 @@ async function configureDatasets() {
   await until('started',()=>textIncludes('暂停派发') && textIncludes('已重新读取进度') && textIncludes('执行中 · 计划 180'));
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
+  const unresolved=()=>root.querySelector('[aria-label="正在核对的试验"]');
+  const entries=()=>[...unresolved()?.querySelectorAll('li')??[]].map(li=>li.textContent);
+  if(entries().length!==2 || !entries()[0]?.includes('Service A · Hermes') || !entries()[1]?.includes('Service B · Octop'))
+    throw Error('unconfirmed trials missing from the candidate summary');
+  selectMatrix('筛选任务','1');
+  selectMatrix('筛选重复序号','3');
+  click('查看候选 1 的 2 项核对记录');
+  const trialTable=()=>root.querySelector('table[aria-label="计划试验明细"]')!;
+  await until('locate unconfirmed trials across pages',()=>visibleTrials().join()==='172,173'
+    && document.activeElement===root.querySelector('.experiment-matrix select')
+    && trialTable().textContent?.includes(execution.items[171]!.run_id!)===true
+    && !trialTable().textContent?.includes(execution.items[173]!.run_id!));
+  click('查看候选 2 的 1 项核对记录');
+  await until('locate peer without submitting',()=>visibleTrials().join()==='175' &&
+    trialTable().textContent?.includes(execution.items[174]!.attempt_id!)===true);
+  if(controlPosts.join()!=='start,start') throw Error('drill down repeated an experiment command');
+  click('清除明细筛选');
+  await until('restore all experiment rows',()=>textIncludes('匹配 180 / 180 项试验'));
   root.querySelector<HTMLElement>('.trial-reviews summary')!.click();
   click('随机抽取未复核项');
   await until('review sample',()=>textIncludes('合成复核回复 <script>1</script>')&&!root.querySelector('.trial-reviews script'));
@@ -4504,6 +4526,7 @@ async function configureDatasets() {
   await until('only constrained trials',()=>root.querySelectorAll('.experiment-matrix table[aria-label="计划试验明细"] tbody tr').length===3);
   click('暂停派发');
   await until('paused',()=>textIncludes('恢复派发') && textIncludes('已重新读取进度'));
+  if(unresolved()) throw Error('stale candidate summary after a progress refresh');
   progressError='business_unavailable';
   click('刷新进度');
   await until('paused experiment offline',()=>!!root.querySelector('.experiment-execution [role=alert]') && !enabled('恢复派发'));

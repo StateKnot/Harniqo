@@ -239,7 +239,7 @@ function TrialExecution({item,task,archive,candidate}:{item:TrialStatus;task:Exp
 
 function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   {progress:ExperimentProgress|undefined;denied:()=>void}|{progress?:never;denied?:never})) {
-  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'retry'|keyof typeof scoreFilters|'missingScore'|FaultPoint|`issue-${TrialIssue}`>('all');
+  const [filter,setFilter]=useState<'all'|'incompatible'|'approval'|'waiting'|'reconciling'|'retry'|keyof typeof scoreFilters|'missingScore'|FaultPoint|`issue-${TrialIssue}`>('all');
   const [page,setPage]=useState(0);
   const [task,setTask]=useState(0);
   const [candidate,setCandidate]=useState(0);
@@ -260,6 +260,17 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     const c=candidates[n-1]!;
     return c.pin?conditionName(c.pin):c.deployment_id;
   };
+  // Use the immutable candidate position. Names can repeat across deployments.
+  const reconciling=new Map<number,number>();
+  for(const item of progress?.items??[]) {
+    if(item.state!=='reconciling') continue;
+    const position=trials[item.ordinal-1]!.candidate;
+    reconciling.set(position,(reconciling.get(position)??0)+1);
+  }
+  function showCandidate(position:number,reason:'reconciling'|'issue-release') {
+    setFilter(reason);setCandidate(position);setTask(0);setRepetition(0);setPage(0);
+    filterControl.current?.focus();
+  }
   const marks=sampleIndex(draft.injections);
   const approval=(t:ExperimentManifest['trials'][number])=>{
     const task=tasks[t.task-1]!;
@@ -274,6 +285,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
   const rows=subset.filter(t=>filter==='all'||(filter in faultLabels?marks.get(t.ordinal)===filter:
     filter.startsWith('issue-')?t.issues.some(issue=>filter==='issue-'+issue):
     filter==='incompatible'?t.issues.length>0:
+    filter==='reconciling'?progress?.items[t.ordinal-1]?.state==='reconciling':
     filter==='missingScore'?progress && missingScore(progress.items[t.ordinal-1]!):
     filter in scoreFilters?progress && hasScore(progress.items[t.ordinal-1]!,scoreFilters[filter as keyof typeof scoreFilters]):
     filter==='retry'?progress?.items[t.ordinal-1]?.retry:filter==='waiting'?progress && waiting(progress.items[t.ordinal-1]!):approval(t)));
@@ -283,6 +295,13 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
     <h4>{dataset.name} · v{dataset.version} · {purposes[draft.purpose]}</h4>
     <p>{tasks.length} 项任务 × {candidates.length} 个候选 × {draft.repetitions} 次重复，共 {trials.length} 项试验</p>
     <p>可执行 {eligible} · 不兼容 {trials.length-eligible} · 要求审批 {trials.filter(approval).length}</p>
+    {reconciling.size>0 && <section aria-label="正在核对的试验">
+      <p>平台正在向执行端核对以下试验的状态。核对期间仍占用并发名额，请勿重复下发。</p>
+      <ul>{[...reconciling].map(([position,count])=><li key={position}>
+        <bdi>{candidateName(position)}</bdi>{' '}
+        <button type="button" onClick={()=>showCandidate(position,'reconciling')}>查看候选 {position} 的 {count} 项核对记录</button>
+      </li>)}</ul>
+    </section>}
     {pluginTrials.length>0 && <p>其中 {pluginTrials.length} 项插件试验各需一个独立实例，派发时检查是否就绪。不会占用当前对话。</p>}
     {!denied && <WorkspaceReadiness plan={plan}/>}
     {pluginTrials.some(t=>progress?.items[t.ordinal-1]?.issue==='ISOLATED_WORKSPACE_UNAVAILABLE') &&
@@ -310,10 +329,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         {draft.rerun_of || denied ? '要更换候选，请新建实验并重新预检。' : '请在上方改选稳定版部署，再点「预检实验」。'}</p>
       <ul>{excluded.map(({number,pin,count})=><li key={number}>
         <bdi>{pin.name}</bdi> · <VersionSummary item={pin}/>{' '}
-        <button type="button" onClick={()=>{
-          setFilter('issue-release');setCandidate(number);setTask(0);setRepetition(0);setPage(0);
-          filterControl.current?.focus();
-        }}>查看候选 {number} 的 {count} 项试验</button>
+        <button type="button" onClick={()=>showCandidate(number,'issue-release')}>查看候选 {number} 的 {count} 项试验</button>
       </li>)}</ul>
     </section>}
     <CandidateConditions pins={candidates.map(c=>c.pin)}/>
@@ -348,6 +364,7 @@ function Matrix({plan,progress,denied}:{plan:ExperimentManifest} & (
         <option value="failedScore">仅评分未通过</option><option value="scoreError">仅评分异常</option>
         <option value="missingScore">运行成功但缺少评分</option></>}
       {progress && <option value="waiting">仅等待派发</option>}
+      {progress && <option value="reconciling">仅核对中</option>}
     </select></label>
     <label>任务<select aria-label="筛选任务" value={task} onChange={e=>{setTask(Number(e.currentTarget.value));setPage(0);}}>
       <option value="0">全部任务</option>
