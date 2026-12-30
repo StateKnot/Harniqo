@@ -1,0 +1,137 @@
+{
+  "dateUTC": "2026-12-30",
+  "tasks": [
+    "M4-01",
+    "M6-01",
+    "M6-02",
+    "M6-05",
+    "M6-06"
+  ],
+  "status": "IMPLEMENTED",
+  "scope": "Installed macOS engineering build with controlled upstream responses on an isolated local site",
+  "desktop": {
+    "sourceCommit": "417b625d15704c990a4348bec888018a3d9b8ca4",
+    "sourceInputHash": "2567a63c32b7c5f9051124880402369c0192a2ef71acad5842066ac3ae5d8eb0",
+    "sourceDirty": false,
+    "asarHash": "57da90aec5548c0d5e62db339a338a5f31ccdc507ac1fe8e822d2e296b64fbfd",
+    "version": "0.1.0",
+    "signing": "ad hoc internal QA"
+  },
+  "installation": "Verified extracted .pkg payload installed in a private directory. Local development signature applied to the QA copy. Application archive hash checked before and after signing.",
+  "fixture": "Temporary coordinator on the repository workbench route and mixed trial fixtures. Fresh run moved dataset publication to the client and checked the saved digest. Application code unchanged.",
+  "environment": {
+    "os": "macOS 26.6.2 arm64",
+    "node": "24.22.1",
+    "database": "PostgreSQL 17 temporary",
+    "login": "HTTP discovery, HTTPS API, temporary Keycloak OIDC with browser PKCE",
+    "execution": "OpenClaw adapter with WebSocket fixture and plugin-mixed-test with HTTP fixture, independent connector and worker slots",
+    "grading": "Local Python exact_text through a restricted grading role with controlled stop receipts"
+  },
+  "scenario": {
+    "example": "Mixed text v1",
+    "expected": "25",
+    "results": [
+      {
+        "harness": "openclaw",
+        "reply": "24",
+        "score": 0,
+        "delivery": "not_passed"
+      },
+      {
+        "harness": "plugin-mixed-test",
+        "reply": "25",
+        "score": 1,
+        "delivery": "verified"
+      }
+    ],
+    "firstAndFinal": {
+      "valid": 2,
+      "passed": 1,
+      "delivered": 1,
+      "planned": 2
+    }
+  },
+  "checks": {
+    "desktopTests": 248,
+    "typescript": true,
+    "electronRenderer": true,
+    "browserLoginEachPhase": true,
+    "launchWithFreshProfiles": {
+      "fresh": true,
+      "existing-v1": false
+    },
+    "distinctTrialRunAttemptAndGradeIds": true,
+    "replyHashesMatchArchives": true,
+    "candidateAndTotalRatesChecked": true
+  },
+  "runs": [
+    {
+      "dataset": "existing-v1",
+      "appLaunches": 3,
+      "db": {
+        "experiments": 1,
+        "commands": 1,
+        "runs": 2,
+        "scored": 2
+      },
+      "desktopRequests": {
+        "datasetPublications": 0,
+        "experimentSaves": 1,
+        "experimentStarts": 1,
+        "reportReads": 1,
+        "archiveReads": 2,
+        "directSubmissions": 0
+      },
+      "receiptSha256": "38c8d3014ab33a05bfe8bba52c7e4344b803a7c1dc132ec60b6b5a867e8c2018",
+      "requestIndexSha256": "11f67d5b02936a993701f1a2c6f54df5f989c1a7103e6582c334d67b4b16f50d",
+      "archiveSha256": [
+        "ac04e8937e2ecba9a97a4a09c886662f81b14c349c66c32db7d069f96659ccad",
+        "90cbc1717f23908f82bbc18a7e486d0fd1a8b281b8eaeee293bd12007e39d267"
+      ],
+      "preBindingWorkerNotices": {
+        "assignment_unavailable": 2,
+        "execution_unavailable": 12
+      }
+    },
+    {
+      "dataset": "fresh",
+      "appLaunches": 3,
+      "db": {
+        "experiments": 1,
+        "commands": 1,
+        "runs": 2,
+        "scored": 2
+      },
+      "desktopRequests": {
+        "datasetPublications": 1,
+        "experimentSaves": 1,
+        "experimentStarts": 1,
+        "reportReads": 1,
+        "archiveReads": 2,
+        "directSubmissions": 0
+      },
+      "receiptSha256": "4b0b8ed78dee4b2ca6677080925c6534515eb0c5c63996ebf949134e1d05c0e7",
+      "requestIndexSha256": "7fe0fbe789f407c55eb1232e22dd2b448be83c66a68083b8004ae6cb0983faba",
+      "archiveSha256": [
+        "28aae5032be0c992f0d33bf3677213f37aa7ce9b64fa0d4872b69a8834cdae00",
+        "1de93afb2a1679fc101612f00694375fc2c6304fee5e7c804ec4d12f7cc9406a"
+      ],
+      "preBindingWorkerNotices": {
+        "assignment_unavailable": 2,
+        "execution_unavailable": 31
+      }
+    }
+  ],
+  "priorFailures": [
+    "A local ad hoc hardened payload failed to load Electron before login. Internal QA signing resolved the launch without changing app.asar or release configuration.",
+    "The initial report check expected a confidential sample identifier. The report now labels the protected position and the drill verifies the displayed position, prompt and archive."
+  ],
+  "excluded": [
+    "Designated server and actual model or provider calls",
+    "Production installer, signing and notarization",
+    "Independent grading VM isolation",
+    "180-trial acceptance",
+    "Windows and Linux installed mixed experiment"
+  ],
+  "followUp": "M6-04. Worker logged repeated unavailability before binding. Both executions recovered. One OpenClaw send and one plugin call per experiment. The worker log does not identify the exact waiting cause."
+}
