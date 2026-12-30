@@ -140,7 +140,7 @@ HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/
 
 ### 管理员登记
 
-1. 按[升级流程](upgrade.md)完成数据库迁移 145，同步升级控制面与 Worker，完成上面的交互部署。核对提供方实际模型、端点、计算资源、网络、参数及权限，按 [ComparisonProfile](runtime-catalog.md#single-task-comparison-profiles-m5-01) 准备 `$profile_file`。插件 v1 只允许 `memory_policy=disabled` 及 `tool_policy={"read_inputs":false,"write_output":"disabled","clarify":false}`。外部服务也必须落实这些限制。无法核实就保留交互用途。
+1. 按[升级流程](upgrade.md)完成数据库迁移 146，同步升级控制面与 Worker，完成上面的交互部署。核对提供方实际模型、端点、计算资源、网络、参数及权限，按 [ComparisonProfile](runtime-catalog.md#single-task-comparison-profiles-m5-01) 准备 `$profile_file`。插件 v1 只允许 `memory_policy=disabled` 及 `tool_policy={"read_inputs":false,"write_output":"disabled","clarify":false}`。外部服务也必须落实这些限制。无法核实就保留交互用途。
 2. 为新实例创建独立私有目录 `$slot`，使用绝对路径。按交互部署的文件布局准备独立服务、可写卷、账本、服务令牌和两张新的连接器与 Worker 证书。使用单独的上游地址和连接器端口。`plugin.json` 与 `$root` 逐字节相同。`seed-input.json` 沿用原账号、项目和配置，只为 `sessionId`、`workspaceId`、`runtimeInstanceId`、`inputSnapshotId` 生成新 UUID。不同地址和证书不能单独证明上游已隔离，需核实实际进程和存储边界。
 3. 在暂停准入期间执行。首次固定交互部署配置后，后续实例可沿用同一份配置。每个新目录只执行一次 `connect`。对该目录跳过交互部署的 seed 导入和 `connect-external`，使用专用登记命令。
 

@@ -176,18 +176,36 @@ export async function verifyComparison(owner:Kysely<unknown>,env:DedicatedEnviro
       try {
         // A healthy text-only slot must not capture a comparison with attachments.
         const spare=await provision.get(root)!();
-        const [textOnly,withFiles]=[worker,spare].sort();
+        const [lower,higher]=[worker,spare].sort();
         await db.query('UPDATE harniqo.run_targets SET accepts_files=false WHERE session_id=ANY($1::uuid[])',[[worker,spare]]);
         assert.deepEqual(await claim(saved.id,root),{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
-        await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[withFiles]);
-        assert.deepEqual(await claim(saved.id,root),{session_id:withFiles});
+        if(root===second.sid) {
+          // The lower UUID is the only file-capable slot. Dispatching text first
+          // must still leave the attachment runnable, including on replay.
+          await db.query('SAVEPOINT text_first');
+          await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[lower]);
+          const text=await claim(another.id,root);
+          const replay=await claim(another.id,root);
+          const file=await claim(saved.id,root);
+          assert.deepEqual([text,replay,file],[{session_id:higher},{session_id:higher},{session_id:lower}]);
+          await db.query('ROLLBACK TO SAVEPOINT text_first');
+        }
+        await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[higher]);
+        assert.deepEqual(await claim(saved.id,root),{session_id:higher});
         // Octop output approval requires files even without input attachments.
         const requiresFiles=root===source.target.sid;
         assert.equal(textPlan.candidates.find(c=>c.session_id===root)!.required_capabilities.includes('files'),requiresFiles);
         assert.deepEqual(await claim(another.id,root),requiresFiles
-          ? {error:'ISOLATED_WORKSPACE_UNAVAILABLE'} : {session_id:textOnly});
+          ? {error:'ISOLATED_WORKSPACE_UNAVAILABLE'} : {session_id:lower});
       } finally { await db.query('ROLLBACK'); }
       await db.query('UPDATE harniqo.run_targets SET accepts_files=true WHERE session_id=$1',[worker]);
+      if(root===second.sid) {
+        await db.query('BEGIN');
+        try {
+          // A plain prompt can still use a file-capable slot when it is the only option.
+          assert.deepEqual(await claim(another.id,root),{session_id:worker});
+        } finally { await db.query('ROLLBACK'); }
+      }
       assert.deepEqual(await claim(saved.id,root),{session_id:worker});
       assert.deepEqual(await claim(saved.id,root),{session_id:worker});
       assert.deepEqual(await claim(another.id,root),{error:'ISOLATED_WORKSPACE_UNAVAILABLE'});
