@@ -22,6 +22,7 @@ export class Transcript extends EventTarget {
   device='';
   scopes=['operator.read','operator.write'];
   version='2026.10.8';
+  createDelayMs=0;
   approvals:Json[]=[];
   decisions:Json[]=[];
   loseDecision=false;
@@ -107,7 +108,8 @@ export class Transcript extends EventTarget {
       case 'sessions.create':
         assert.equal(p.key,key);
         assert.equal(p.model,'harniqo/'+model);
-        response({key,sessionId:this.sessionId});
+        if (this.createDelayMs) setTimeout(()=>response({key,sessionId:this.sessionId}),this.createDelayMs);
+        else response({key,sessionId:this.sessionId});
         break;
       case 'agent.wait':
         assert.deepEqual(p,{runId:this.runId,timeoutMs:0});

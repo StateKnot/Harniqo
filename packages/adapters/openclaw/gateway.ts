@@ -13,6 +13,7 @@ export function digest(input: string | Buffer) {
 const approvalMethods=['tools.catalog','plugin.approval.list','plugin.approval.resolve'] as const;
 const methods = ['sessions.create','chat.send','chat.history','chat.abort'] as const;
 type Method = typeof methods[number] | typeof approvalMethods[number] | 'connect' | 'agent.wait';
+export const OPENCLAW_ATTACH_MS=25_000;
 type Pending = { receive: (frame: Json) => void; reject: () => void };
 type Receive = (event: string, payload: Json) => void;
 export type SocketFactory = (url: string) => WebSocket;
@@ -119,7 +120,7 @@ export class Gateway {
     if (!this.#outputApproval && method.startsWith('plugin.')) throw Error('gateway_scope_denied');
     if (this.#closed || (method==='connect')===this.#live || this.#pending.size>=8) throw Error('gateway_unavailable');
     const id=randomUUID();
-    const timeout=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
+    const timeout=AbortSignal.any([signal,AbortSignal.timeout(method==='sessions.create'?OPENCLAW_ATTACH_MS:8000)]);
     return new Promise((resolve,reject)=>{
       const remove=()=>{
         this.#pending.delete(id);

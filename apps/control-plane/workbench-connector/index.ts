@@ -9,7 +9,7 @@ import {
   HERMES_CONNECTOR_MAX_BYTES, connectorPaths, HermesConnectorError,
   connectorObject, parseAssignmentIdentity, parseConnectorRequest, parseConnectorResponse,
 } from './protocol.ts';
-import type { ConnectorOperation, ConnectorResults } from './protocol.ts';
+import type { ConnectorOperation, ConnectorRequest, ConnectorResults } from './protocol.ts';
 import { HERMES_FILE_PROTOCOL_VERSION } from './file-protocol.ts';
 import { HERMES_EVENT_PROTOCOL_VERSION } from './event-protocol.ts';
 
@@ -78,11 +78,14 @@ export function createHermesConnector(options: HermesConnectorOptions): HermesCo
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 25_000) {
     throw new HermesConnectorError('invalid_configuration');
   }
+  // A cold OpenClaw sessions.create may need the full assignment budget.
+  // The caller's deadline and any explicit connector limit still apply.
+  const attachTimeoutMs = options.harness === 'openclaw' ? options.timeoutMs ?? 25_000 : timeoutMs;
 
-  async function exchange(message: unknown, signal: AbortSignal): Promise<unknown> {
+  async function exchange(message: ConnectorRequest | undefined, signal: AbortSignal): Promise<unknown> {
     const data = message === undefined ? undefined : Buffer.from(JSON.stringify(message));
     if (data && data.length > HERMES_CONNECTOR_MAX_BYTES) throw new HermesConnectorError('invalid_request');
-    const timeout = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(message?.operation === 'attach' ? attachTimeoutMs : timeoutMs);
     const effective = AbortSignal.any([signal, timeout]);
     const transportCode = () => signal.aborted ? 'aborted' : timeout.aborted ? 'timeout' : 'unavailable';
     return new Promise<unknown>((resolve, reject) => {

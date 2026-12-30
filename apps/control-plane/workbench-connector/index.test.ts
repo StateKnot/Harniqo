@@ -3,13 +3,15 @@ import { contractValidator } from '../../../packages/contracts/validation.ts';
 import validLog from '../../../packages/contracts/native-log.generated.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, X509Certificate } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { TLSSocket } from 'node:tls';
 import type { AssignmentIdentity } from '../workbench-execution/index.ts';
+import { OpenClawAdapter } from '../../../packages/adapters/openclaw/adapter.ts';
+import { Transcript, token, model } from '../../runner/hermes-connector/openclaw.fixture.ts';
 import { createHermesConnector, loadHermesConnector } from './index.ts';
 import { HERMES_CONNECTOR_MAX_BYTES, HERMES_CONNECTOR_PATH, parseConnectorRequest, parseConnectorResponse } from './protocol.ts';
 
@@ -149,6 +151,48 @@ test('the mTLS connector drives exact assignment operations and fails closed on 
   const cancelled = new AbortController();
   cancelled.abort();
   await assert.rejects(connector(identity, cancelled.signal), { code: 'aborted' });
+});
+
+test('cold OpenClaw session creation can outlast a normal RPC, but obeys caller and explicit timeouts',async t=>{
+  let attachments=0;
+  const session='agent:main:harniqo-'+randomUUID();
+  const assignment={...identity,nativeSessionId:session};
+  const gateway=new Transcript();
+  gateway.key=session;
+  gateway.createDelayMs=8300;
+  const stateDirectory=await realpath(await mkdtemp(join(directory,'cold-')));
+  const adapter=new OpenClawAdapter({binding:assignment,stateDirectory,origin:'http://127.0.0.1:10016',
+    socket:gateway.create,token,model,timeoutMs:90000});
+  t.after(()=>adapter.close());
+  const server=createServer({ca,cert:serverCert,key:serverKey,requestCert:true,rejectUnauthorized:true},async(req,res)=>{
+    assert.equal(req.url,'/connector/v1/openclaw');
+    const chunks:Buffer[]=[];
+    for await(const chunk of req) chunks.push(chunk as Buffer);
+    const message=parseConnectorRequest(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    assert.ok(message.operation==='open'||message.operation==='attach');
+    const reply=()=>res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+      version:1,assignment:message.assignment,result:message.operation==='open'?{allowed:true}:{nativeSessionId:session},
+    }));
+    if(message.operation==='open') return reply();
+    if(++attachments===1) {
+      try {
+        assert.deepEqual(await adapter.attach(session),{nativeSessionId:session});
+        reply();
+      } catch { res.writeHead(502).end(); }
+    } // Later requests deliberately stall until the caller cancels them.
+  });
+  t.after(async()=>{await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});});
+  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(10084,'127.0.0.1',resolve);});
+  const config={origin,ca,cert:clientCert,key:clientKey,harness:'openclaw' as const};
+  const run=await createHermesConnector(config)(assignment,AbortSignal.timeout(25_000));
+  assert.ok(run);
+  assert.deepEqual(await run.hermes.attach(session),{nativeSessionId:session});
+  assert.equal(attachments,1);
+  assert.equal(gateway.calls.filter(method=>method==='sessions.create').length,1);
+  await assert.rejects(run.hermes.attach(session,undefined,AbortSignal.timeout(100)),{code:'aborted'});
+  const shorter=await createHermesConnector({...config,timeoutMs:250})(assignment,controller.signal);
+  assert.ok(shorter);
+  await assert.rejects(shorter.hermes.attach(session),{code:'timeout'});
 });
 
 test('TLS identity, client authentication and secret files are enforced before a connector grant', async t => {

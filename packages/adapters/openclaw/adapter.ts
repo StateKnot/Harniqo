@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { decideOutput, pendingOutput, prepareApprovals } from './approvals.ts';
 import { HermesAdapterError } from '../hermes/adapter.ts';
 import type { HermesApproval, HermesCompletedRun, HermesNativeEvent, HermesRun, HermesStartInput } from '../hermes/adapter.ts';
-import { digest, Gateway, object, type Json, type SocketFactory } from './gateway.ts';
+import { digest, Gateway, object, OPENCLAW_ATTACH_MS, type Json, type SocketFactory } from './gateway.ts';
 
 type Binding = {
   organizationId:string; projectId:string; principalId:string; workspaceId:string;
@@ -325,7 +325,7 @@ export class OpenClawAdapter {
     return this.#continuity(session,signal,false);
   }
 
-  async attach(nativeSessionId:string,_title?:string,signal=AbortSignal.timeout(8000)) {
+  async attach(nativeSessionId:string,_title?:string,signal=AbortSignal.timeout(OPENCLAW_ATTACH_MS)) {
     const key=keyFor(nativeSessionId);
     const current=this.#device();
     if (current.session===null) {
