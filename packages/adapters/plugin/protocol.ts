@@ -1,9 +1,10 @@
+import {createHash} from 'node:crypto';
 import {isPluginHarness,type PluginId} from '../../client/harness-id.ts';
 
 // A manifest is data. It cannot name an executable, origin, credential or local file.
 export type Manifest = {
   schema:1; id:PluginId; version:string; path:string; health:string;
-  protocol:'json'|'ag-ui'|'dify-stream'|'oao'|'trueforge'|'langgraph'|'letta';
+  protocol:'json'|'process'|'ag-ui'|'dify-stream'|'oao'|'trueforge'|'langgraph'|'letta';
   agentVersionId?:string; wait?:true; assistant?:string; body?:unknown; result?:string; auth?:'bearer'|'x-api-key';
 };
 type RecordValue=Record<string,unknown>;
@@ -28,10 +29,11 @@ function template(v:unknown,vars:RecordValue,depth=0):unknown {
 export function parseManifest(v:unknown):Manifest {
   if (!record(v) || v.schema!==1 || !isPluginHarness(v.id) || typeof v.version!=='string'
     || !/^[0-9]+\.[0-9]+\.[0-9]+$/u.test(v.version) || !endpoint(v.path) || !endpoint(v.health)
-    || !['json','ag-ui','dify-stream','oao','trueforge','langgraph','letta'].includes(String(v.protocol)) || typeof v.protocol!=='string'
+    || !['json','process','ag-ui','dify-stream','oao','trueforge','langgraph','letta'].includes(String(v.protocol)) || typeof v.protocol!=='string'
     || (v.auth!==undefined && v.auth!=='bearer' && v.auth!=='x-api-key')
     || Buffer.byteLength(JSON.stringify(v))>8192) return invalid();
   const custom=v.protocol==='json';
+  if (v.protocol==='process' && (v.path!=='/turns' || v.health!=='/health' || v.auth==='x-api-key')) invalid();
   if (v.protocol==='langgraph' && (typeof v.assistant!=='string' || !/^[a-zA-Z0-9_.-]{1,128}$/u.test(v.assistant))) invalid();
   if (v.wait!==undefined && (!custom || v.wait!==true)) invalid();
   if (v.protocol==='oao' && (typeof v.path!=='string' || !/^\/v1\/projects\/[a-zA-Z0-9-]+\/sessions$/u.test(v.path)
@@ -49,6 +51,7 @@ export function parseManifest(v:unknown):Manifest {
 
 export function payload(m:Manifest,text:string,session:string,run:string) {
   switch(m.protocol) {
+    case 'process': return {driver:m.id.slice('plugin-'.length),prompt:text,session,run};
     case 'json': return template(m.body,{$prompt:text,$session:session,$run:run});
     case 'ag-ui': return {threadId:session,runId:run,state:{},context:[],tools:[],forwardedProps:{},
       messages:[{id:run,role:'user',content:text}]};
@@ -61,7 +64,24 @@ export function payload(m:Manifest,text:string,session:string,run:string) {
 }
 
 const malformed=():never=>{throw Error('invalid_plugin_response');};
+
+// Matches the existing SQLite idempotency check. No prompt is needed to
+// verify a response after the connector has restarted.
+export function turnDigest(session:string,text:string) {
+  return createHash('sha256').update(JSON.stringify(['plugin:'+session,text])).digest('hex');
+}
+
+export function processReceipt(m:Manifest,body:string,run:string,session:string,digest:string):string|null {
+  const v:unknown=JSON.parse(body);
+  if (m.protocol!=='process' || !record(v) || v.driver!==m.id.slice('plugin-'.length)
+    || v.run!==run || v.session!==session || v.digest!==digest) return malformed();
+  if (v.status==='failed' && !Object.hasOwn(v,'output')) return null;
+  if (v.status!=='completed' || typeof v.output!=='string' || !v.output.trim()) return malformed();
+  return v.output;
+}
+
 export function decode(m:Manifest,body:string,run:string,session:string):string {
+  if (m.protocol==='process') return malformed(); // requires the stored input digest
   if (m.protocol==='trueforge' || m.protocol==='ag-ui' || m.protocol==='dify-stream') {
     let text='',done=false,started=false,active:string|undefined;
     let workflow:string|undefined,finished=false;

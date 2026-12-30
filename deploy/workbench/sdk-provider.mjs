@@ -10,14 +10,13 @@ import {provider} from './cli-provider.mjs';
 export function sdkDeployment(id) {
   if (typeof id!=='string' || !/^[a-z][a-z0-9-]*$/u.test(id)) throw Error('invalid_sdk');
   const manifest=parseManifest({
-    schema:1,id:'plugin-'+id,version:'1.0.0',protocol:'json',path:'/turns',health:'/health',
-    body:{driver:id,prompt:'$prompt',run:'$run',session:'$session'},result:'output',
+    schema:1,id:'plugin-'+id,version:'1.1.0',protocol:'process',path:'/turns',health:'/health',
   });
   const entries=Object.entries({py:'python3',mjs:'node'}).map(([extension,runtime])=>
     [runtime,fileURLToPath(new URL('./sdk/run-'+id+'.'+extension,import.meta.url))]
   ).filter(([,file])=>existsSync(file));
   if (entries.length!==1) throw Error('missing_or_ambiguous_sdk');
-  return {manifest,profile:{id,argv:entries[0],stdin:true}};
+  return {manifest,profile:{id,argv:entries[0],stdin:true,foreground:true}};
 }
 
 // Run once before listening. A heartbeat must not repeatedly import an SDK,

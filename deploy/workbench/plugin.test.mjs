@@ -15,7 +15,7 @@ import {connectorPaths} from '../../apps/control-plane/workbench-connector/proto
 import {openHermesConnector} from '../../apps/runner/hermes-connector/index.ts';
 import {externalPlugin} from '../../apps/runner/hermes-connector/external-plugin.ts';
 import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
-import {parseManifest,decode,payload} from '../../packages/adapters/plugin/protocol.ts';
+import {parseManifest,decode,payload,processReceipt,turnDigest} from '../../packages/adapters/plugin/protocol.ts';
 import {manageRuntime} from './runtime-catalog.mjs';
 import {connectPlugin,publish,pluginWorker} from './dedicated-provision.mjs';
 import {invocation,finalReply,provider} from './cli-provider.mjs';
@@ -66,14 +66,19 @@ test('all bundled recipes serialize user data once and read only a terminal answ
         {type:'turn.done',state:{status:'done'}});break;
       case 'letta':body=JSON.stringify({messages:[{message_type:'assistant_message',content:'ok'}]});break;
       case 'langgraph':body=JSON.stringify({messages:[{type:'ai',content:'ok'}]});break;
+      case 'process': {
+        const profile=JSON.parse(await readFile(new URL('./cli-profiles/'+file,import.meta.url)));
+        assert.equal(profile.id,request.driver);
+        const cmd=invocation(profile,prompt);
+        assert.ok(!cmd.args.includes(prompt));
+        assert.ok([cmd.stdin,...cmd.args].some(item=>item.endsWith(prompt)));
+        const digest=turnDigest('s',prompt);
+        body=JSON.stringify({driver:request.driver,session:'s',run:'r',digest,status:'completed',output:'ok'});
+        assert.equal(processReceipt(manifest,body,'r','s',digest),'ok');
+        assert.throws(()=>processReceipt(manifest,body.slice(0,body.length/2),'r','s',digest));
+        continue;
+      }
       case 'json':
-        if (request.driver) {
-          const profile=JSON.parse(await readFile(new URL('./cli-profiles/'+file,import.meta.url)));
-          assert.equal(profile.id,request.driver);
-          const cmd=invocation(profile,prompt);
-          assert.ok(!cmd.args.includes(prompt));
-          assert.ok([cmd.stdin,...cmd.args].some(item=>item.endsWith(prompt)));
-        }
         body=JSON.stringify({text:'ok',output:manifest.id==='plugin-soat'?{content:'ok'}:'ok',choices:[{message:{content:'ok'}}]});break;
     }
     assert.equal(decode(manifest,body,'r','s'),'ok');
@@ -240,6 +245,139 @@ test('secret echo fails closed and an ambiguous upstream reply cannot authorize 
   } finally {await a.close();}
 });
 
+async function processFixture(t,foreground=true) {
+  const root=await fixture(t),token=randomUUID(),entry=join(root,'test-turn.mjs');
+  await writeFile(entry,`
+    import {appendFileSync,existsSync,readFileSync} from 'node:fs';
+    import {setTimeout as delay} from 'node:timers/promises';
+    const text=readFileSync(0,'utf8');
+    appendFileSync(import.meta.dirname+'/calls','1');
+    if (text==='fail') { console.log('incomplete');process.exit(7); }
+    if (text==='hold') {
+      for(let i=0;i<400 && !existsSync(import.meta.dirname+'/release');i++) await delay(20);
+    }
+    console.log('done');
+  `);
+  const {manifest}=sdkDeployment('langgraph');
+  const service=provider({id:'langgraph',argv:['node',entry],stdin:true,foreground},token);
+  await new Promise((resolve,reject)=>service.once('error',reject).listen(10082,'127.0.0.1',resolve));
+  t.after(()=>service.close());
+  const opts={manifest,token,origin:'http://127.0.0.1:10082',stateDirectory:root,
+    sessionId:randomUUID(),sensitive:s=>s.includes(token)};
+  const calls=()=>readFile(join(root,'calls'),'utf8').catch(e=>{if(e.code==='ENOENT') return '';throw e;});
+  return {opts,service,calls,release:()=>writeFile(join(root,'release'),'')};
+}
+
+test('process provider reports a closed failed child and accepts the next instruction',async t=>{
+  const {opts,calls}=await processFixture(t);
+  const a=new PluginAdapter(opts),nativeSessionId=a.nativeSessionId;
+  try {
+    const attemptId=randomUUID();
+    const {nativeRunId}=await a.start({nativeSessionId,idempotencyKey:attemptId,text:'fail'});
+    assert.deepEqual(await inspect(a,nativeRunId,nativeSessionId),{nativeRunId,nativeSessionId,status:'failed'});
+    assert.deepEqual(await externalPlugin(a).confirmTerminal({nativeSessionId,attemptId},nativeRunId,AbortSignal.timeout(1000)),
+      {nativeRunId,writerExited:true});
+    const next=await a.start({nativeSessionId,idempotencyKey:randomUUID(),text:'next'});
+    assert.equal((await inspect(a,next.nativeRunId,nativeSessionId)).output,'done');
+    assert.equal(await calls(),'11');
+  } finally {await a.close();}
+});
+
+test('process provider restores a lost response after connector restart without resending the prompt',async t=>{
+  const {opts,calls,release,service}=await processFixture(t);
+  const requests=[];
+  service.on('request',req=>requests.push(req.method+' '+req.url));
+  let a=new PluginAdapter(opts);
+  const nativeSessionId=a.nativeSessionId,attemptId=randomUUID();
+  const input={nativeSessionId,idempotencyKey:attemptId,text:'hold'};
+  try {
+    const {nativeRunId}=await a.start(input);
+    for(let i=0;i<100 && !await calls();i++) await delay(20);
+    assert.equal(await calls(),'1');
+    await a.close();
+    a=new PluginAdapter(opts);
+    assert.equal((await a.start(input)).replayed,true);
+    assert.equal(await a.recoverStart(nativeSessionId,attemptId,AbortSignal.timeout(1000)),nativeRunId);
+    assert.equal(await externalPlugin(a).requestStop({nativeSessionId,attemptId},nativeRunId,AbortSignal.timeout(1000)),null);
+    await assert.rejects(a.start({...input,idempotencyKey:randomUUID()}),/unavailable/);
+    await release();
+    let recovered=await a.inspect(nativeRunId,nativeSessionId);
+    for(let i=0;i<100 && recovered.status==='unknown';i++) {
+      await delay(20);
+      recovered=await a.inspect(nativeRunId,nativeSessionId);
+    }
+    assert.deepEqual(recovered,{nativeSessionId,nativeRunId,status:'completed',output:'done'});
+    const before=requests.length;
+    await a.close();
+    a=new PluginAdapter(opts);
+    assert.equal(await a.readReply(recovered),'done');
+    assert.equal(requests.length,before);
+    assert.equal(requests.filter(v=>v==='POST /turns').length,1);
+    assert.equal(await calls(),'1');
+    const headers={authorization:'Bearer '+opts.token,'idempotency-key':nativeRunId,
+      'x-harniqo-session':opts.sessionId,'x-harniqo-digest':turnDigest(opts.sessionId,input.text)};
+    for(const [key,value] of Object.entries(headers)) {
+      const res=await fetch(opts.origin+'/turns',{headers:{...headers,[key]:value+'0'}});
+      assert.equal(res.status,key==='authorization'?401:404);
+      assert.deepEqual(await res.json(),{});
+    }
+    const submit=prompt=>fetch(opts.origin+'/turns',{method:'POST',headers,
+      body:JSON.stringify(payload(opts.manifest,prompt,opts.sessionId,nativeRunId))});
+    assert.equal((await (await submit(input.text)).json()).output,'done');
+    assert.equal((await submit('other prompt')).status,409);
+    assert.equal(await calls(),'1');
+  } finally {await release();await a.close();}
+});
+
+test('process provider denies wrong driver before sending any text and never treats a daemon disconnect as failure',async t=>{
+  const {opts,calls}=await processFixture(t,false);
+  const wrong=new PluginAdapter({...opts,stateDirectory:await fixture(t),manifest:sdkDeployment('ag2').manifest});
+  try {
+    assert.equal(await wrong.ready(AbortSignal.timeout(2000)),false);
+    const {nativeRunId}=await wrong.start({nativeSessionId:wrong.nativeSessionId,idempotencyKey:randomUUID(),text:'private'});
+    assert.equal((await inspect(wrong,nativeRunId,wrong.nativeSessionId)).status,'failed');
+    assert.equal(await calls(),'');
+  } finally {await wrong.close();}
+  const a=new PluginAdapter(opts),nativeSessionId=a.nativeSessionId,attemptId=randomUUID();
+  try {
+    const {nativeRunId}=await a.start({nativeSessionId,idempotencyKey:attemptId,text:'fail'});
+    assert.equal((await inspect(a,nativeRunId,nativeSessionId)).status,'unknown');
+    assert.equal(await a.ready(AbortSignal.timeout(1000)),false);
+    assert.equal(await externalPlugin(a).confirmTerminal({nativeSessionId,attemptId},nativeRunId,AbortSignal.timeout(1000)),null);
+    const post=run=>fetch(opts.origin+'/turns',{method:'POST',headers:{
+      authorization:'Bearer '+opts.token,'idempotency-key':run},
+      body:JSON.stringify(payload(opts.manifest,'fail',opts.sessionId,run))});
+    assert.equal((await post(nativeRunId)).status,202);
+    assert.equal((await post('run_'+randomUUID().replaceAll('-',''))).status,429);
+    assert.equal(await calls(),'1');
+  } finally {await a.close();}
+});
+
+test('process provider ignores mismatched or missing receipts and filters recovered output',async t=>{
+  const token=randomUUID(),session=randomUUID(),manifest=sdkDeployment('langgraph').manifest;
+  const input={nativeSessionId:'plugin:'+session,idempotencyKey:randomUUID(),text:'question'};
+  const {nativeSessionId}=input;
+  let patch={run:'wrong'},posts=0;
+  const origin=await serve(t,(req,res)=>{
+    if (req.url==='/health') return res.end(JSON.stringify({protocol:'process-v1',driver:'langgraph'}));
+    if (req.method==='POST') {posts++;res.writeHead(502);return res.end();}
+    if (!patch) {res.writeHead(404);return res.end();}
+    res.end(JSON.stringify({driver:'langgraph',run:req.headers['idempotency-key'],session,
+      digest:turnDigest(session,input.text),status:'completed',output:'answer',...patch}));
+  },10082);
+  const a=new PluginAdapter({token,origin,manifest,sessionId:session,stateDirectory:await fixture(t),sensitive:s=>s.includes(token)});
+  try {
+    const {nativeRunId}=await a.start(input);
+    assert.equal((await inspect(a,nativeRunId,nativeSessionId)).status,'unknown');
+    for(patch of [null,{driver:'ag2'},{session:randomUUID()},{digest:'wrong'},{status:'failed'},{status:'running'}]) {
+      assert.equal((await a.inspect(nativeRunId,nativeSessionId)).status,'unknown');
+    }
+    patch={output:token};
+    assert.deepEqual(await a.inspect(nativeRunId,nativeSessionId),{nativeSessionId,nativeRunId,status:'failed'});
+    assert.equal(posts,1);
+  } finally {await a.close();}
+});
+
 test('OAO polls a single durable run, validates the cursor and reads the final assistant message',async t=>{
   const root=await fixture(t),token=randomUUID(),id=randomUUID(),project=randomUUID();
   let posts=0,reads=0;
@@ -343,7 +481,9 @@ test('provider-owned SDKs generate matching manifests and preserve stdin verbati
     const cmd=invocation(profile,request.prompt);
     assert.equal(cmd.stdin,prompt);
     assert.equal(cmd.args.length,1);
-    assert.equal(decode(manifest,'{"output":"done"}','r','s'),'done');
+    const digest=turnDigest('s',prompt);
+    assert.equal(processReceipt(manifest,JSON.stringify({driver:id,session:'s',run:'r',digest,status:'completed',output:'done'}),
+      'r','s',digest),'done');
   }
   for (const id of ['../cli-provider','missing-sdk','aider.py','copaw/../pi','']) {
     assert.throws(()=>sdkDeployment(id));

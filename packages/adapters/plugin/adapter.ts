@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import type {HermesStartInput,HermesRun,HermesCompletedRun} from '../hermes/adapter.ts';
-import {decode,parseManifest,payload,type Manifest} from './protocol.ts';
+import {decode,parseManifest,payload,processReceipt,turnDigest,type Manifest} from './protocol.ts';
 
 type Options={
   manifest:unknown; origin:string; sessionId:string; token:string; stateDirectory:string;
@@ -68,11 +68,22 @@ export class PluginAdapter {
     const {token}=this.#opts;
     return this.manifest.auth==='x-api-key'?{'x-api-key':token}:{authorization:'Bearer '+token};
   }
+  #occupied() {
+    return this.#shutdown.signal.aborted ||
+      !!this.#db.prepare("SELECT 1 FROM turns WHERE status IN ('running','unknown')").get();
+  }
   async ready(signal:AbortSignal) {
+    return !this.#occupied() && await this.#probe(signal) && !this.#occupied();
+  }
+  async #probe(signal:AbortSignal) {
     try {
       const r=await fetch(this.#opts.origin+this.manifest.health,{signal,redirect:'error',headers:this.#headers()});
+      if (this.manifest.protocol==='process' && r.status===200) {
+        const info=JSON.parse(await boundedBody(r));
+        return info.protocol==='process-v1' && info.driver===this.manifest.id.slice('plugin-'.length);
+      }
       await r.body?.cancel();
-      return r.ok;
+      return this.manifest.protocol!=='process' && r.ok;
     } catch { return false; }
   }
   #row(id:string,session:string) {
@@ -88,17 +99,16 @@ export class PluginAdapter {
     signal?.throwIfAborted();
     const nativeRunId=idFor(input.idempotencyKey);
     const row=this.#row(nativeRunId,input.nativeSessionId);
-    const hash=digest([input.nativeSessionId,input.text]);
+    const hash=turnDigest(this.#opts.sessionId,input.text);
     if (row) {
       if (row.digest!==hash) throw Error('plugin_start_conflict');
       return {nativeRunId,replayed:true};
     }
-    if (this.#shutdown.signal.aborted || !input.text.trim() || Buffer.byteLength(input.text)>65536
-      || this.#db.prepare("SELECT 1 FROM turns WHERE status IN ('running','unknown')").get()) throw Error('plugin_unavailable');
+    if (this.#occupied() || !input.text.trim() || Buffer.byteLength(input.text)>65536) throw Error('plugin_unavailable');
     const body=JSON.stringify(payload(this.manifest,input.text,this.#opts.sessionId,nativeRunId));
     if (Buffer.byteLength(body)>131072) throw Error('plugin_input_too_large');
     this.#db.prepare("INSERT INTO turns VALUES (?,?,'running',NULL)").run(nativeRunId,hash);
-    const job=this.#submit(nativeRunId,body);
+    const job=this.#submit(nativeRunId,body,hash);
     this.#active.add(job);
     void job.catch(()=>this.#shutdown.abort()).finally(()=>this.#active.delete(job));
     return {nativeRunId,replayed:false};
@@ -139,25 +149,50 @@ export class PluginAdapter {
     }
     throw Error('oao_page_limit');
   }
-  async #submit(id:string,body:string) {
-    let status='unknown', output:string|null=null;
+  #finish(id:string,answer:string|null) {
+    const valid=answer!==null && Buffer.byteLength(answer)<=65536 && !this.#opts.sensitive(answer);
+    this.#db.prepare("UPDATE turns SET status=?,output=? WHERE id=? AND status IN ('running','unknown')")
+      .run(valid?'completed':'failed',valid?answer:null,id);
+  }
+  async #submit(id:string,body:string,hash:string) {
+    let status='unknown';
     try {
       const signal=AbortSignal.any([this.#shutdown.signal,AbortSignal.timeout(120000)]);
+      const processTurn=this.manifest.protocol==='process';
+      // A changed port binding must not receive this deployment's prompt.
+      if (processTurn && !await this.#probe(AbortSignal.any([signal,AbortSignal.timeout(5000)]))) {
+        return this.#finish(id,null);
+      }
       const r=await fetch(this.#opts.origin+this.manifest.path+(this.manifest.wait?'?wait=true':''),{
         method:'POST',body,redirect:'error',signal,
         headers:{...this.#headers(),'content-type':'application/json','idempotency-key':id,
           accept:['ag-ui','dify-stream','trueforge'].includes(this.manifest.protocol)?'text/event-stream':'application/json'},
       });
-      if (!r.ok || (r.status===202 && this.manifest.protocol!=='oao')) {
+      if (processTurn) {
+        if (r.status===200) return this.#finish(id,processReceipt(this.manifest,await boundedBody(r),id,this.#opts.sessionId,hash));
+        await r.body?.cancel();
+      } else if (!r.ok || (r.status===202 && this.manifest.protocol!=='oao')) {
         await r.body?.cancel();
         if ([400,401,403,404,405,413,415,422,429].includes(r.status)) status='failed';
       } else {
         const answer=this.manifest.protocol==='oao'?await this.#oao(r,signal):decode(this.manifest,await boundedBody(r),id,this.#opts.sessionId);
-        if (Buffer.byteLength(answer)>65536 || this.#opts.sensitive(answer)) status='failed';
-        else {status='completed';output=answer;}
+        return this.#finish(id,answer);
       }
     } catch(error) { if ((error as Error).message==='oao_terminal_failure') status='failed'; }
-    this.#db.prepare('UPDATE turns SET status=?,output=? WHERE id=?').run(status,output,id);
+    this.#db.prepare("UPDATE turns SET status=? WHERE id=? AND status='running'").run(status,id);
+  }
+  async #recover(row:Row,signal?:AbortSignal) {
+    const {sessionId,origin}=this.#opts;
+    const deadline=AbortSignal.any([this.#shutdown.signal,AbortSignal.timeout(3000),...(signal?[signal]:[])]);
+    let answer:string|null;
+    try {
+      const r=await fetch(origin+this.manifest.path,{redirect:'error',signal:deadline,cache:'no-store',
+        headers:{...this.#headers(),'idempotency-key':row.id,'x-harniqo-session':sessionId,'x-harniqo-digest':row.digest}});
+      if (r.status!==200) {await r.body?.cancel();return;}
+      answer=processReceipt(this.manifest,await boundedBody(r),row.id,sessionId,row.digest);
+    } catch { return; } // A failed lookup proves neither failure nor termination.
+    deadline.throwIfAborted();
+    this.#finish(row.id,answer);
   }
   async recoverStart(session:string,attempt:string,signal:AbortSignal) {
     signal.throwIfAborted();
@@ -165,8 +200,14 @@ export class PluginAdapter {
   }
   async inspect(nativeRunId:string,nativeSessionId:string,signal?:AbortSignal):Promise<HermesRun> {
     signal?.throwIfAborted();
-    const row=this.#row(nativeRunId,nativeSessionId);
+    let row=this.#row(nativeRunId,nativeSessionId);
     if (!row) throw Error('unknown_plugin_attempt');
+    if (row.status==='unknown' && this.manifest.protocol==='process') {
+      await this.#recover(row,signal);
+      this.#shutdown.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      row=this.#row(nativeRunId,nativeSessionId)!;
+    }
     return row.status==='completed'?{nativeSessionId,nativeRunId,status:'completed',output:row.output!}
       :{nativeSessionId,nativeRunId,status:row.status};
   }

@@ -9,6 +9,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createServer as http} from 'node:http';
 import {createServer as relay,type Server} from 'node:net';
 import {join,resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {OpenClawAdapter} from '../../../packages/adapters/openclaw/adapter.ts';
 import {PluginAdapter} from '../../../packages/adapters/plugin/adapter.ts';
@@ -81,9 +82,13 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
     return dir;
   };
   const claw=await state(native),graph=await state(plugin);
+  const home=join(env.temp,'sdk-home');
+  await mkdir(home,{mode:0o700});
   const token=randomUUID(),apiKey=randomUUID(),file=join(env.temp,'provider-token');
   await writeFile(file,token,{mode:0o600,flag:'wx'});
   const requests:boolean[]=[];
+  const interrupted=Promise.withResolvers<never>();
+  let pending:string|undefined;
   const provider=http(async(req,res)=>{
     const chunks:Buffer[]=[];
     for await(const chunk of req) chunks.push(chunk);
@@ -93,6 +98,18 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       req.headers.authorization==='Bearer '+apiKey && input.model===model &&
       last?.role==='user' && last.content===prompt;
     requests.push(matched);
+    if(matched && requests.length===1) {
+      // The SDK has received the instruction, but cannot have an answer yet.
+      // Discard the live POST and reopen the mTLS connector over its old ledgers.
+      try {
+        await second.close();
+        await lg.close();
+        pending=onlyTurn('unknown');
+        lg=adapter();
+        second=connector();
+        await listen(second.server,10093);
+      } catch (error) { interrupted.reject(error);res.destroy();return; }
+    }
     res.writeHead(matched?200:400,{'content-type':'application/json'});
     res.end(JSON.stringify({object:'chat.completion',id:'chatcmpl-1',model,created:Math.floor(Date.now()/1000),
       choices:[{index:0,message:{role:'assistant',content:'25'},finish_reason:'stop'}],
@@ -111,8 +128,19 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       };
       return ws;
     }});
-  const lg=new PluginAdapter({manifest,origin:'http://127.0.0.1:10092',token,stateDirectory:graph,
+  function onlyTurn(status:string) {
+    const db=new DatabaseSync(join(graph,'plugin.sqlite'),{readOnly:true});
+    try {
+      const rows=db.prepare('SELECT id,status FROM turns').all();
+      assert.equal(rows.length,1);
+      assert.equal(rows[0]!.status,status);
+      assert.equal(typeof rows[0]!.id,'string');
+      return String(rows[0]!.id);
+    } finally {db.close();}
+  }
+  const adapter=()=>new PluginAdapter({manifest,origin:'http://127.0.0.1:10092',token,stateDirectory:graph,
     sensitive:value=>value.includes(token)||value.includes(apiKey),sessionId:plugin.sid});
+  let lg=adapter();
   const cert=await readFile(env.certPath),key=await readFile(env.keyPath);
   const tls={cert,key,ca:cert},controllerFingerprint256=new X509Certificate(cert).fingerprint256;
   const grant=async()=>({expiresAt:Date.now()+30000});
@@ -129,8 +157,9 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       hasNativeSession:(identity,signal)=>oc.hasNativeSession(identity.nativeSessionId,signal),
       confirmTerminal:terminal,requestStop:(identity,id,signal,natural)=>
         natural ? terminal(identity,id,signal) : Promise.resolve(null)}});
-  const second=openHermesConnector({tls,controllerFingerprint256,binding:plugin.b,stateDirectory:graph,harness:'plugin-langgraph',
+  const connector=()=>openHermesConnector({tls,controllerFingerprint256,binding:plugin.b,stateDirectory:graph,harness:'plugin-langgraph',
     hermes:lg,authority:externalPlugin(lg)});
+  let second=connector();
   const config=join(env.temp,'programs-worker.json');
   const workerTarget=(slot:Target,harness:string,port:number)=>({binding:slot.b,harness,
     origin:'https://127.0.0.1:'+port,caFile:env.certPath,certFile:env.certPath,keyFile:env.keyPath});
@@ -141,7 +170,7 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
     await listen(bridge,10071);
     await listen(provider,10072);
     const child=spawn(process.execPath,[resolve('deploy/workbench/sdk-provider.mjs'),'langgraph',file,'10092'],
-      {cwd:graph,env:{PATH:sdk+':'+process.env.PATH,HOME:graph,TMPDIR:graph,LANG:'en_US.UTF-8',PYTHONDONTWRITEBYTECODE:'1',
+      {cwd:home,env:{PATH:sdk+':'+process.env.PATH,HOME:home,TMPDIR:home,LANG:'en_US.UTF-8',PYTHONDONTWRITEBYTECODE:'1',
         OPENAI_MODEL_NAME:model,OPENAI_API_KEY:apiKey,OPENAI_BASE_URL:'http://127.0.0.1:10072/v1',
         NO_PROXY:'127.0.0.1,localhost',LANGSMITH_TRACING:'false'},stdio:'ignore'});
     try {
@@ -151,14 +180,28 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
         await delay(150);
       }
       assert.equal(requests.length,0);
-      assert.ok(await oc.ready(AbortSignal.timeout(10000)),'OpenClaw did not pass its native handshake');
+      // The container's HTTP health route can come up before the WebSocket
+      // challenge. Only retry the cold handshake, never create or send.
+      for(let attempt=1;;attempt++) {
+        try {
+          assert.ok(await oc.ready(AbortSignal.timeout(10000)),'OpenClaw did not pass its native handshake');
+          break;
+        } catch (error) {
+          if(attempt>=4 || !(error instanceof Error) ||
+            !['gateway_closed','gateway_request_unconfirmed'].includes(error.message)) throw error;
+          await delay(500);
+        }
+      }
       await listen(first.server,10079);
       await listen(second.server,10093);
       worker=await loadHermesWorker(config,env.workerDatabase);
-      await run();
+      await Promise.race([run(),interrupted.promise]);
       assert.equal(calls.filter(c=>c==='sessions.create').length,1);
       assert.equal(calls.filter(c=>c==='chat.send').length,1);
       assert.deepEqual(requests,[true]);
+      assert.ok(pending);
+      assert.equal(onlyTurn('completed'),pending);
+      return {connector:'plugin-langgraph',states:['unknown','completed'],sameTurn:true,modelRequests:requests.length};
     } finally {
       await worker?.stop();
       if(child.exitCode===null && child.signalCode===null) {

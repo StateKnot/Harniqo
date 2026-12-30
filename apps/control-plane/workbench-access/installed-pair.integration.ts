@@ -60,6 +60,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
   const count=(suffix:string)=>posts.filter(path=>path.endsWith(suffix)).length;
   let roots:[Target,Target],plan:Plan;
   const phases:string[]=[];
+  let recovery:Awaited<ReturnType<typeof drivePrograms>>|undefined;
   const launch=async(step:'save'|Step)=>{
     console.info('mixed phase '+step);
     const phase=step==='shortage'?'start':step;
@@ -123,7 +124,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     await verifyPluginTrials(owner,env,runnerUrl,{
       plugin:'plugin-langgraph',manifestSha:hash(JSON.stringify(manifest)),
       save:async(a,b)=>{roots=[a,b];await launch('save');return plan;},
-      launch,execute:(a,b,prompt,run)=>drivePrograms(env,manifest,a,b,prompt,run),
+      launch,execute:async(a,b,prompt,run)=>{recovery=await drivePrograms(env,manifest,a,b,prompt,run);},
     });
     assert.deepEqual(phases,['save','shortage','start','read']);
     assert.equal(count('/datasets'),1);
@@ -131,7 +132,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     assert.equal(count('/runs'),0);
     assert.equal(archives,2);
     await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({
-      revision,...evidence,phases,commands:count('/execution'),archives,
+      revision,...evidence,phases,commands:count('/execution'),archives,recovery,
       programs:['openclaw','plugin-langgraph'],model:'scripted-local',matched:[1,1],passed:[false,true],compared:true,
     })+'\n',{mode:0o600,flag:'wx'});
   } finally {

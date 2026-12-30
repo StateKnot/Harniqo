@@ -6,6 +6,7 @@ import {createServer} from 'node:http';
 import {accessSync,constants,readFileSync,statSync} from 'node:fs';
 import {delimiter,join} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
+import {turnDigest} from '../../packages/adapters/plugin/protocol.ts';
 import {privateFile} from '../qualification/openclaw/entrypoint.mjs';
 
 // Check the sandbox's installed command without starting a turn. Never run
@@ -63,6 +64,8 @@ export function finalReply(profile,stdout) {
   return parts.join('').trim();
 }
 
+class ClosedTurnError extends Error {}
+
 export async function execute(profile,prompt) {
   const {file,args,stdin}=invocation(profile,prompt);
   return new Promise((resolve,reject)=>{
@@ -78,13 +81,18 @@ export async function execute(profile,prompt) {
       if (size>limit) child.kill('SIGKILL');
       else chunks.push(data);
     });
-    child.once('close',code=>{
+    child.once('close',(code,signal)=>{
       try {
         if (code!==0 || size>limit) throw Error('invalid_cli_result');
-        const output=finalReply(profile,Buffer.concat(chunks).toString('utf8'));
+        const output=finalReply(profile,new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
         if (Buffer.byteLength(output)>65536 || output.includes('\x1b')) throw Error('invalid_cli_result');
         resolve(output);
-      } catch { reject(Error('invalid_cli_result')); }
+      } catch {
+        // A daemon client can disconnect while the agent is still running.
+        // Only a foreground owner with a normal exit can attest to failure.
+        reject(profile.foreground===true && code!==null && signal===null
+          ? new ClosedTurnError('invalid_cli_result') : Error('invalid_cli_result'));
+      }
     });
   });
 }
@@ -94,7 +102,11 @@ export function provider(profile,token,dispatch=execute) {
   const expected=Buffer.from('Bearer '+token);
   const command=invocation(profile,'check');
   if (dispatch===execute) checkCommand(command);
-  let busy=false;
+  // Each provider is dedicated to one connector with one outstanding turn.
+  // Keep its last reply until the next admission. Never store the prompt or
+  // put results in the workspace controlled by the child.
+  let last;
+  const unresolved=()=>last?.status==='running' || last?.status==='unknown';
   const server=createServer(async(req,res)=>{
     const send=(status,data={})=>{
       res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});
@@ -102,7 +114,12 @@ export function provider(profile,token,dispatch=execute) {
     };
     const auth=Buffer.from(req.headers.authorization??'');
     if (auth.length!==expected.length || !timingSafeEqual(auth,expected)) return send(401);
-    if (req.method==='GET' && req.url==='/health') return send(busy?503:200);
+    if (req.method==='GET' && req.url==='/health') return send(unresolved()?503:200,{protocol:'process-v1',driver:profile.id});
+    if (req.method==='GET' && req.url==='/turns') {
+      if (!last || last.run!==req.headers['idempotency-key'] || last.session!==req.headers['x-harniqo-session']
+        || last.digest!==req.headers['x-harniqo-digest']) return send(404);
+      return unresolved()?send(202):send(200,last);
+    }
     if (req.method!=='POST' || req.url!=='/turns') return send(404);
     let body;
     try {
@@ -114,17 +131,31 @@ export function provider(profile,token,dispatch=execute) {
       body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (Object.keys(body).sort().join(',')!=='driver,prompt,run,session' || body.driver!==profile.id
         || !/^run_[a-f0-9]{32}$/u.test(body.run) || body.run!==req.headers['idempotency-key']
-        || !/^[a-f0-9-]{36}$/u.test(body.session)) return send(400);
+        || typeof body.session!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(body.session)) return send(400);
       invocation(profile,body.prompt);
     } catch {return send(400);}
-    if (busy) return send(429);
-    busy=true;
+    const {driver,run,session}=body;
+    const digest=turnDigest(session,body.prompt);
+    if (last?.run===run) {
+      if (last.session!==session || last.digest!==digest) return send(409);
+      return unresolved()?send(202):send(200,last);
+    }
+    if (unresolved()) return send(429);
+    last={driver,run,session,digest,status:'running'};
     try {
       const output=await dispatch(profile,body.prompt);
-      if (output.includes(token)) throw Error('sensitive');
-      send(200,{output});
-    } catch {send(502);}
-    finally {busy=false;}
+      if (output.includes(token) || (process.env.OPENAI_API_KEY && output.includes(process.env.OPENAI_API_KEY))) {
+        throw new ClosedTurnError('sensitive');
+      }
+      last={...last,status:'completed',output};
+    } catch (e) {
+      if (!(e instanceof ClosedTurnError)) {
+        last.status='unknown';
+        return send(502);
+      }
+      last.status='failed';
+    }
+    send(200,last);
   });
   server.requestTimeout=15000;
   return server;

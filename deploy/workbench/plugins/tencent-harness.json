@@ -1,15 +1,8 @@
 {
   "schema": 1,
   "id": "plugin-tencent-harness",
-  "version": "1.0.0",
-  "protocol": "json",
+  "version": "1.1.0",
+  "protocol": "process",
   "path": "/turns",
-  "health": "/health",
-  "body": {
-    "prompt": "$prompt",
-    "run": "$run",
-    "session": "$session",
-    "driver": "tencent-harness"
-  },
-  "result": "output"
+  "health": "/health"
 }
