@@ -5,10 +5,7 @@ import os
 import sys
 
 
-def serve(turn):
-    prompt = sys.stdin.read()
-    if not prompt.strip():
-        raise ValueError("empty_prompt")
+def serve(load_turn):
     model = os.environ["OPENAI_MODEL_NAME"]
     base = os.environ["OPENAI_BASE_URL"]
     key = os.environ["OPENAI_API_KEY"]
@@ -19,6 +16,14 @@ def serve(turn):
     # through shutdown, including after the returned coroutine has completed.
     reply = sys.stdout
     sys.stdout = sys.stderr
+    turn = load_turn()
+    if not callable(turn):
+        raise ValueError("invalid_provider_entrypoint")
+    if sys.argv[1:] == ["--check"]:
+        return
+    prompt = sys.stdin.read()
+    if not prompt.strip():
+        raise ValueError("empty_prompt")
     text = turn(prompt, model, base, key)
     if inspect.isawaitable(text):
         text = asyncio.run(text)

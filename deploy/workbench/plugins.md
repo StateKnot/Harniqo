@@ -73,7 +73,9 @@ node "$repo/deploy/workbench/sdk-provider.mjs" openhands --manifest > "$root/plu
 node "$repo/deploy/workbench/sdk-provider.mjs" openhands /run/harniqo/provider-token 10082
 ```
 
-提供方只在回环地址监听，部署配置的 `nativeOrigin` 为 `http://127.0.0.1:10082`。健康检查验证提供方可接收请求。模型权限、依赖安装与实际输出仍需发指令验证。每次调用启动新进程，提供方负责工作区清理、限制出网和回收子进程。部署 ID 不允许从客户端选择任意脚本。
+提供方只在回环地址监听，部署配置的 `nativeOrigin` 为 `http://127.0.0.1:10082`。启动前检查模型配置是否齐全、端点是否使用 HTTP 或 HTTPS，再导入 Python 或 Mastra 入口实际使用的 SDK。Letta Code 检查可执行文件。启动检查不发送指令，最长等待 60 秒，失败时不监听。生成清单无需安装 SDK。
+
+出现 `invalid_provider_configuration` 时核对三个模型环境变量。出现 `provider_sdk_unavailable` 时在提供方沙箱核对解释器、依赖版本、导入项和启动时间，修复后重启。心跳只读服务忙闲状态。实际登录、模型权限和回复仍需单独验证。每次调用启动新进程，提供方负责工作区清理、限制出网和回收子进程。客户端不能选择任意脚本。
 
 ## 从现有服务注册一个部署
 
@@ -161,6 +163,8 @@ node deploy/workbench/plugin.mjs publish "$slot" "$targets"
 登记同一实例可安全重试。已分配的工作区即使失败也不会重新进入可选池。新试验需要新实例。独立评分仍需配置[评分 Runner](README.md#independent-grading)。在桌面端打开 **查看项目实验 → 查看实验报告 → 查看试验 → 指令与回复**，核对部署、执行结果、主评分和交付状态。运行成功仅表示收到终态回复。
 
 ## 进程型提供方
+
+启动检查在监听前确认程序在提供方的 `PATH` 中可执行，否则报 `missing_provider_program`。对于 Node 和 Python 入口，还需要确认受信脚本存在且可读，否则报 `missing_provider_entrypoint`。修复后重启提供方。检查不会运行 CLI、确认登录或验证模型权限。
 
 仅在提供方预先隔离的非 root 沙箱中运行 [cli-provider.mjs](cli-provider.mjs)。每个部署单独分配工作目录、资源限额、网络出口和最小工具权限，连接器需能访问其回环服务。不要把项目源码、控制面目录或主机容器套接字挂到 Agent 的可写工作区。提供方负责隔离和进程回收。Harniqo 不会替外部服务创建沙箱。每次进程退出时标准输出必须只有答案，进度写到标准错误。
 

@@ -18,7 +18,8 @@ import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
 import {parseManifest,decode,payload} from '../../packages/adapters/plugin/protocol.ts';
 import {manageRuntime} from './runtime-catalog.mjs';
 import {connectPlugin,publish,pluginWorker} from './dedicated-provision.mjs';
-import {invocation,finalReply} from './cli-provider.mjs';
+import {invocation,finalReply,provider} from './cli-provider.mjs';
+import {sdkDeployment,checkSdk} from './sdk-provider.mjs';
 
 const custom={schema:1,id:'plugin-lab-new',version:'1.0.0',path:'/ask',health:'/health',protocol:'json',
   body:{question:'$prompt',session:'$session',run:'$run'},result:'answers.0.text'};
@@ -331,7 +332,6 @@ test('Dify Chatflow requires both message end and success of the same workflow',
 });
 
 test('provider-owned SDKs generate matching manifests and preserve stdin verbatim',async()=>{
-  const {sdkDeployment}=await import('./sdk-provider.mjs');
   const files=await readdir(new URL('./sdk/',import.meta.url));
   const ids=files.filter(n=>n.startsWith('run-')).map(n=>n.slice(4,n.lastIndexOf('.')));
   assert.ok(ids.length>=13);
@@ -351,6 +351,56 @@ test('provider-owned SDKs generate matching manifests and preserve stdin verbati
   assert.throws(()=>invocation({id:'unsafe',argv:['app'],stdin:true,format:'typo'},'test'));
 });
 
+test('an absent CLI or script cannot advertise a healthy provider',async t=>{
+  const root=await fixture(t);
+  const create=argv=>provider({id:'sample',stdin:true,argv},randomUUID());
+  assert.throws(()=>create(['missing-'+randomUUID()]),/missing_provider_program/);
+  assert.throws(()=>create(['node',join(root,'absent.mjs')]),/missing_provider_entrypoint/);
+  assert.throws(()=>create(['python3',root]),/missing_provider_entrypoint/);
+  const file=join(root,'entry.mjs');
+  await writeFile(file,'throw Error("must never run during a CLI check");');
+  const server=create(['node',file]);
+  assert.equal(server.listening,false);
+  server.close();
+});
+
+test('startup imports Python SDK symbols once without executing a prompt or printing diagnostics',async t=>{
+  const root=await fixture(t);
+  const {profile}=sdkDeployment('langgraph');
+  const env={PATH:process.env.PATH,HOME:root,PYTHONPATH:root,OPENAI_API_KEY:randomUUID(),
+    OPENAI_BASE_URL:'http://127.0.0.1:10081/v1',OPENAI_MODEL_NAME:'local'};
+  for (const patch of [{OPENAI_API_KEY:' '},{OPENAI_MODEL_NAME:''},{OPENAI_BASE_URL:'invalid'}]) {
+    assert.throws(()=>checkSdk(profile,{...env,...patch}),/invalid_provider_configuration/);
+  }
+  await mkdir(join(root,'langgraph'));
+  await writeFile(join(root,'langgraph','__init__.py'),'');
+  const module=join(root,'langgraph','prebuilt.py');
+  await writeFile(module,'import os\nraise ImportError(os.environ["OPENAI_API_KEY"])');
+  assert.throws(()=>checkSdk(profile,env),e=>e.message==='provider_sdk_unavailable'&&
+    !e.stack.includes(env.OPENAI_API_KEY)&&!e.cause);
+  await writeFile(module,'def create_react_agent(*args,**kwargs): raise RuntimeError("unexpected turn")');
+  const client=join(root,'langchain_openai.py');
+  await writeFile(client,'# incompatible API');
+  assert.throws(()=>checkSdk(profile,env),/provider_sdk_unavailable/);
+  await writeFile(client,'def ChatOpenAI(**kwargs): raise RuntimeError("unexpected model construction")');
+  checkSdk(profile,env);
+  checkSdk(profile,{...env,OPENAI_BASE_URL:'https://example.invalid/v1'});
+});
+
+test('Letta readiness checks the installed program without starting a local agent',async t=>{
+  const root=await fixture(t);
+  const {profile}=sdkDeployment('letta');
+  const env={PATH:root,HOME:root,OPENAI_API_KEY:randomUUID(),
+    OPENAI_BASE_URL:'http://127.0.0.1:10081/v1',OPENAI_MODEL_NAME:'local'};
+  const probe={...profile,argv:[process.execPath,profile.argv[1]]};
+  const file=join(root,'letta');
+  assert.throws(()=>checkSdk(probe,env),/provider_sdk_unavailable/);
+  await writeFile(file,'#!/bin/sh\nexit 1\n',{mode:0o600});
+  assert.throws(()=>checkSdk(probe,env),/provider_sdk_unavailable/);
+  await chmod(file,0o700);
+  checkSdk(probe,env);
+});
+
 test('SDK reply channel stays clean through Python exit callbacks',()=>{
   const script=`
 import atexit,sys
@@ -360,7 +410,7 @@ async def turn(prompt, model, base, key):
     atexit.register(print, "progress at exit")
     print("progress during turn")
     return prompt
-serve(turn)
+serve(lambda: turn)
 `;
   const stdout=execFileSync('python3',['-B','-c',script,fileURLToPath(new URL('./sdk/',import.meta.url))],{
     input:'/hello',encoding:'utf8',stdio:['pipe','pipe','pipe'],

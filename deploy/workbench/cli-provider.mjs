@@ -3,9 +3,33 @@
 // for modifying the server's argv, environment, cwd or credentials.
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {readFileSync} from 'node:fs';
+import {accessSync,constants,readFileSync,statSync} from 'node:fs';
+import {delimiter,join} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
 import {privateFile} from '../qualification/openclaw/entrypoint.mjs';
+
+// Check the sandbox's installed command without starting a turn. Never run
+// arbitrary --help or --version actions on provider-owned programs.
+export function requireProgram(name) {
+  for (const dir of (process.env.PATH??'/usr/bin:/bin').split(delimiter)) {
+    const file=join(dir,name);
+    try {
+      accessSync(file,constants.X_OK);
+      if (statSync(file).isFile()) return;
+    } catch { /* continue with the next PATH entry */ }
+  }
+  throw Error('missing_provider_program');
+}
+
+function checkCommand({file,args}) {
+  requireProgram(file);
+  if (file!=='node' && file!=='python3') return;
+  try {
+    accessSync(args[0],constants.R_OK);
+    if (statSync(args[0]).isFile()) return;
+  } catch { /* do not disclose the deployment path */ }
+  throw Error('missing_provider_entrypoint');
+}
 
 export function invocation(profile,prompt) {
   if ((profile.format!==undefined && !['cline','kilo'].includes(profile.format))
@@ -68,7 +92,8 @@ export async function execute(profile,prompt) {
 export function provider(profile,token,dispatch=execute) {
   if (!/^[!-~]{16,1024}$/u.test(token)) throw Error('invalid_provider_token');
   const expected=Buffer.from('Bearer '+token);
-  invocation(profile,'check');
+  const command=invocation(profile,'check');
+  if (dispatch===execute) checkCommand(command);
   let busy=false;
   const server=createServer(async(req,res)=>{
     const send=(status,data={})=>{

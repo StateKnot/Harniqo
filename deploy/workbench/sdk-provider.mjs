@@ -1,5 +1,6 @@
 // Only the provider operator chooses an installed entry point. Neither the
 // connector manifest nor an incoming turn can select a local executable.
+import {execFileSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseManifest} from '../../packages/adapters/plugin/protocol.ts';
@@ -19,6 +20,20 @@ export function sdkDeployment(id) {
   return {manifest,profile:{id,argv:entries[0],stdin:true}};
 }
 
+// Run once before listening. A heartbeat must not repeatedly import an SDK,
+// construct an agent, send a prompt or dump provider diagnostics.
+export function checkSdk(profile,env=process.env) {
+  if (!env.OPENAI_API_KEY?.trim() || !env.OPENAI_MODEL_NAME?.trim() ||
+    !['http:','https:'].includes(URL.parse(env.OPENAI_BASE_URL??'')?.protocol)) {
+    throw Error('invalid_provider_configuration');
+  }
+  const [file,entry]=profile.argv;
+  try {
+    execFileSync(file,[entry,'--check'],{stdio:'ignore',timeout:60000,killSignal:'SIGKILL',
+      env:{...env,NO_COLOR:'1',PYTHONDONTWRITEBYTECODE:'1'}});
+  } catch {throw Error('provider_sdk_unavailable');}
+}
+
 if (import.meta.main) {
   const [id,file,rawPort,...extra]=process.argv.slice(2);
   const {manifest,profile}=sdkDeployment(id);
@@ -28,6 +43,8 @@ if (import.meta.main) {
     const port=Number(rawPort);
     if (extra.length || !Number.isInteger(port) || port<10000 || port>10100 || port===10023
       || !process.getuid?.()) throw Error('invalid_sandbox_configuration');
-    provider(profile,privateFile(file,1024).trim()).listen(port,'127.0.0.1');
+    const server=provider(profile,privateFile(file,1024).trim());
+    checkSdk(profile);
+    server.listen(port,'127.0.0.1');
   }
 }

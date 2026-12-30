@@ -2,6 +2,12 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 
+if (process.argv[2]==='--check') {
+  const {requireProgram}=await import('../cli-provider.mjs');
+  requireProgram('letta');
+  process.exit(0);
+}
+
 const {OPENAI_API_KEY:key,OPENAI_BASE_URL:base,OPENAI_MODEL_NAME:model}=process.env;
 const prompt=readFileSync(0,'utf8');
 if (!key || !base || !model || !prompt.trim()) throw Error('invalid_provider_configuration');
