@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {workspaceDemand,workspaceShortfall} from '../src/shared/workspace-demand';
+import {gradingDemand,workspaceDemand,workspaceShortfall} from '../src/shared/workspace-demand';
 import {experimentFixture,comparisonPlan} from './comparison-fixture';
+
+test('one-use grading demand groups by revision, counts secondary judges and skips incompatible trials',()=>{
+  const plan=experimentFixture('o','p','r','id',['a','b','c'],['d','e','f']).manifest;
+  assert.equal(gradingDemand(plan),undefined);
+  for(const task of plan.tasks) task.version_id='builtin';
+  const judge={profile_id:'profile',model:'model',criteria:2,verifier_sha256:'v',version_id:'judge',version_sha256:'j'};
+  plan.tasks[0]!.judge=judge;
+  Object.assign(plan.tasks[1]!,{verifier:'judge',version_id:'judge',judge});
+  plan.tasks[2]!.verifier='artifact_sha256';
+  plan.trials[0]!.issues=['verifier'];
+  assert.deepEqual(gradingDemand(plan),[
+    {version:'builtin',kinds:new Set(['exact_text','artifact_sha256']),total:113},
+    {version:'judge',kinds:new Set(['judge']),total:11},
+  ]);
+});
 
 test('count isolated workspaces by eligible executions including repetitions and pinned file requirements',()=>{
   const sessions=['a','b','c'],deployments=['d','e','f'];

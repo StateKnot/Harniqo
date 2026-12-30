@@ -432,6 +432,8 @@ async function main() {
       const status=await client.experiment({action:'availability',...scope,sha256:opened.experiment.manifest.sha256});
       assert.ok(status.ok && 'availability' in status);
       assert.deepEqual(status.availability.items.map(row=>row.mode==='dedicated' && row.ready),command?[1,1]:[0,0]);
+      assert.deepEqual(status.availability.grading,{dataset_id:opened.experiment.manifest.dataset.id,
+        versions:[{version_id:opened.experiment.manifest.tasks[0]!.version_id,available:command?2:0}]});
       if(command) {
         const started=await client.experiment({action:'control',...scope,command});
         assert.ok(started.ok && 'progress' in started,started.ok?'control':started.error);

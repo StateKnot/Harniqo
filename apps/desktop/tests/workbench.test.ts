@@ -1980,6 +1980,9 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   let firstPageReads=0;
   const sampleScore={id:revision,reason:'matched',state:'passed' as const};
   const path='/v1/organizations/'+org+'/projects/'+project+'/experiments';
+  const grade={version_id:otherSession,available:2};
+  const grading={dataset_id:revision,versions:[grade]};
+  let inventory=grading;
   const keys:string[]=[];
   const bodies:unknown[]=[];
   let broken=false,allowed=true;
@@ -1997,6 +2000,12 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       configuration_revision_id:revision,deployment_revision_id:revision,input_snapshot_id:revision,budget_policy_id:revision,
       ...(i===1 ? candidateChange : {}),
     }))});
+    if(p===path.replace('/experiments','/execution-workspaces/preview')) {
+      const body=JSON.parse(String(init?.body));
+      assert.equal(body.dataset_id,manifest.dataset.id);
+      return Response.json({organization_id:org,project_id:project,platform_epoch:revision,grading:inventory,
+        items:roots.slice(0,2).map(session_id=>({session_id,mode:'managed'}))});
+    }
     if(p===path+'/preview') {
       const proposal=JSON.parse(String(init?.body));
       if(proposal.rerun_of) {
@@ -2266,6 +2275,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   assert.ok(exact.ok&&'manifest' in exact&&exact.manifest.eligible===180&&!exact.manifest.blockers.length);
   wrongGrade='';
   assert.equal(keys.length,0);
+  assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
+  const resources={action:'availability',projectId:project,id:manifest.draft.experiment_id,sha256:manifest.sha256};
+  const checked=await client.experiment(resources);
+  assert.ok(checked.ok && 'availability' in checked);
+  assert.deepEqual(checked.availability.grading,grading);
+  for(inventory of [{...grading,dataset_id:run},{...grading,versions:[{...grade,version_id:run}]},
+      {...grading,versions:[grade,{...grade,available:1}]}]) {
+    assert.deepEqual(await client.experiment(resources),{ok:false,error:'invalid_workbench_response'});
+  }
+  inventory=grading;
   for (const change of [{can_submit:false},{session_id:org},{deployment_revision_id:run},{handoff_mode:'reserved'}]) {
     assert.deepEqual(await client.experiment(preview),{ok:true,manifest});
     candidateChange=change;

@@ -16382,6 +16382,151 @@
       }
     },
     {
+      "id": "valid-grading-WorkspaceAvailabilityRequest",
+      "schema": "WorkspaceAvailabilityRequest",
+      "valid": true,
+      "instance": {
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "candidates": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000005",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000006",
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000007",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "dataset_id": "00000000-0000-4000-8000-000000000010"
+      }
+    },
+    {
+      "id": "valid-grading-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": true,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": 1
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000008",
+            "mode": "managed"
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000009",
+            "mode": "unavailable"
+          }
+        ],
+        "grading": {
+          "dataset_id": "00000000-0000-4000-8000-000000000010",
+          "versions": [
+            {
+              "version_id": "00000000-0000-4000-8000-000000000011",
+              "available": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "invalid-grading-WorkspaceAvailabilityRequest",
+      "schema": "WorkspaceAvailabilityRequest",
+      "valid": false,
+      "instance": {
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "candidates": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000005",
+            "deployment_revision_id": "00000000-0000-4000-8000-000000000006",
+            "configuration_revision_id": "00000000-0000-4000-8000-000000000007",
+            "configuration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "dataset_id": "wrong"
+      },
+      "expected_keyword": "format"
+    },
+    {
+      "id": "invalid-shortfall-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": 1
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000008",
+            "mode": "managed"
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000009",
+            "mode": "unavailable"
+          }
+        ],
+        "grading": {
+          "dataset_id": "00000000-0000-4000-8000-000000000010",
+          "versions": [
+            {
+              "version_id": "00000000-0000-4000-8000-000000000011",
+              "available": -1
+            }
+          ]
+        }
+      },
+      "expected_keyword": "minimum"
+    },
+    {
+      "id": "invalid-runner-detail-WorkspaceAvailability",
+      "schema": "WorkspaceAvailability",
+      "valid": false,
+      "instance": {
+        "organization_id": "00000000-0000-4000-8000-000000000001",
+        "project_id": "00000000-0000-4000-8000-000000000002",
+        "platform_epoch": "00000000-0000-4000-8000-000000000003",
+        "items": [
+          {
+            "session_id": "00000000-0000-4000-8000-000000000004",
+            "mode": "dedicated",
+            "ready": 2,
+            "files_ready": 1
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000008",
+            "mode": "managed"
+          },
+          {
+            "session_id": "00000000-0000-4000-8000-000000000009",
+            "mode": "unavailable"
+          }
+        ],
+        "grading": {
+          "dataset_id": "00000000-0000-4000-8000-000000000010",
+          "versions": [
+            {
+              "version_id": "00000000-0000-4000-8000-000000000011",
+              "available": 1,
+              "runner_id": "00000000-0000-4000-8000-000000000010"
+            }
+          ]
+        }
+      },
+      "expected_keyword": "additionalProperties"
+    },
+    {
       "id": "invalid-duplicate-WorkspaceAvailabilityRequest",
       "schema": "WorkspaceAvailabilityRequest",
       "valid": false,

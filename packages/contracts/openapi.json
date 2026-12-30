@@ -26971,6 +26971,9 @@
               }
             },
             "uniqueItems": true
+          },
+          "dataset_id": {
+            "$ref": "#/components/schemas/Identifier"
           }
         }
       },
@@ -27048,6 +27051,42 @@
                   }
                 }
               ]
+            }
+          },
+          "grading": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dataset_id",
+              "versions"
+            ],
+            "properties": {
+              "dataset_id": {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              "versions": {
+                "type": "array",
+                "maxItems": 1000,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "version_id",
+                    "available"
+                  ],
+                  "properties": {
+                    "version_id": {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    "available": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    }
+                  }
+                }
+              }
             }
           }
         }

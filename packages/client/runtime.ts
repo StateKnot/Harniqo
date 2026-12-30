@@ -120,10 +120,12 @@ export type ComparisonPlan={
 export type Comparison={id:string;created_at:string;plan:ComparisonPlan;origin?:ComparisonOrigin};
 export type WorkspaceAvailabilityRequest={
   platform_epoch:string;
+  dataset_id?:string;
   candidates:Pick<ComparisonCandidate,'session_id'|'release_id'|'deployment_revision_id'|'configuration_revision_id'|'configuration_sha256'>[];
 };
 export type WorkspaceAvailability={
   organization_id:string;project_id:string;platform_epoch:string;
+  grading?:{dataset_id:string;versions:{version_id:string;available:number}[]};
   items:({session_id:string;mode:'managed'|'unavailable'}|
     {session_id:string;mode:'dedicated';ready:number;files_ready:number})[];
 };

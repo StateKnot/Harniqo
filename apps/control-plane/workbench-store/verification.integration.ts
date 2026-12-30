@@ -58,19 +58,22 @@ function controlledStop(reservation:NonNullable<Awaited<ReturnType<typeof claimV
 
 // Use the restricted Runner role and the normal archive path. The broker
 // and VM are controlled fixtures, and the exact-text grader runs locally.
-export async function claimTextTrial(db:Client,runner:Pool,epoch:string,org:string,project:string,revision:string) {
+export async function prepareTextGrader(db:Client,runner:Pool,epoch:string,org:string,project:string,revision:string) {
   const key=randomBytes(32);
   const verifier={runner,epoch,fp:sha(randomBytes(32)),build:'fixture',policy:sha(randomBytes(32))};
   const {register,bind,req,resource,keys}=await gradingFixture(db,org,project,revision,verifier,key);
-  await bind(await register());
-  const reservation=await claimVerification(verifier,req,resource,keys);
-  assert.ok(reservation);
-  const id=reservation.owner.verification_attempt_id;
-  const material=await verificationMaterial(verifier,id);
-  assert.equal(material.agent_attempt_id,reservation.agent_attempt_id);
-  const proof=controlledStop(reservation,id,key).stop('libvirt_absent_after_confirmed_start');
-  return {id,material,report:grade(material),
-    finish:(report:Parameters<typeof finishVerification>[3])=>finishVerification(verifier,id,proof,report,keys)};
+  const runnerId=await register();
+  await bind(runnerId);
+  return {runnerId,resource,async claim(){
+    const reservation=await claimVerification(verifier,req,resource,keys);
+    assert.ok(reservation);
+    const id=reservation.owner.verification_attempt_id;
+    const material=await verificationMaterial(verifier,id);
+    assert.equal(material.agent_attempt_id,reservation.agent_attempt_id);
+    const proof=controlledStop(reservation,id,key).stop('libvirt_absent_after_confirmed_start');
+    return {id,material,report:grade(material),
+      finish:(report:Parameters<typeof finishVerification>[3])=>finishVerification(verifier,id,proof,report,keys)};
+  }};
 }
 
 type GradingApi={key:Buffer;fp:string;policy:string;post:(path:string,body:object,status:number)=>Promise<unknown>};

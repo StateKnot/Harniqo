@@ -9,12 +9,10 @@ import code from './dataset-code.json';
 import documents from './dataset-documents.json';
 import starter from './dataset-starter.json';
 import text from './dataset-text.json';
+import {verifierLabels} from './verifier-labels';
 
 type Props={targets?:HarnessDeployment[];errorMessage:(code:string)=>string};
 type PickerProps=Props & {chooseProject?:()=>void;refreshDisabled?:boolean};
-const labels:Record<DatasetSample['verifier'],string>={
-  exact_text:'文本匹配',artifact_sha256:'产物哈希',code:'代码测试',file:'文件结构',browser:'浏览器状态',judge:'模型评审',human:'人工复核',
-};
 
 function Samples({tasks}:{tasks:DatasetSample[]}) {
   const [index,setIndex]=useState(0);
@@ -23,7 +21,7 @@ function Samples({tasks}:{tasks:DatasetSample[]}) {
     <label>样本预览<select value={index} onChange={e=>setIndex(Number(e.currentTarget.value))}>
       {tasks.map((t,i)=><option key={t.id} value={i}>{i+1} · {t.id}</option>)}
     </select></label>
-    <p>{labels[task.verifier]} · {task.require_approval?'需要人工审批':'未额外要求审批'}</p>
+    <p>{verifierLabels[task.verifier]} · {task.require_approval?'需要人工审批':'未额外要求审批'}</p>
     {task.judge_sha256 && <p>模型评审规则 SHA-256 · {task.judge_sha256}</p>}
     {task.judge && <details><summary>查看评审标准 · {task.judge.model}</summary>
       <p>评审配置 · {task.judge.profile_id}</p>

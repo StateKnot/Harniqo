@@ -1,4 +1,4 @@
-import type {ComparisonPlan,ExperimentManifest,WorkspaceAvailability} from '@harniqo/client/runtime';
+import type {ComparisonPlan,ExperimentManifest,ExperimentTask,WorkspaceAvailability} from '@harniqo/client/runtime';
 
 // Each eligible initial execution consumes a fresh workspace. Concurrency
 // limits how many can start together, not how many can reuse a workspace.
@@ -24,4 +24,25 @@ export function workspaceShortfall(need:{total:number;files:number},
   // File-capable instances are a subset of all ready instances.
   const files=Math.max(0,need.files-item.files_ready);
   return {minimum:Math.max(files,need.total-item.ready),files};
+}
+
+// One slot per successful eligible trial and verifier. Built-in text and
+// digest checks can share the same revision. A primary Judge only runs once.
+export function gradingDemand(plan:ExperimentManifest) {
+  type Kind=ExperimentTask['verifier'];
+  const counts=new Map<string,{version:string;kinds:Set<Kind>;total:number}>();
+  const add=(version:string,kind:Kind)=>{
+    const row=counts.get(version)??{version,kinds:new Set<Kind>(),total:0};
+    row.total++;
+    row.kinds.add(kind);
+    counts.set(version,row);
+  };
+  for(const trial of plan.trials) {
+    if(trial.issues.length) continue;
+    const task=plan.tasks[trial.task-1]!;
+    if(!task.version_id) return;
+    add(task.version_id,task.verifier);
+    if(task.verifier!=='judge' && task.judge) add(task.judge.version_id,'judge');
+  }
+  return Array.from(counts.values());
 }

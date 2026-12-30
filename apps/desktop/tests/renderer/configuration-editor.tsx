@@ -3854,6 +3854,7 @@ async function configureDatasets() {
   const roots=[sessionId,crypto.randomUUID(),crypto.randomUUID()];
   const ids=[deploymentId,crypto.randomUUID(),crypto.randomUUID()];
   const experiment=experimentFixture(member,projectId,runtimeId,crypto.randomUUID(),roots,ids);
+  const textRevision=crypto.randomUUID(),documentRevision=crypto.randomUUID();
   const withApproval=experiment.manifest.candidates[0]!.pin!;
   experiment.manifest.candidates[1]!.pin!.endpoint_ref=crypto.randomUUID();
   // Same short prefix, distinct full parameter digests.
@@ -3950,6 +3951,9 @@ async function configureDatasets() {
     experiment:async action=>{
       if(action.action==='availability') return {ok:true,availability:{
         organization_id:member,project_id:projectId,platform_epoch:runtimeId,
+        grading:{dataset_id:runtimeId,versions:[
+          {version_id:textRevision,available:57},{version_id:documentRevision,available:1},
+        ]},
         items:roots.slice(0,2).map(session_id=>({session_id,mode:'dedicated' as const,ready:2,files_ready:1})),
       }};
       if(action.action==='read' && recoveringSave) {
@@ -4140,6 +4144,7 @@ async function configureDatasets() {
         Object.assign(writer.pin!,{stage:'stable',approval_enabled:true,capabilities:['new_session','files','tool_approval'],
           tool_policy:{read_inputs:true,write_output:'approval',clarify:false}});
         manifest.tasks[0]!.verifier='file';
+        for(const task of manifest.tasks) task.version_id=task.verifier==='file'?documentRevision:textRevision;
         manifest.candidates[1]!.accepts_files=true;
         manifest.candidates[1]!.pin!.capabilities.push('files');
         manifest.candidates[1]!.issues=['release'];
@@ -4305,6 +4310,10 @@ async function configureDatasets() {
     textIncludes('实验金额上限还差 2.5 USD')&&!enabled('确认保存实验'));
   await until('only eligible repetitions need workspaces',()=>textIncludes('需要 60 个')&&textIncludes('至少还需 58 个')
     &&root.querySelectorAll('.workspace-readiness li').length===1);
+  await until('only eligible tasks count toward each grading revision',()=>
+    textIncludes('文件结构 · 最多需要 3 个 · 预计可用 1 个 · 还缺 2 个')&&
+    textIncludes('文本匹配 · 最多需要 57 个 · 预计可用 57 个')&&
+    root.querySelectorAll('.grading-readiness [data-available]').length===2);
   const conditions=root.querySelector('.experiment-matrix .candidate-conditions')!;
   if(!conditions.textContent?.includes('端点引用 2 组')||!conditions.textContent.includes('推理参数 2 组')||!conditions.textContent.includes('未固定配置 1 个')||
     conditions.querySelector('tbody tr:last-child td')?.textContent!=='未知') throw Error('unavailable pin compared as known');

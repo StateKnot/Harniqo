@@ -78,7 +78,14 @@ export function previewWorkspaces(db:Kysely<unknown>,scope:ProjectPrincipal,requ
       if(!item) throw new RunStoreError('NOT_FOUND');
       return item;
     });
-    return {organization_id:scope.organizationId,project_id:scope.projectId,platform_epoch:epoch,items};
+    const result:WorkspaceAvailability={organization_id:scope.organizationId,project_id:scope.projectId,platform_epoch:epoch,items};
+    if(request.dataset_id) {
+      const {rows}=await sql<{grading:WorkspaceAvailability['grading']|null}>`
+        SELECT harniqo.grading_availability(${scope.projectId},${epoch},${request.dataset_id}) AS grading`.execute(tx);
+      if(!rows[0]?.grading) throw new RunStoreError('NOT_FOUND');
+      result.grading=rows[0].grading;
+    }
+    return result;
   });
 }
 

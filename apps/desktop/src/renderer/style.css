@@ -295,6 +295,9 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workspace-readiness li {padding:5px 0;}
 .workspace-readiness li strong {color:#8a3c14;}
 .workspace-readiness small {color:#465c57;}
+.grading-readiness {border-top:1px solid #bdcfca;margin-top:12px;padding-top:12px;}
+.grading-readiness > div {margin:6px 0;}
+.grading-readiness > div strong {color:#8a3c14;}
 .experiment-usage td details,.experiment-matrix td details {max-width:18rem;overflow-wrap:anywhere;}
 .experiment-report {margin-block:12px;}
 .local-reader {grid-column:1/-1;display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;color:#465668;font-size:14px;margin-top:14px;}

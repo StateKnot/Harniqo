@@ -273,9 +273,12 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
 2. `start:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`
    first checks both entries in the visible **独立工作区** panel. The plugin
    needs at least one ready instance. The native side can also be provisioned
-   on demand. The drill stops before submission if either entry is missing
-   or unavailable. Otherwise it starts exactly that saved plan once and
-   records the two availability readings. This authorizes two model runs.
+   on demand. **独立评分** must show at least two estimated text grading
+   environments for the pinned revision. The drill stops before submission
+   if either candidate lacks a workspace or the estimate is missing or too
+   low (`HARNESS_MIXED_GRADING_UNAVAILABLE`). Otherwise it starts exactly
+   that saved plan once and records both workspace readings and `graders`.
+   This authorizes two model runs. The preview does not reserve any resources.
    If the receipt is lost, inspect execution state before doing anything else.
 3. After both primary archives are available, use
    `read:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`.

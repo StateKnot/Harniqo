@@ -284,6 +284,10 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 
 按请求顺序返回根会话及状态。`dedicated` 提供当前未分配且健康的独立实例数 `ready` 及其中支持文件的数量 `files_ready`。`managed` 按需创建。`unavailable` 表示原部署或配置已无法匹配，不披露新配置。响应不含子会话、工作区标识和提供方地址。查询不分配资源，返回值不进入对比快照或实验清单摘要。
 
+实验预检可同时传已发布的 `dataset_id`。响应的 `grading.dataset_id` 绑定该任务集版本，`grading.versions` 按主评分及附加评审使用的程序版本去重。每项包含 `version_id` 和 `available`。缺少对应版本表示无法核对。未指定任务集的对比请求沿用原格式。
+
+`available` 估计本项目、当前平台代次下可用于新请求的一次性资源。只统计有有效心跳、证书及正容量的评分端上已启用且从未领取的资源，再减去同版本仍符合领取条件的排队请求，最低为零。已领取、过期或已完成的资源均不再计入。此值不反映即时并发数，不能保证后续 VM 启动或模型可用。接口不返回评分机、请求人、租约和隐藏答案。
+
 ## 实验清单与计划试验
 
 项目级 `POST /experiments/preview` 和 `POST /experiments` 使用同一项目身份与各自的 `Idempotency-Key`。平台每次检查读取和提交权限。第一步提交 `ExperimentDraft`，第二步提交相同的 `draft` 和预检的 `sha256`。确认时重新读取已发布版本、授权、能力与预算，条件变化时返回冲突。确认响应中断后以原键和原内容重试。新实验使用新的 `experiment_id` 和确认键。已保存实验可由有项目读取权的成员通过 `GET /experiments` 分页列出，通过 `GET /experiments/{experiment_id}` 回读。

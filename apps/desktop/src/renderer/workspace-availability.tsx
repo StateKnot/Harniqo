@@ -1,10 +1,29 @@
 import {useEffect,useState} from 'react';
 import type {ComparisonPlan,ExperimentManifest,WorkspaceAvailability} from '@harniqo/client/runtime';
-import {workspaceDemand,workspaceShortfall} from '../shared/workspace-demand';
+import {gradingDemand,workspaceDemand,workspaceShortfall} from '../shared/workspace-demand';
+import {verifierLabels} from './verifier-labels';
 
 type Props={plan:ExperimentManifest;deploymentId?:never;comparisonId?:never}|
   {plan:ComparisonPlan;deploymentId:string;comparisonId?:string};
 type Snapshot={plan:Props['plan'];availability:WorkspaceAvailability|undefined;time:string};
+
+function GradingReadiness({plan,grading}:{plan:ExperimentManifest;grading:WorkspaceAvailability['grading']}) {
+  const needs=gradingDemand(plan);
+  return <section className="grading-readiness" aria-label="独立评分资源">
+    <strong>独立评分</strong>
+    {grading && needs ? needs.map(({version,kinds,total})=>{
+      const available=grading.versions.find(v=>v.version_id===version)?.available;
+      return <div key={version} data-available={available} data-required={total}>
+        {Array.from(kinds,k=>verifierLabels[k]).join('、')} · 最多需要 {total} 个
+        {available===undefined?<strong> · 评分版本未匹配</strong>:<>
+          {' · 预计可用 '}{available} 个
+          {available<total&&<strong> · 还缺 {total-available} 个</strong>}
+        </>}
+      </div>;
+    }):<p role="status">无法确认所需的评分版本或资源数量。</p>}
+    <small>每次评分消耗一个独立环境。已扣除排队中的评分，预检不预留。数量不足时请管理员补充对应版本，否则运行成功后仍可能等待评分。</small>
+  </section>;
+}
 
 export function WorkspaceReadiness({plan,deploymentId,comparisonId}:Props) {
   const needs=workspaceDemand(plan);
@@ -49,6 +68,7 @@ export function WorkspaceReadiness({plan,deploymentId,comparisonId}:Props) {
         </li>;
       })}</ul>
       <small>{data.time} 查询。每次执行使用独立工作区，预检不预留。数量不足时请管理员补充实例或检查连接器。</small>
+      {'trials' in plan&&<GradingReadiness plan={plan} grading={data.availability?.grading}/>}
     </>}
   </section>;
 }

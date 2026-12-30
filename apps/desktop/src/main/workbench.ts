@@ -2467,7 +2467,7 @@ export class DesktopWorkbench {
   // The renderer supplies a reviewed digest, never a list of arbitrary roots.
   // Live leases are deliberately separate from saved plan hashes and exports.
   private async workspaceAvailability(scope:Pick<Target,'organization_id'|'project_id'>,epoch:string,
-    pins:WorkspaceAvailabilityRequest['candidates']) {
+    pins:WorkspaceAvailabilityRequest['candidates'],experiment?:ExperimentManifest) {
     this.checkProject(scope);
     const candidates=pins.map(({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256})=>
       ({session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256}));
@@ -2475,7 +2475,7 @@ export class DesktopWorkbench {
       throw new WorkbenchError('invalid_workbench_input');
     const availability=await this.request(projectPath(scope)+'/execution-workspaces/preview',200,{
       method:'POST',headers:{'content-type':'application/json','idempotency-key':randomUUID()},
-      body:JSON.stringify({platform_epoch:epoch,candidates})});
+      body:JSON.stringify({platform_epoch:epoch,candidates,dataset_id:experiment?.dataset.id})});
     this.checkProject(scope);
     if(!validWorkspaceAvailability(availability)||availability.organization_id!==scope.organization_id ||
       availability.project_id!==scope.project_id || availability.platform_epoch!==epoch ||
@@ -2483,6 +2483,13 @@ export class DesktopWorkbench {
       availability.items.some((item,i)=>item.session_id!==candidates[i]!.session_id ||
         (item.mode==='dedicated' && item.files_ready>item.ready)))
       throw new WorkbenchError('invalid_workbench_response');
+    if(availability.grading) {
+      const {dataset_id,versions}=availability.grading;
+      const expected=new Set(experiment?.tasks.flatMap(t=>[t.version_id,t.judge?.version_id]));
+      if(dataset_id!==experiment?.dataset.id || versions.some(v=>!expected.has(v.version_id)) ||
+         new Set(versions.map(v=>v.version_id)).size!==versions.length)
+        throw new WorkbenchError('invalid_workbench_response');
+    }
     return {availability};
   }
 
@@ -2505,7 +2512,7 @@ export class DesktopWorkbench {
         const plan=resolve();
         if(!plan || plan.sha256!==request.sha256 || plan.draft.experiment_id!==request.id ||
           projectPath(plan.dataset)!==projectPath(scope)) throw invalid();
-        const result=await this.workspaceAvailability(scope,plan.platform_epoch,plan.candidates.flatMap(c=>c.pin?[c.pin]:[]));
+        const result=await this.workspaceAvailability(scope,plan.platform_epoch,plan.candidates.flatMap(c=>c.pin?[c.pin]:[]),plan);
         if(this.evaluationScopes.get(scope.project_id)!==scope||resolve()!==plan) throw invalid();
         return result;
       }

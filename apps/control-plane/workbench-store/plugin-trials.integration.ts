@@ -14,7 +14,7 @@ import {PluginAdapter} from '../../../packages/adapters/plugin/adapter.ts';
 import {externalPlugin} from '../../runner/hermes-connector/external-plugin.ts';
 import {initializeConnectorState,openHermesConnector} from '../../runner/hermes-connector/index.ts';
 import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
-import {claimTextTrial} from './verification.integration.ts';
+import {prepareTextGrader} from './verification.integration.ts';
 import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
 import type {WorkspaceAvailability} from '@harniqo/client/runtime';
 
@@ -188,6 +188,32 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     const execution=experiment+'/execution';
     const status=()=>read<ExperimentProgress>(execution);
 
+    // The installed drill must be able to check both one-use graders before
+    // authorizing either execution. Never expose a broker/runner identity.
+    const revision=manifest.tasks[0]!.version_id!;
+    const inventory=async(available:number)=>{
+      const result=await read<WorkspaceAvailability>(availability,{...query,dataset_id});
+      assert.deepEqual(result.grading,{dataset_id,versions:[{version_id:revision,available}]});
+    };
+    assert.equal((await preview({...query,dataset_id},other)).status,403);
+    assert.equal((await preview({...query,dataset_id},bearer,path.replace(project,randomUUID()))).status,403);
+    assert.equal((await preview({...query,dataset_id:randomUUID()})).status,404);
+    assert.equal((await preview({...query,dataset_id,platform_epoch:randomUUID()})).status,409);
+    assert.equal((await read<WorkspaceAvailability>(availability,query)).grading,undefined);
+    await inventory(0);
+    const prepare=()=>prepareTextGrader(db,runner,env.epoch,org,project,revision);
+    const firstGrader=await prepare();
+    await inventory(1);
+    const secondGrader=await prepare();
+    await inventory(2);
+    await db.query('UPDATE harniqo.verification_slots SET enabled=false WHERE resource_id=$1',[firstGrader.resource]);
+    await inventory(1);
+    await db.query('UPDATE harniqo.verification_slots SET enabled=true WHERE resource_id=$1',[firstGrader.resource]);
+    await db.query('UPDATE harniqo.runner_registrations SET heartbeat_until=now() WHERE runner_id=$1',[secondGrader.runnerId]);
+    await inventory(1);
+    await db.query("UPDATE harniqo.runner_registrations SET heartbeat_until=now()+interval '60 seconds' WHERE runner_id=$1",[secondGrader.runnerId]);
+    await inventory(2);
+
     const branchIds=[nativeSlot.sid,pluginSlot.sid];
     async function runPair(a:Target,b:Target,port:number,start:()=>Promise<unknown>,done:()=>Promise<boolean>) {
       const waitFor=async(check:()=>Promise<boolean>,label:string)=>{
@@ -248,10 +274,12 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       FROM harniqo.verification_attempts v JOIN harniqo.runs q ON v.run_id=q.id
       WHERE v.experiment_id=$1 ORDER BY v.ordinal`,[draft.experiment_id]);
     assert.equal(attempts.rowCount,2);
-    const claimed:Awaited<ReturnType<typeof claimTextTrial>>[]=[];
-    for(const row of attempts.rows) {
-      claimed.push(await claimTextTrial(db,runner,env.epoch,org,project,row.verifier_revision_id));
-    }
+    assert.ok(attempts.rows.every(row=>row.verifier_revision_id===revision));
+    await inventory(0); // pending requests ahead of new work
+    const claimed=[await firstGrader.claim()];
+    await inventory(0); // one pending and one leased
+    claimed.push(await secondGrader.claim());
+    await inventory(0);
     const reports=attempts.rows.map(row=>claimed.find(item=>item.id===row.id)!);
     assert.deepEqual(reports.map(r=>r.material.output),['24','25']);
     assert.deepEqual(reports.map(r=>r.report.result.outcome),['failed','passed']);
@@ -272,6 +300,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     assert.partialDeepStrictEqual(report.summary.final,{planned:2,valid:2,passed:1,delivered:1});
     assert.deepEqual(report.summary.candidates.map(c=>c.final.delivered),[0,1]);
     assert.equal((await http(path+experiment+'/report',other)).status,403);
+    await inventory(0); // finished leases never return to stock
     if(desktop) await desktop({project,id:draft.experiment_id,prompt,branches:branchIds});
     // A subsequent comparison must not reuse either consumed trial workspace.
     const next=await read<ComparisonPlan>('/comparisons/preview',comparison);

@@ -127,11 +127,15 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
          !row.textContent.includes('已就绪 '+count+' 个')) throw Error();
       return count;
     });
+    const grades=all(panel,'.experiment-execution .grading-readiness [data-required]');
+    const graders=Number(grades[0]?.dataset.available);
+    if(grades.length!==1 || grades[0]!.dataset.required!=='2' || !Number.isSafeInteger(graders) || graders<2 ||
+      !grades[0]!.textContent?.includes('文本匹配 · 最多需要 2 个 · 预计可用 '+graders+' 个')) return {gradingUnavailable:true};
     await click('启动实验');
     await wait(()=>progress()?.includes('将按清单派发 2 项试验'));
     await click('确认启动实验');
     await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''));
-    return {id,sha,availability};
+    return {id,sha,availability,graders};
   }
   if(step==='REPORT') {
     await wait(()=>progress()?.includes('执行结束 · 计划 2 · 运行成功 2') &&
@@ -221,7 +225,11 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
     return {phase:'save',...await step('SAVE')};
   }
   await step('OPEN');
-  if(fixture.phase==='start') return {phase:'start',...await step('START')};
+  if(fixture.phase==='start') {
+    const result=await step('START');
+    if(result.gradingUnavailable) throw new SmokeFailure('HARNESS_MIXED_GRADING_UNAVAILABLE');
+    return {phase:'start',...result};
+  }
   const rates=await step('REPORT');
   const columns=await step('COMPARE');
   const details:Row[]=[await step('REPLY',0),await step('REPLY',1)];

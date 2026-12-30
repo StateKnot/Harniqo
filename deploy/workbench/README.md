@@ -5,6 +5,8 @@
 
 Before updating an existing site, check the [component version window and database migration plan](upgrade.md).
 
+Migration 147 includes one-use grading inventory when previewing a dataset. Apply it before upgrading the API, then the desktop. The estimate excludes existing claims and subtracts waiting grades by revision. Check the [grading Runner](../runner/grading.md) and its issuer configuration separately. The mixed installed drill requires both text grading slots before starting.
+
 Migration 146 makes text-only comparisons and experiment trials prefer live text-only instances. If none are free, they can still use an instance with file support. Requests with attachments or a file capability requirement continue to require file support. Existing assignments stay in place.
 
 Migration 145 adds a live workspace inventory for comparison and experiment previews. Upgrade the API and Worker together, then the desktop. Older servers can still accept plans, but the new panel cannot show counts until the read endpoint is available.
@@ -13,7 +15,7 @@ Migration 144 requires the control plane and dedicated Workers from the same rel
 
 Upgrade the desktop and API together for migration 139. Older clients can reject the new comparison measurement field. Archived exports without a total remain readable.
 
-Apply migrations in order through `146-prefer-text-workspaces.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
+Apply migrations in order through `147-grading-availability.sql`, including the access migrations 103 and 104. Apply 105 before generating backups for the new [recovery process](../private/recovery.md). It adds a recovery-only mapping between retired personal sessions and freshly provisioned replacements. Ordinary deactivation does not grant recovery eligibility. Upgrade the control plane, preparer, VM model gateway and desktop together. Existing published snapshots and Runs remain usable. Publishing a new draft requires a [model check](#verify-a-saved-model-draft).
 
 Migration 073 requires a managed rollout for every publication after the first. Upgrade the API and desktop together. In **项目部署管理 → 部署运行配置**, save an approved option, or select **保存为回退草稿** on an eligible history entry. Check the saved model, then choose **暂停接单并开始切换**. The server persists the job across disconnects. Refresh configuration to inspect the latest job. Advance it after the active Run and unreleased execution counts reach zero. Repeat the model check if its authorization expires before publication.
 
