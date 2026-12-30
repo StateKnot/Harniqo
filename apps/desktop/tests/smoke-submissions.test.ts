@@ -61,6 +61,11 @@ test('text handoff requires the disposable site and pins the source Run, draft a
     HARNIQO_SMOKE_LOGIN_ISSUER:'https://127.0.0.1:10055/realms/company',HARNIQO_SMOKE_MIXED_DRILL:value,...extra,
   });
   assert.equal(drill('offer:'+pair)?.phase,'offer');
+  const audit=['audit',pair,id,sha].join(':');
+  assert.equal(drill(audit)?.phase,'audit');
+  assert.throws(()=>drill(audit,{HARNIQO_SMOKE_API_ORIGIN:'https://other.invalid'}));
+  assert.throws(()=>drill('audit:'+pair));
+  assert.throws(()=>drill(audit.replace('plugin-langgraph','plugin-other')));
   const pin=createHash('sha256').update(JSON.stringify(['connect',native,plugin,id])).digest('hex');
   const connect=['connect',pair,id,pin].join(':');
   for (const bad of ['connect:'+pair,connect.replace(pin,sha),connect.replace(id,randomUUID()),

@@ -175,23 +175,26 @@ const billingIssues={
 
 export function LocalReportReader() {
   const [snapshot,show]=useState<LocalReport|null>(null);
-  const [state,setState]=useState<'idle'|'reading'|'cancelled'|'failed'|{issue:string}>('idle');
-  async function open() {
+  const [state,setState]=useState<'idle'|'reading'|'cancelled'|'failed'|'folderFailed'|{issue:string}>('idle');
+  async function open(mode?:'folder') {
+    const failed=mode==='folder'?'folderFailed':'failed';
     setState('reading');show(null);
     try {
-      const result=await window.harniqo.readLocalReport();
+      const result=await window.harniqo.readLocalReport(mode);
       if(!result.ok) {
-        setState('ordinal' in result?{issue:'试验 '+result.ordinal+' · '+billingIssues[result.reason]}:'failed');
+        setState('ordinal' in result?{issue:'试验 '+result.ordinal+' · '+billingIssues[result.reason]}:failed);
         return;
       }
       show(result.snapshot);
       setState(result.snapshot===null?'cancelled':'idle');
-    } catch {setState('failed');}
+    } catch {setState(failed);}
   }
   return <section className="local-reader" aria-label="离线查看实验">
-    <button type="button" disabled={state==='reading'} onClick={open}>打开本地实验报告</button>
+    <button type="button" disabled={state==='reading'} onClick={()=>open()}>打开本地实验报告</button>
+    <button type="button" disabled={state==='reading'} onClick={()=>open('folder')}>打开对账文件夹</button>
     <span role="status">{state==='reading'?'正在读取并核对报告…':
-      state==='cancelled'?'已取消选择，未打开报告。':'选择一份实验报告或对账报告，可同时选择同一实验的评分证据和脱敏轨迹。无需登录，文件仅在本机读取。'}</span>
+      state==='cancelled'?'已取消选择，未打开报告。':'可选一份报告和相关证据、轨迹，或选择完整的对账文件夹。无需登录，文件仅在本机读取。'}</span>
+    {state==='folderFailed'&&<p role="alert">无法核对完整文件夹。请选择导出时生成的子文件夹，保留一份对账报告和全部评分原件的原始文件名。若只查看部分文件，请用「打开本地实验报告」。</p>}
     {typeof state==='object'&&<p role="alert">{state.issue}。请在原实验中核对该项的执行与评分账单，重新导出对账报告。</p>}
     {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，每项试验的轨迹、主评分和附加评审证据各限一份。报告、轨迹、评分证据每类最多 64 MiB，轨迹合计最多 25 万条事件。</p>}
     {snapshot&&<Snapshot report={snapshot} close={()=>show(null)}/>}

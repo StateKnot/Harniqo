@@ -31,11 +31,11 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
   const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
   const handoff=phase==='connect' || phase==='offer' || phase==='accept' || phase==='trace';
   if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
-    (!handoff && phase!=='save' && phase!=='start' && phase!=='read') || (phase==='save'||phase==='offer'?ref.length!==0:!source) ||
+    (!handoff && phase!=='save' && phase!=='start' && phase!=='read' && phase!=='audit') || (phase==='save'||phase==='offer'?ref.length!==0:!source) ||
     !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
     !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
-    (handoff && (!localSite(env) || native!=='openclaw' || plugin!=='plugin-langgraph'
-      || (source && source.sha!==(phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id)))) ||
+    ((handoff||phase==='audit') && (!localSite(env) || native!=='openclaw' || plugin!=='plugin-langgraph')) ||
+    (handoff && source && source.sha!==(phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id)) ||
     Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
       (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_MIXED_DRILL' ||
        k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
@@ -47,7 +47,7 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
 }
 
 type Fixture=NonNullable<ReturnType<typeof mixedDrill>>;
-type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'COMPARE'|'REPLY';
+type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'COMPARE'|'REPLY'|'EXPORT';
 const prompt='Return the sum of 17 and 8 as digits.';
 
 // Serialized into the installed renderer. Exercise the visible controls and
@@ -178,6 +178,11 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
         !labels.includes(passed?'主评分 · 通过 · 1 分':'主评分 · 未通过 · 0 分')) throw Error();
       return answer;
     });
+  }
+  if(step==='EXPORT') {
+    await click('导出对账报告和评分原件');
+    await wait(()=>panel.textContent?.includes('已保存对账报告和 2 份评分原件'));
+    return;
   }
   const rows=all(panel,'table[aria-label="报告试验明细"] > tbody');
   if(rows.length!==2) throw Error();
@@ -380,5 +385,50 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
   const details:Row[]=[await step('REPLY',0),await step('REPLY',1)];
   if(details.some((row,i)=>row.answer!==columns[i])) throw new SmokeFailure('HARNESS_MIXED_COLUMNS');
   const rows=checkedResults(details,rates);
-  return {phase:'read',...fixture.source,compared:true,rows};
+  if(fixture.phase==='audit') {
+    window.show();
+    await step('EXPORT');
+  }
+  return {phase:fixture.phase,...fixture.source,compared:true,rows};
+}
+
+// Launched with an empty profile and no workbench or model credentials.
+// Only report the visible manifest, score identities and digests.
+export async function inspectAuditFolder(window:BrowserWindow) {
+  window.show();
+  async function inspect() {
+    const reader=document.querySelector('.local-reader')!;
+    const wait=async<T>(get:()=>T)=>{
+      const until=performance.now()+18000;
+      do {
+        const value=get();
+        if(value) return value;
+        if(reader.querySelector('[role=alert]')) break;
+        await new Promise(resolve=>setTimeout(resolve,50));
+      } while(performance.now()<until);
+      throw Error();
+    };
+    const button=Array.from(reader.querySelectorAll('button')).find(b=>b.textContent==='打开对账文件夹');
+    if(!button||button.disabled||!navigator.userActivation.isActive) throw Error();
+    button.click();
+    const report=await wait(()=>reader.querySelector('dialog.local-report[open]'));
+    if(!report.textContent?.includes('已配对主评分证据 2 份，附加评审证据 0 份')||
+       !report.textContent.includes('含逐项账单')) throw Error();
+    const rows=[];
+    for(const number of [1,2]) {
+      const toggle=report.querySelector<HTMLButtonElement>('button[aria-label="试验 '+number+' 的评分证据"]')!;
+      toggle.click();
+      const section=await wait(()=>toggle.ariaExpanded==='true'?report.querySelector('.local-evidence'):null);
+      const get=(label:string)=>Array.from(section.querySelectorAll('p')).find(p=>p.textContent?.startsWith(label))?.querySelector('code')?.textContent;
+      const passed=number===2;
+      if(section.querySelector('strong')?.textContent!=='主评分证据 · '+(passed?'通过 · 1 分':'未通过 · 0 分')) throw Error();
+      rows.push({grade:get('评分 ID'),archive:get('文件 SHA-256'),output:get('回复 SHA-256'),passed});
+    }
+    return {sha:report.textContent.match(/清单 SHA-256 · ([0-9a-f]{64})/u)?.[1],rows};
+  }
+  try {
+    const result:Awaited<ReturnType<typeof inspect>>=await window.webContents.executeJavaScript('('+inspect.toString()+')()',true);
+    if(!digest.test(result.sha!)||result.rows.some(r=>!uuid.test(r.grade!)||!digest.test(r.archive!)||!digest.test(r.output!))) throw Error();
+    return result;
+  } catch { throw new SmokeFailure('HARNESS_MIXED_OFFLINE_FOLDER'); }
 }

@@ -111,29 +111,35 @@ export function disconnectReceipt(server, observed, platform, admin, profile) {
   });
 }
 
-export async function launchInstalled({app,browser,dir,deploymentId,timeout,drill}) {
+export async function launchInstalled({app,browser,dir,deploymentId,timeout,drill,chooseFolder}) {
   // The child only needs the disposable browser fixture. Never forward the
   // database password, site administration path or unrelated smoke options.
   const allowed=['PATH','HOME','TMPDIR','LANG','NODE_EXTRA_CA_CERTS','HARNIQO_TEST_ISSUER',
     'HARNIQO_TEST_USERNAME','HARNIQO_TEST_PASSWORD_FILE','HARNIQO_TEST_CERT','HARNIQO_TEST_CHROME'];
-  const env=Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  const offline=drill.HARNIQO_SMOKE_LOCAL_PICKER==='folder';
+  const env=offline?{PATH:process.env.PATH,HOME:dir,LANG:'C.UTF-8'}:
+    Object.fromEntries(allowed.filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
   if(process.platform==='linux') {
     for(const key of ['DISPLAY','XAUTHORITY']) if(process.env[key]) env[key]=process.env[key];
   }
   const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout,killSignal:'SIGKILL',env:{
     ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
-    HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
-    HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
-    HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
-    ...drill,
-    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:deploymentId,
+    ...(!offline && {HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
+      HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
+      HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:deploymentId}),
+    ...(chooseFolder && {GTK_USE_PORTAL:'0',GSETTINGS_BACKEND:'memory'}),...drill,
   }});
   let output='';
   child.stdout.setEncoding('utf8').on('data',chunk=>{output=(output+chunk).slice(-65536);});
+  const picker=chooseFolder&&spawn('bash',['apps/desktop/scripts/ubuntu-audit-picker.sh',
+    String(child.pid),offline?'open':'save',chooseFolder],{timeout,stdio:['ignore','ignore','inherit']});
+  const selected=picker&&once(picker,'close');
   const [code]=await once(child,'close');
+  if(picker && picker.exitCode===null) picker.kill();
   const records=output.split(/\r?\n/).filter(line=>line.startsWith('HARNIQO_SMOKE_RESULT='));
   assert.equal(records.length,1);
   const result=JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));
+  if(code===0&&selected) assert.equal((await selected)[0],0,'native folder selection failed');
   return {code,result};
 }
 

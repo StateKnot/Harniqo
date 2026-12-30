@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, safe
 import { desktopUpdater, pendingUpdate } from './updates';
 import type { UpdatePolicy } from './update-format';
 import { TrialBillingConflict } from '@harniqo/client/experiment-ledger';
-import { readLocalReport } from '@harniqo/client/experiment-reader';
+import { readAuditFolder, readLocalReport } from '@harniqo/client/experiment-reader';
 import { CHECK_UPDATES_CHANNEL, ENVIRONMENTS_CHANNEL, READ_LOCAL_REPORT_CHANNEL } from '../shared/interface';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -622,8 +622,15 @@ async function configureAssets(): Promise<void> {
   ipcMain.handle(READ_LOCAL_REPORT_CHANNEL,async (event,...args:unknown[])=>{
     if (!window || window.isDestroyed()) throw new Error('DESKTOP_REQUEST_DENIED');
     const owner=window;
-    assertDesktopRequest(event,args,owner.webContents,owner.webContents.mainFrame);
+    const folder=args[0]==='folder';
+    assertDesktopRequest(event,args,owner.webContents,owner.webContents.mainFrame,folder?1:0);
     try {
+      if(folder) {
+        const result=await dialog.showOpenDialog(owner,{title:'打开对账文件夹',properties:['openDirectory']});
+        if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
+        if(result.filePaths.length!==1) throw Error();
+        return {ok:true,snapshot:await readAuditFolder(result.filePaths[0]!)};
+      }
       const result=await dialog.showOpenDialog(owner,{title:'打开一份实验报告，可同时选择评分证据与脱敏轨迹',properties:['openFile','multiSelections'],
         filters:[{name:'Harniqo 实验报告、评分证据与轨迹',extensions:['json']}]});
       if(smoke) observeReportSelection(result);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { RuntimeRelease } from '../src/shared/interface';
@@ -2593,6 +2593,25 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
     assert.equal(roundTrip.rows.length,180);
     assert.equal(roundTrip.rows[0]!.evidence?.sha256,digest);
     assert.equal(roundTrip.rows.filter(row=>row.evidence).length,1);
+    const {readAuditFolder}=await import('@harniqo/client/experiment-reader');
+    assert.deepEqual(await readAuditFolder(group),roundTrip);
+    // Picking just the report is still useful. Opening the entire export
+    // must never silently fall back to a report with missing evidence.
+    const incomplete=mkdtempSync(resolve(files,'incomplete-'));
+    writeFileSync(resolve(incomplete,reportName),readFileSync(audit));
+    await assert.rejects(readAuditFolder(incomplete));
+    writeFileSync(resolve(incomplete,gradeName),JSON.stringify({...download,trial_id:reported.items[1]!.trial_id}));
+    await assert.rejects(readAuditFolder(incomplete));
+    const renamed=mkdtempSync(resolve(files,'renamed-'));
+    writeFileSync(resolve(renamed,reportName),readFileSync(audit));
+    writeFileSync(resolve(renamed,'harniqo-verification-'+org+'.json'),readFileSync(proof));
+    await assert.rejects(readAuditFolder(renamed));
+    if(process.platform!=='win32') {
+      const linked=mkdtempSync(resolve(files,'linked-'));
+      writeFileSync(resolve(linked,reportName),readFileSync(audit));
+      symlinkSync(proof,resolve(linked,gradeName));
+      await assert.rejects(readAuditFolder(linked));
+    }
     const ledger=JSON.parse(readFileSync(audit,'utf8')).report.ledger;
     assert.equal(ledger.length,6);
     assert.deepEqual(ledger[5],usageFixture(manifest,150));

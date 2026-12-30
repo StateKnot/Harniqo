@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {open} from 'node:fs/promises';
+import {lstat,open,opendir} from 'node:fs/promises';
+import {basename,isAbsolute,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {constants} from 'node:fs';
 import {TrialBillingConflict,reconcileExecution,reconcileLedger,reconcilePlanBudget,reconcileTrace} from './experiment-ledger.mjs';
@@ -11,11 +12,15 @@ export async function read(path) {
   return (await readFile(path)).value;
 }
 
-async function readFile(path,limit=maxBytes) {
-  const file=await open(path,constants.O_RDONLY|constants.O_NONBLOCK);
+async function readFile(path,limit=maxBytes,fromFolder=false) {
+  const file=await open(path,constants.O_RDONLY|constants.O_NONBLOCK|(fromFolder?constants.O_NOFOLLOW:0));
   try {
     const stat=await file.stat();
     if(!stat.isFile() || stat.size>limit) throw Error();
+    if(fromFolder) {
+      const entry=await lstat(path);
+      if(!entry.isFile()||entry.dev!==stat.dev||entry.ino!==stat.ino) throw Error();
+    }
     // Pin the read to the selected file and its initial size, including if
     // another application is still writing a report.
     const bytes=Buffer.alloc(stat.size+1);
@@ -152,20 +157,23 @@ export async function inspectGradeFiles(doc,paths) {
 
 // The picker may return files in any order. Each trial admits one trace,
 // one primary archive and (when planned) one additional Judge archive.
-async function selection(paths) {
+async function selection(paths,folder=false) {
   if(!paths.length||paths.length>1+3*4096) throw Error();
   let doc,events=0,bytes=0;
   const traces=new Map(),batch={bytes:0,files:[]};
   for(const path of paths) {
-    const {value,size,raw}=await readFile(path);
+    const name=folder?basename(path):'';
+    const {value,size,raw}=await readFile(path,name.startsWith('harniqo-verification-')?maxGradeBytes:maxBytes,folder);
     if(value?.format==='harniqo.exchange.v1') {
       if(doc) throw Error();
       inspect(value);
+      if(folder&&name!=='harniqo-audit-'+value.manifest.draft.experiment_id+'.json') throw Error();
       doc=value;
     } else if(value?.format==='harniqo.verification.v1') {
+      if(folder&&name!=='harniqo-verification-'+value.verification?.id+'.json') throw Error();
       addGrade(batch,raw);
     } else {
-      if(value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
+      if(folder||value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
       events+=value.events.length;
       bytes+=size;
       if(events>250000||bytes>maxBytes) throw Error();
@@ -188,7 +196,31 @@ function timeline(trace) {
 // The renderer gets a read-only projection, never the file, local path,
 // experiment draft, underlying deployment identities or executable actions.
 export async function readLocalReport(paths) {
-  const {doc,traces,grades}=await selection(Array.isArray(paths)?paths:[paths]);
+  return snapshot(await selection(Array.isArray(paths)?paths:[paths]));
+}
+
+// A directory selection promises a complete desktop export. A manual file
+// selection may intentionally include only part of the grading evidence.
+export async function readAuditFolder(directory) {
+  if(!isAbsolute(directory)) throw Error();
+  const before=await lstat(directory);
+  if(!before.isDirectory()) throw Error();
+  const paths=[];
+  for await(const entry of await opendir(directory)) {
+    if(!/\.json$/iu.test(entry.name)) continue;
+    if(paths.length>=1+2*4096||!entry.isFile()||
+      !/^harniqo-(?:audit|verification)-[0-9a-f-]{36}\.json$/iu.test(entry.name)) throw Error();
+    paths.push(join(directory,entry.name));
+  }
+  const result=snapshot(await selection(paths,true));
+  const after=await lstat(directory);
+  if(!after.isDirectory()||after.ino!==before.ino||after.dev!==before.dev||after.mtimeMs!==before.mtimeMs||
+    !result.hasLedger||paths.length<2||result.rows.some(row=>
+      !!row.grade!==!!row.evidence||!!row.judge!==!!row.judgeEvidence)) throw Error();
+  return result;
+}
+
+function snapshot({doc,traces,grades}) {
   const {manifest:m,report:r}=doc;
   return {
     purpose:m.draft.purpose,asOf:r.as_of,manifest:doc.manifest_sha256,

@@ -57,7 +57,7 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
         if(!result.exported) notify('已取消保存。');
         else if(!withEvidence) notify((audit?'对账报告':label)+'已保存。');
         else if(result.folder&&result.archives===count)
-          notify('已保存对账报告和 '+count+' 份评分原件。使用「打开本地实验报告」，全选文件夹 '+result.folder+' 中的 JSON 文件即可离线查看。');
+          notify('已保存对账报告和 '+count+' 份评分原件。点「打开对账文件夹」，选择 '+result.folder+' 即可离线核对。');
         else throw Error();
       } else throw Error();
     } catch {notify('');fail('保存失败，请重试。');}

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,realpath,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,realpath,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {sql,type Kysely} from 'kysely';
 import {createControlPlane} from '../discovery.ts';
@@ -66,16 +66,16 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
   let roots:[Target,Target],plan:Plan;
   const phases:string[]=[];
   let recovery:Awaited<ReturnType<typeof drivePrograms>>|undefined;
-  const startClient=async(phase:string,native:Target,plugin:Target,ref?:Plan)=>{
+  const startClient=async(phase:string,native:Target,plugin:Target,ref?:Plan,chooseFolder?:string)=>{
     console.info('mixed phase '+phase);
     const dial=[phase,'openclaw','plugin-langgraph',plugin.deployment];
     if(ref) dial.push(ref.id,ref.sha);
     const dir=await mkdtemp(join(temp,'desktop-'));
-    return launchInstalled({app,browser,dir,timeout:110000,deploymentId:native.deployment,
+    return launchInstalled({app,browser,dir,timeout:110000,deploymentId:native.deployment,chooseFolder,
       drill:{HARNIQO_SMOKE_MIXED_DRILL:dial.join(':')}});
   };
   const launch=async(step:'save'|Step)=>{
-    const phase=step==='shortage'?'start':step;
+    const phase=step==='shortage'?'start':step==='read'?'audit':step;
     const [native,plugin]=roots;
     // Interactive directory only. Both independent trial bindings must be
     // renewed by their own mTLS readiness probes.
@@ -84,8 +84,9 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
         WHERE project_id=${root.projectId} AND runtime_instance_id=${root.b.runtimeInstanceId}`.execute(owner);
       assert.equal(updated.numAffectedRows,1n);
     }
-    const {code,result}=await startClient(phase,native,plugin,phase==='save'?undefined:plan);
-    phases.push(step);
+    const destination=phase==='audit'?await mkdtemp(join(temp,'export-')):undefined;
+    const {code,result}=await startClient(phase,native,plugin,phase==='save'?undefined:plan,destination);
+    phases.push(destination?'audit':step);
     if(step==='shortage') {
       assert.equal(code,1);
       assert.deepEqual(result,{schemaVersion:1,status:'failed',error:'HARNESS_MIXED_GRADING_UNAVAILABLE'});
@@ -110,6 +111,22 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       return;
     }
     assert.equal(mixed.compared,true);
+    assert.ok(destination);
+    const folders=await readdir(destination);
+    assert.equal(folders.length,1);
+    assert.match(folders[0]!,/^harniqo-[0-9a-f-]{36}$/u);
+    const folder=join(destination,folders[0]!);
+    assert.equal((await readdir(folder)).length,3);
+    console.info('mixed phase offline');
+    const offline=await launchInstalled({app,dir:await mkdtemp(join(temp,'offline-')),timeout:35000,
+      drill:{HARNIQO_SMOKE_LOCAL_PICKER:'folder'},chooseFolder:folder});
+    assert.equal(offline.code,0,'offline '+(/^[A-Z_0-9]+$/.test(offline.result.error)?offline.result.error:''));
+    assert.partialDeepStrictEqual(offline.result,{status:'passed',sourceCommit:revision,sourceDirty:false,
+      runtime:{isPackaged:true},rendered:true,probe:{userActionRequired:true}});
+    const local=offline.result.probe.localPicker;
+    assert.equal(local.sha,plan.sha);
+    assert.equal(local.rows.length,2);
+    phases.push('offline');
     const {rows}=await sql<{id:string;trial_id:string;agent_attempt_id:string;run_id:string;output_text:string;harness:string}>
       `SELECT v.id,v.trial_id,v.agent_attempt_id,v.run_id,r.output_text,t.harness
       FROM harniqo.verification_attempts v JOIN harniqo.runs r ON r.id=v.run_id
@@ -120,8 +137,11 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     for(const [index,row] of rows.entries()) {
       assert.equal(row.harness,index===0?'openclaw':'plugin-langgraph');
       assert.equal(row.output_text,index===0?'24':'25');
-      // The comparison, trial detail and manual archive viewer bind the same grade.
-      assert.equal(archiveReads.get(row.id),3);
+      // Comparison, trial detail, archive viewer and export each read the
+      // same grade. The fresh offline process cannot access the platform.
+      assert.equal(archiveReads.get(row.id),4);
+      assert.deepEqual(local.rows[index],{grade:row.id,archive:mixed.rows[index].archive,
+        output:hash(row.output_text),passed:index===1});
       assert.partialDeepStrictEqual(mixed.rows[index],{harness:row.harness,trial:row.trial_id,run:row.run_id,
         attempt:row.agent_attempt_id,grade:row.id,output:hash(row.output_text),passed:index===1});
     }
@@ -200,13 +220,14 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       save:async(a,b)=>{roots=[a,b];await launch('save');return plan;},
       launch,execute:async(a,b,prompt,run)=>{recovery=await drivePrograms(env,manifest,a,b,prompt,run);},
     });
-    assert.deepEqual(phases,['save','shortage','start','read']);
+    assert.deepEqual(phases,['save','shortage','start','audit','offline']);
     assert.equal(count('/datasets'),1);
     assert.equal(count('/experiments'),1);
     assert.equal(count('/runs'),0);
     assert.equal(archiveReads.size,2);
     await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({
-      revision,...evidence,phases,commands:count('/execution'),archives:archiveReads.size,archiveReadsPerGrade:3,recovery,
+      revision,...evidence,phases,commands:count('/execution'),archives:archiveReads.size,archiveReadsPerGrade:4,recovery,
+      offline:{files:3,matched:2,freshProfile:true},
       programs:['openclaw','plugin-langgraph'],model:'scripted-local',matched:[1,1],passed:[false,true],compared:true,
     })+'\n',{mode:0o600,flag:'wx'});
   } finally {

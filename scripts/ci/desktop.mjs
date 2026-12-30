@@ -191,7 +191,8 @@ function ubuntuInstalled() {
   if (process.env.HARNIQO_TEST_MIXED_PROGRAMS === 'true') {
     const mixed = readJson(path.join(evidence, 'ubuntu-mixed.json'));
     assert.deepEqual(mixed, { revision:smoke.sourceCommit, ...smoke.installed,
-      phases:['save','shortage','start','read'], commands:1, archives:2, archiveReadsPerGrade:3,
+      phases:['save','shortage','start','audit','offline'], commands:1, archives:2, archiveReadsPerGrade:4,
+      offline:{files:3,matched:2,freshProfile:true},
       recovery:{connector:'plugin-langgraph',states:['unknown','completed'],sameTurn:true,modelRequests:1},
       programs:['openclaw','plugin-langgraph'], model:'scripted-local', matched:[1,1],
       passed:[false,true], compared:true });

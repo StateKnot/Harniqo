@@ -63,7 +63,7 @@ if ! bash deploy/identity/qualify-keycloak.sh bash -ec '
   exec node --test apps/control-plane/workbench-routes.integration.ts
 ' >"$work/route.log" 2>&1; then
   # Never upload browser, worker, gateway or identity provider logs.
-  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_0-9]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read|connect|offer|accept|trace)|mixed trials [a-z_]+/[a-z_]+|mixed gateway stopped' "$work/route.log" | tail -25 >&2 || true
+  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_0-9]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read|audit|offline|connect|offer|accept|trace)|Audit picker (failed at line [0-9]+|confirmed (open|save))|mixed trials [a-z_]+/[a-z_]+|mixed gateway stopped' "$work/route.log" | tail -25 >&2 || true
   exit 1
 fi
 docker logs "$gateway" >"$work/gateway.log" 2>&1

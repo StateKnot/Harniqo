@@ -563,6 +563,8 @@ async function localLedger() {
   click('打开本地实验报告');
   await until('file mismatch replaces cancellation',()=>textIncludes('无法核对所选文件')&&!textIncludes('已取消选择')
     &&!root.querySelector('dialog'));
+  click('打开对账文件夹');
+  await until('partial audit folder is never displayed',()=>textIncludes('无法核对完整文件夹')&&!root.querySelector('dialog'));
   for(const [reason,label] of [['run_release','已有执行尝试'],['grade_release','评分结果或用量'],
     ['grade_stop','评分停机记录'],['judge_usage','模型评审的输入或输出用量']] as const) {
     Object.assign(api,{readLocalReport:async()=>({ok:false,error:'invalid_trial_billing',ordinal:180,reason})});
@@ -570,8 +572,8 @@ async function localLedger() {
     await until('last-page charge conflict: '+reason,()=>textIncludes('试验 180 · '+label)&&
       !!root.querySelector('[role=alert]')&&!root.querySelector('dialog'));
   }
-  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot})});
-  click('打开本地实验报告');
+  Object.assign(api,{readLocalReport:async(mode?:string)=>mode==='folder'?{ok:true,snapshot}:{ok:false,error:'invalid_local_report'}});
+  click('打开对账文件夹');
   await until('report replaces error',()=>!!root.querySelector('dialog.local-report[open]')&&!root.querySelector('[role=alert]'));
   await until('audited usage',()=>textIncludes('执行及评分已结算合计 0.17 USD')&&textIncludes('等待 13 ms'));
   await until('redacted endpoints stay unknown',()=>textIncludes('端点未导出')&&textIncludes('无法核对端点')
@@ -4842,7 +4844,8 @@ async function configureDatasets() {
   click('导出对账报告');
   await until('audit exported',()=>textIncludes('对账报告已保存。'));
   click('导出对账报告和评分原件');
-  await until('archive folder exported',()=>textIncludes('已保存对账报告和 2 份评分原件')&&textIncludes('harniqo-checked'));
+  await until('archive folder exported',()=>textIncludes('已保存对账报告和 2 份评分原件')&&
+    textIncludes('打开对账文件夹')&&textIncludes('harniqo-checked'));
   exportError='download_integrity_failed';
   click('导出对账报告和评分原件');
   await until('no stale success for incomplete set',()=>textIncludes('未能核对全部评分原件')&&!textIncludes('harniqo-checked'));
