@@ -1,0 +1,173 @@
+{
+  "date_utc": "2026-12-30",
+  "tasks": {
+    "M4-01": "IMPLEMENTED",
+    "M6-02": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "qualification_passed": false,
+  "source": "19ac3cb8b66d31d9e1d2e8435defcba7d03d40ec",
+  "scope": "Add filtered project deployments to one experiment and preserve selection order through the final candidate in offline evidence. Single-task comparisons keep their own limit.",
+  "limits": {
+    "experiment_candidates": 32,
+    "single_task_comparison": 16,
+    "total_trials": 4096,
+    "max_repetitions": 100,
+    "automatic_start": false
+  },
+  "upgrade": "Apply migration 151 and upgrade control plane, workers and readers before sharing manifests with more than 16 candidates.",
+  "local": {
+    "platform": "macOS arm64, Node 24.22.1",
+    "renderer": {
+      "isolated_electron": true,
+      "permitted_options": 33,
+      "excluded": [
+        "different project",
+        "submission disabled",
+        "reserved handoff"
+      ],
+      "selection_steps": [
+        1,
+        26,
+        5
+      ],
+      "preview_session_order_matched": true,
+      "duplicate_label_checked_by_id": true,
+      "over_limit_partial_add": false,
+      "blocked_43_times_32_times_3": true,
+      "cleared_hidden_selections": true
+    },
+    "planned": {
+      "source": "apps/control-plane/workbench-store/plugin-trials.integration.ts",
+      "environment": "Disposable PostgreSQL, authenticated HTTPS and compiled desktop process. Synthetic target records. No attempt to dispatch the large manifest.",
+      "prior_failures": [
+        "HTTP 400 from experiment preview",
+        "HTTP 400 from workspace preview",
+        "HTTP 500 persisting the plan before widening the trial candidate constraint"
+      ],
+      "candidate_limit": 32,
+      "over_limit_http": 400,
+      "max_runs_31_blocked": true,
+      "unauthorized_workspace_http": 403,
+      "planned": 32,
+      "admitted": 0,
+      "desktop_reopened_and_exported": true,
+      "export_includes_ledger": false,
+      "last_candidate_offline": 32
+    },
+    "graded_fixture": {
+      "source": "scripts/qualification/evaluation/check-scale.test.mjs",
+      "synthetic": true,
+      "candidates": 32,
+      "ledger_pages": 2,
+      "paired_last_grade": true,
+      "rejected_grade_for_candidate_31": true,
+      "real_runs": 0
+    },
+    "checks": {
+      "types": "control plane, desktop main, renderer and tests",
+      "desktop_tests": 252,
+      "report_tests": 16,
+      "contract_fixtures": 657,
+      "positive": 304,
+      "negative": 353,
+      "lifecycle_states": 11,
+      "transitions": 15,
+      "openapi_regenerated": true,
+      "source_contract_sha256": "58290baf79cf843807a6b2a1c30d7aef4c61548a02dbea69a7bd01bb08d893d2"
+    },
+    "source": "3774767a1d34e5e5c9ed6521531b29c6f07391dc",
+    "selector_reproduction": {
+      "prior_direct_labels": 0,
+      "matrix": 3,
+      "orders": 3,
+      "mismatched_target_rejected": true,
+      "source": "19ac3cb8b66d31d9e1d2e8435defcba7d03d40ec",
+      "scope": "Both picker conditions exercised in the isolated renderer. Full order dispatch not included."
+    }
+  },
+  "designated_site": {
+    "changed": false,
+    "local_ssh": "timeout",
+    "forwarded_ssh": "banner timeout",
+    "discovery": "connection timeout",
+    "new_live_model_runs": 0,
+    "daily_desktop_replaced": false
+  },
+  "plugins": {
+    "catalog": 26,
+    "previous_installed_single_turn_records": 24,
+    "previous_evidence": "m401-installed-plugins-2026-12-30.json",
+    "user_deferred": [
+      "tencent-harness",
+      "oao"
+    ]
+  },
+  "remaining": [
+    "Designated site installation, authenticated real model executions, independent grading VM and matching visible results",
+    "Formal 180-trial baseline, rerun, reliability and resource checks",
+    "Signed distribution acceptance on each native platform"
+  ],
+  "first_installed_attempt": {
+    "source": "3774767a1d34e5e5c9ed6521531b29c6f07391dc",
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/52854792964/job/163621180202",
+    "pr": "https://github.com/StateKnot/Harniqo/actions/runs/52854782173/job/163621136561",
+    "failure": "The mixed job reached both model request checks. Its later three-candidate matrix stage and the normal DEB job then failed. The old selector looked for direct child labels after the options moved into the filtered list."
+  },
+  "installed": {
+    "job": "https://github.com/StateKnot/Harniqo/actions/runs/52856158954/job/163625846449",
+    "workflow": "desktop.yml / workflow_dispatch / ubuntu_mixed",
+    "platform": "Ubuntu 24.04 x64, Xvfb, test-signed DEB on an isolated runner",
+    "scope": "Select OpenClaw, search and add the pinned LangGraph deployment, check grading resource shortage, one start and both scores, export and reopen in a clean profile. Two real programs use a scripted model. A separate 20 × 3 × 3 plan remains unstarted.",
+    "artifact": {
+      "id": 18285416541,
+      "name": "desktop-linux-x64-19ac3cb8b66d31d9e1d2e8435defcba7d03d40ec",
+      "digest": "sha256:c610e9e9974b39ccc439e31884a85287479732022322d4a2ec856f946edd5871",
+      "created_at": "2026-12-30T22:58:33Z"
+    },
+    "receipt": {
+      "revision": "19ac3cb8b66d31d9e1d2e8435defcba7d03d40ec",
+      "installerSha256": "1dd9f9aefaa5f855257f48c27dabe9e76aab59b93e79f96ddff565d6157b4d49",
+      "asarSha256": "f53f2ddfd0b37ffd2ea47cce95b8b4bd30acb0d40b30e9b7ebca259ae6f601d4",
+      "phases": [
+        "save",
+        "shortage",
+        "start",
+        "audit",
+        "offline"
+      ],
+      "commands": 1,
+      "archives": 2,
+      "archiveReadsPerGrade": 4,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 1
+      },
+      "offline": {
+        "files": 3,
+        "matched": 2,
+        "freshProfile": true
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        1
+      ],
+      "passed": [
+        false,
+        true
+      ],
+      "compared": true
+    }
+  }
+}
