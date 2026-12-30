@@ -77,8 +77,9 @@ if(installedPair) assert.ok(!longStream && !liveCredentials && !apiCrash && !rec
   process.env.HARNIQO_TEST_DESKTOP_RECOVERY!=='1' && process.env.HARNIQO_TEST_EXTERNAL_SESSION==='1');
 const routeTimeout = installedPair ? 360_000 : longStream ? 180_000 : 120_000;
 const mixedTimeout = 30_000;
+const suiteTimeout = routeTimeout * (installedPair || liveCredentials || recoveryRoot ? 1 : 3) + mixedTimeout;
 test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
-  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: routeTimeout + mixedTimeout }, async t => {
+  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: suiteTimeout }, async t => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
   if (recoveryRoot) {
     assert.ok(!liveCredentials && isAbsolute(recoveryRoot));
@@ -159,8 +160,11 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
   let executionExpired = false;
   let authorizeCallsAfterExpiry = 0;
   let recoveredAttemptId: string | undefined;
-  // The two cases share one disposable cluster, but a new mixed run must
-  // neither consume the existing route budget nor extend its deadline.
+  // These scenarios share one disposable cluster. Only register the next
+  // phase once its prerequisites have passed. Keep real leases, request
+  // deadlines and in-process timing assertions independent of test startup.
+  let managed: (() => Promise<void>) | undefined;
+  let nativeAdapters: (() => Promise<void>) | undefined;
   let mixed: (() => Promise<void>) | undefined;
   let shutdown: (() => Promise<void>) | undefined;
   async function routes() {
@@ -757,19 +761,22 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       {stream:{runId:string;lastSeq:number}} |
       {approval: {id: string; runId: string; attemptId: string; digest: string; action: 'inspect'|'verifyDenial'|'allow'}}) {
       const file = fileURLToPath(new URL('../desktop/.test-build/tests/receipt-process.js', import.meta.url));
+      // A new desktop process represents a new login. Reuse the principal,
+      // not the fixture token issued before the earlier lease-expiry tests.
+      const projectMember='stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase ||
+        'comparison' in phase || ('datasetCheck' in phase && phase.datasetCheck.reader);
+      const reader=projectMember || ('experiment' in phase && phase.experiment.reader);
+      const auth={certPath,bearer:await jwt(reader?'other-principal':'authorized')};
       const child = spawn(process.execPath, [file], {
         stdio: ['pipe', 'inherit', 'inherit'], timeout: 15_000, env: { PATH: process.env.PATH },
       });
-      child.stdin.end(JSON.stringify('mixedExperiment' in phase
-        ? {certPath,bearer:await jwt('authorized'),...phase}
-        : 'experiment' in phase
-        ? {certPath,bearer:await jwt(phase.experiment.reader?'other-principal':'authorized'),...phase}
-        : 'stream' in phase || 'approval' in phase || 'rerun' in phase || 'cancellation' in phase || 'comparison' in phase
-        || ('datasetCheck' in phase && phase.datasetCheck.reader)
-        ? {certPath, bearer: otherPrincipal, organizationId, projectId, ...phase}
+      child.stdin.end(JSON.stringify('mixedExperiment' in phase || 'experiment' in phase
+        ? {...auth,...phase}
+        : projectMember
+        ? {...auth,organizationId,projectId,...phase}
         : 'history' in phase || 'apiRecovery' in phase
-        ? {certPath,bearer:await jwt('authorized'),sessionId,prompt:submission.prompt,...phase}
-        : {dir: desktopDir, certPath, bearer:'comparisonRerun' in phase || 'datasetCheck' in phase || 'pauseExperiment' in phase?await jwt('authorized'):bearer, issuer, clientId: desktopClientId,
+        ? {...auth,sessionId,prompt:submission.prompt,...phase}
+        : {dir: desktopDir,...auth,issuer,clientId:desktopClientId,
           sessionId, prompt: submission.prompt, ...phase}));
       const [code] = await once(child, 'close');
       assert.equal(code, 0, 'desktop receipt process failed');
@@ -1925,58 +1932,65 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
         pending_approvals: pending.pending_approvals, pending_inputs: pending.pending_inputs,
       });
       assert.equal(starts, 1, 'accepting stop while offline must not execute another native run');
-      const rolloutWorker=database(workerUrl);
-      try {
-        await verifyConfigurationHttp(owner, rolloutWorker, { organizationId, projectId, principalId: otherPrincipalId },
-          origin + projectPath, deployments.deployments[0]!.id, sessionId, receipt.run_id,
-          bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert, longStream);
-      } finally { await rolloutWorker.destroy(); }
-      await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
-        platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
-        { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl,
-          ...(desktopRecovery && {desktopRerun:(runId:string, revision:number, retryKey:string) =>
-            desktopPhase({rerun:{runId,revision,key:retryKey}})}) });
-      await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
-        executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
-          ...(longStream && {desktopStream:(runId:string,lastSeq:number)=>desktopPhase({stream:{runId,lastSeq}})}),
-          ...(desktopRecovery && {desktopCancellation:(runId:string,phase:'stop'|'reopen') =>
-            desktopPhase({cancellation:{runId,phase}})}),
-          settlePendingStop: async () => {
-          const worker = database(workerUrl);
-          try {
-            const { rows } = await sql<{id:string}>`SELECT id FROM harniqo.commands WHERE resource_id=${nextRun.run_id}
-              AND operation='submit_run'`.execute(owner);
-            assert.equal(await assignHermesJob(worker, {organizationId, projectId, principalId,
-              runId:nextRun.run_id,commandId:rows[0]!.id}), 'terminal');
-            assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id),bearer)).json(),
-              {run:{state:'cancelled'},last_seq:3});
-          } finally { await worker.destroy(); }
-        },
-        certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
-      // After a real grading lease the initial tokens may have expired. Exercise
-      // project permissions with live identities, including the denied actors.
-      await verifyTrialReviews(owner,projectPath,projectId,otherPrincipalId,await jwt('other-principal'),await jwt('no-project'),http);
-      assert.deepEqual(revoked.slice(0,2),['test-renew','test-access']);
-      assert.ok([...memberKv.values()].some(entry=>'revoked' in entry.data && !('tokens' in entry.data)));
-      await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
-      const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
-      await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown,reader=false)=>
-          desktopPhase({experiment:{project,id,runId,attemptId,receipt,reader,
-            output:join(temp,reader?'shared-experiment.json':'experiment.json'),trace:join(temp,reader?'shared-trial.json':'trial.json')}}),
-          desktopPauseExperiment:(project:string,id:string,runId:string)=>desktopPhase({pauseExperiment:{project,id,runId}}),
-          desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
-          desktopDataset:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>
-            desktopPhase({datasetCheck:{project,v1,v2,judged,reader}}),
-          desktopComparisonRerun:(id:string,expectedId:string|null)=>desktopPhase({comparisonRerun:{id,expectedId}}),
-          desktopComparison:(project:string,id:string)=>
-          desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
-        bearer:await jwt('authorized'),other:await jwt('other-principal'),http},handoffSource);
-      mixed=async()=>verifyPluginTrials(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
-        bearer:await jwt('authorized'),other:await jwt('other-principal'),http},runnerUrl,
-        desktopRecovery?mixedExperiment=>desktopPhase({mixedExperiment}):undefined);
+      const initialRunId=receipt.run_id;
+      managed=async()=>{
+        const bearer=await jwt('authorized'),otherPrincipal=await jwt('other-principal');
+        const rolloutWorker=database(workerUrl);
+        try {
+          await verifyConfigurationHttp(owner, rolloutWorker, { organizationId, projectId, principalId: otherPrincipalId },
+            origin + projectPath, deployments.deployments[0]!.id, sessionId, initialRunId,
+            bearer, otherPrincipal, principalId, epoch, ownerUrl, provisionerUrl, temp, tls.cert, longStream);
+        } finally { await rolloutWorker.destroy(); }
+        await verifyManagedPreparationHttp(owner, { organizationId, projectId, principalId: otherPrincipalId,
+          platformEpoch: epoch, deploymentId: deployments.deployments[0]!.id, executionTargetId: executionId },
+          { projectUrl: origin + projectPath, token: otherPrincipal, temp, certPath, keyPath, workerDatabase, provisionerUrl, gatewayUrl,
+            ...(desktopRecovery && {desktopRerun:(runId:string, revision:number, retryKey:string) =>
+              desktopPhase({rerun:{runId,revision,key:retryKey}})}) });
+        await verifySupervisorHttp({ organizationId,projectId,principalId: otherPrincipalId,deploymentId: deployments.deployments[0]!.id,
+          executionTargetId: executionId,platformEpoch: epoch }, { projectUrl: origin + projectPath,token: otherPrincipal,temp,
+            ...(longStream && {desktopStream:(runId:string,lastSeq:number)=>desktopPhase({stream:{runId,lastSeq}})}),
+            ...(desktopRecovery && {desktopCancellation:(runId:string,phase:'stop'|'reopen') =>
+              desktopPhase({cancellation:{runId,phase}})}),
+            settlePendingStop: async () => {
+            const worker = database(workerUrl);
+            try {
+              const { rows } = await sql<{id:string}>`SELECT id FROM harniqo.commands WHERE resource_id=${nextRun.run_id}
+                AND operation='submit_run'`.execute(owner);
+              assert.equal(await assignHermesJob(worker, {organizationId, projectId, principalId,
+                runId:nextRun.run_id,commandId:rows[0]!.id}), 'terminal');
+              assert.partialDeepStrictEqual(await (await http(runPath(nextRun.run_id),bearer)).json(),
+                {run:{state:'cancelled'},last_seq:3});
+            } finally { await worker.destroy(); }
+          },
+          certPath,keyPath,ownerUrl,runnerUrl,operatorUrl,gatewayUrl,runtimeUrl,platform: JSON.parse(await readFile(configPath,'utf8')).platform });
+        // After a real grading lease the initial tokens may have expired. Exercise
+        // project permissions with live identities, including the denied actors.
+        await verifyTrialReviews(owner,projectPath,projectId,otherPrincipalId,await jwt('other-principal'),await jwt('no-project'),http);
+        assert.deepEqual(revoked.slice(0,2),['test-renew','test-access']);
+        assert.ok([...memberKv.values()].some(entry=>'revoked' in entry.data && !('tokens' in entry.data)));
+        nativeAdapters=checkNative;
+      };
+      async function checkNative() {
+        await verifyOpenClaw(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+          bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
+        const handoffSource=await verifyOctop(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+          bearer:await jwt('authorized'),other:await jwt('other-principal'),http});
+        await verifyOpenCode(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+          ...(desktopRecovery && {desktopExperiment:(project:string,id:string,runId:string,attemptId:string,receipt:unknown,reader=false)=>
+            desktopPhase({experiment:{project,id,runId,attemptId,receipt,reader,
+              output:join(temp,reader?'shared-experiment.json':'experiment.json'),trace:join(temp,reader?'shared-trial.json':'trial.json')}}),
+            desktopPauseExperiment:(project:string,id:string,runId:string)=>desktopPhase({pauseExperiment:{project,id,runId}}),
+            desktopRerunExperiment:(project:string,id:string,blocked:boolean)=>desktopPhase({fixedExperiment:{project,id,blocked}}),
+            desktopDataset:(project:string,v1:string,v2:string,judged:string,reader:boolean)=>
+              desktopPhase({datasetCheck:{project,v1,v2,judged,reader}}),
+            desktopComparisonRerun:(id:string,expectedId:string|null)=>desktopPhase({comparisonRerun:{id,expectedId}}),
+            desktopComparison:(project:string,id:string)=>
+            desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
+          bearer:await jwt('authorized'),other:await jwt('other-principal'),http},handoffSource);
+        mixed=async()=>verifyPluginTrials(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+          bearer:await jwt('authorized'),other:await jwt('other-principal'),http},runnerUrl,
+          desktopRecovery?mixedExperiment=>desktopPhase({mixedExperiment}):undefined);
+      }
       shutdown=async()=>{
         await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', await jwt('authorized'), () => server!.close());
         server = undefined;
@@ -1986,6 +2000,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
   try {
     await t.test(installedPair?'Installed OpenClaw and LangGraph experiment':'Workbench routes and recovery',
       { timeout: routeTimeout }, routes);
+    if (managed) await t.test('Managed configuration, worker recovery and grading', { timeout: routeTimeout }, managed);
+    if (nativeAdapters) await t.test('Native connector recovery, handoff and comparison', { timeout: routeTimeout }, nativeAdapters);
     if (mixed) await t.test('Plugin and native comparison, grading and report recovery', { timeout: mixedTimeout }, mixed);
     await shutdown?.();
   } finally {
