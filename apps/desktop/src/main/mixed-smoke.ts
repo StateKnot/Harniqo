@@ -29,7 +29,7 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
 }
 
 type Fixture=NonNullable<ReturnType<typeof mixedDrill>>;
-type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'REPLY';
+type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'COMPARE'|'REPLY';
 const prompt='Return the sum of 17 and 8 as digits.';
 
 // Serialized into the installed renderer. Exercise the visible controls and
@@ -140,6 +140,22 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
     const rates=await wait(()=>panel.querySelector('table[aria-label="首次与最终结果"]'));
     return all(rates,'tbody tr').map(r=>all(r,'th,td').slice(0,4).map(c=>c.textContent));
   }
+  if(step==='COMPARE') {
+    await click('对照同题回复');
+    const columns=await wait(()=>{
+      const cards=all(panel,'.report-replies .reply-columns article');
+      return cards.length===2 && cards.every(card=>card.querySelector(':scope > pre'))?cards:undefined;
+    });
+    return columns.map((card,i)=>{
+      const answer=card.querySelector(':scope > pre')!.textContent!;
+      const passed=answer.trim()==='25';
+      const labels=all(card,':scope > p').map(e=>e.textContent!);
+      if(card.dataset.ordinal!==String(i+1)||card.querySelector('h5')?.textContent!==pins[i].name+' · '+targets[i]!.label||
+        !labels.includes(passed?'评分通过 · 交付已核验':'任务未通过 · 未计入交付')||
+        !labels.includes(passed?'主评分 · 通过 · 1 分':'主评分 · 未通过 · 0 分')) throw Error();
+      return answer;
+    });
+  }
   const rows=all(panel,'table[aria-label="报告试验明细"] > tbody');
   if(rows.length!==2) throw Error();
   const row=rows[index]!;
@@ -207,6 +223,9 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
   await step('OPEN');
   if(fixture.phase==='start') return {phase:'start',...await step('START')};
   const rates=await step('REPORT');
-  const rows=checkedResults([await step('REPLY',0),await step('REPLY',1)],rates);
-  return {phase:'read',...fixture.source,rows};
+  const columns=await step('COMPARE');
+  const details:Row[]=[await step('REPLY',0),await step('REPLY',1)];
+  if(details.some((row,i)=>row.answer!==columns[i])) throw new SmokeFailure('HARNESS_MIXED_COLUMNS');
+  const rows=checkedResults(details,rates);
+  return {phase:'read',...fixture.source,compared:true,rows};
 }

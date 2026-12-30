@@ -279,8 +279,10 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
    If the receipt is lost, inspect execution state before doing anything else.
 3. After both primary archives are available, use
    `read:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`.
-   This reopens the report, checks each displayed reply against its archived
-   digest and score, and checks the aggregate and per-candidate rates.
+   This reopens the report, compares the side-by-side replies and grades
+   with the two individual Trial records, then checks each archived output
+   digest, score and the aggregate and per-candidate rates. The receipt
+   records `compared: true` and omits reply text.
    Compare the returned IDs against both server receipts. A passing drill can
    include wrong answers when the independent grades correctly reject them.
    Keep the receipts private. Record separately which actual providers ran.
@@ -654,6 +656,14 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 在试验行点击「N 条事件」，按序号查看平台状态、首次执行或重试、工具开始和结束、耗时、回复片段长度。相同的工具关联编号用于对应开始与结束。已裁剪前缀会单独注明。没有选中对应文件的试验会显示「未选择」，勾选「只看已选轨迹」仅筛选明细，汇总仍按全部计划试验计算。脱敏轨迹不包含回复正文或工具参数。
 
 客户端仅在本机核对文件中的清单、试验、评分、轨迹、汇总及附带的逐项账单，不上传文件，也不从文件启动任务。请从可信来源取得报告，核对原始文件摘要。最新执行状态与账单请在授权项目内查看。单独的轨迹或评分证据不能作为完整报告打开。
+
+### 并排核对同一任务的回复（M6-06）
+
+实验有至少两个候选时，在「查看实验报告」中点「对照同题回复」。默认打开已展开的试验所在组，未展开时从当前页第一项开始。选择「对照任务」和「重复序号」，查看同一题、同一次重复下所有候选的最终回复。下方明细表的筛选范围不限制对照列。保密任务按位置标识。
+
+每列给出部署、Harness、计划模型、任务结果、主评分和交付状态。附加评审单列，重试会注明首次结果。点「查看实际指令」可核对该次运行保存的输入。点「查看试验 … 的明细」可定位到对应试验，核对评分证据、产物与费用。取消、失败和不兼容的候选保留在原位置。
+
+打开对照后，客户端按当前权限只读取该组运行成功的记录。单个候选暂时失联时可重新读取本组回复。执行记录发生变化时请刷新实验报告。切换题目、重复序号或收起对照后，客户端丢弃原来的对照内容。对照不会重新下发任务，也不会把指令和回复加入导出文件。
 
 ### 重开批量实验与核对缺少的评分
 

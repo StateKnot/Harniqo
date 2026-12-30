@@ -13,6 +13,7 @@ import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
 import { LocalReportReader } from '../../src/renderer/local-report';
 import { CandidateConditions } from '../../src/renderer/result-tables';
+import { ReportReplies } from '../../src/renderer/experiment-replies';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 import { PendingNavigation, PendingInbox } from '../../src/renderer/pending-navigation';
 import { ToolApprovals } from '../../src/renderer/tool-approvals';
@@ -407,6 +408,7 @@ async function run() {
   await versionGate();
   await switchEnvironment();
   await compareConditions();
+  await compareExperimentReplies();
   await localLedger();
   return { loginComposer:true, sameSessionFollowUp:true, taskReconnect:true, interactionReconnect:true, switchEnvironment:true, projectSwitch:true, pagedProjectSwitch:true, versionGate:true, accessAudit:true, team:true, retired, datasets, comparisons, tasks, artifacts, questions, approvals, branch, sessionRefresh, timeline, identity, history, activity, allocation, uploadRecovery, writes:previousWrites, publishCalls, catalogRefreshes, preparationCalls: starts, cleanupCalls,firstGrant };
 }
@@ -431,6 +433,85 @@ async function compareConditions() {
   view.render(<CandidateConditions pins={[first,first]}/>);
   await until('same plan after network change',()=>textIncludes('网络策略 1 组')&&!textIncludes('候选的运行条件不同'));
   view.unmount();
+}
+
+async function compareExperimentReplies() {
+  const ids=()=>[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
+  const {manifest:plan}=experimentFixture(organizationId,projectId,crypto.randomUUID(),crypto.randomUUID(),ids(),ids());
+  const report=reportFixture(plan);
+  plan.tasks[0]!.id=null;
+  plan.candidates[1]!.pin!.harness='plugin-pi';
+  const calls:number[]=[];
+  const wrong=crypto.randomUUID();
+  for(const ordinal of [2,4,11]) {
+    const a=crypto.randomUUID();
+    Object.assign(report.progress.items[ordinal-1]!,{run_id:crypto.randomUUID(),attempt_id:a,state:'succeeded',
+      verification:{id:crypto.randomUUID(),state:ordinal===4?'failed':'pending'}});
+    Object.assign(report.items[ordinal-1]!,{first_attempt_id:a,first:'task_failed',final:ordinal===4?'task_failed':'grading',
+      archived:ordinal===4});
+  }
+  report.progress.items[3]!.judge={id:crypto.randomUUID(),state:'passed'};
+  let release:(()=>void)|undefined;
+  let failure:'stale'|'wrong'|'offline'|'denied'|'removed'|undefined;
+  let revoked=false,opened=0;
+  const reader:DesktopInterface['experiment']=async req=>{
+    if(req.action!=='trialRun'||req.projectId!==projectId||req.id!==report.progress.experiment_id||
+       req.reportAsOf!==report.usage.as_of||req.runId!==report.progress.items[req.ordinal-1]?.run_id)
+      throw Error('wrong report read');
+    calls.push(req.ordinal);
+    if(req.ordinal===2) await new Promise<void>(done=>{release=done;});
+    if(req.ordinal===4) {
+      if(failure==='denied') return {ok:false,error:'access_denied'};
+      if(failure==='stale') return {ok:false,error:'cursor_expired'};
+      if(failure==='offline') throw Error('offline');
+    }
+    const candidate=report.items[req.ordinal-1]!.candidate;
+    return {ok:true,run:{id:req.runId,deploymentId:failure==='wrong'&&candidate===2?wrong:plan.candidates[candidate-1]!.deployment_id,
+      state:'succeeded',reply:'回复正文-'+req.ordinal+'!',prompt:'原始指令-'+req.ordinal+'!',
+      ...(failure==='removed'&&candidate===2?{historyRemoved:true as const}:{})}};
+  };
+  const saved=window.harniqo.experiment;
+  Object.assign(api,{experiment:reader});
+  const view=createRoot(root);
+  const render=(version:number)=>view.render(<ReportReplies initial={report.items[0]!} plan={plan} report={report}
+    projectId={projectId} version={version} denied={()=>{revoked=true;}} errorMessage={code=>code}
+    openTrial={n=>{opened=n;}}/>);
+  const change=(i:number,value:string)=>{
+    const input=root.querySelectorAll('select')[i]!;
+    input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  try {
+    render(1);
+    await until('opt-in reply comparison',()=>enabled('对照同题回复'));
+    if(calls.length) throw Error('read reply without a request');
+    click('对照同题回复');
+    await until('pair by task and repetition',()=>textIncludes('回复正文-1!')&&textIncludes('回复正文-4!'));
+    const cards=Array.from(root.querySelectorAll('.reply-columns article'),card=>card.textContent!);
+    if(calls.join()!=='1,4'||cards.length!==3||!cards[0]?.includes('已重试')||!cards[0].includes('主评分 · 通过 · 1 分')||
+       !cards[1]?.includes('插件 · pi')||!cards[1].includes('主评分 · 未通过 · 0 分')||!cards[1].includes('附加评审 · 通过')||
+       !cards[2]?.includes('不兼容')||!textIncludes('保密任务 1')) throw Error('lost pinned identity, grade, retry or non-running candidate');
+    change(1,'2');
+    await until('repetition changes without retaining replies',()=>!!release&&!textIncludes('回复正文-'));
+    change(0,'2');
+    await until('other task same repetition',()=>textIncludes('回复正文-11!')&&textIncludes('等待评分'));
+    release!();
+    await new Promise(resolve=>setTimeout(resolve,30));
+    if(textIncludes('回复正文-2!')||textIncludes('原始指令-2!')||calls.join()!=='1,4,2,11') throw Error('late reply replaced task');
+    click('查看试验 11 的明细');
+    await until('jump to exact trial and forget content',()=>opened===11&&!textIncludes('回复正文-'));
+    failure='stale';click('对照同题回复');
+    await until('ignore stale answer',()=>textIncludes('执行记录已变化')&&textIncludes('回复正文-1!')&&!textIncludes('回复正文-4!'));
+    failure='wrong';render(2);
+    await until('binding mismatch',()=>textIncludes('invalid_workbench_response')&&!textIncludes('回复正文-4!'));
+    failure='removed';render(3);
+    await until('removed history',()=>textIncludes('回复已清理')&&!textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!'));
+    failure='offline';render(4);
+    await until('offline retry',()=>enabled('重新读取本组回复')&&textIncludes('回复正文-1!'));
+    failure=undefined;click('重新读取本组回复');
+    await until('retry reads correct answers',()=>textIncludes('回复正文-4!')&&textIncludes('回复正文-1!'));
+    failure='denied';render(5);
+    await until('no answer after losing access',()=>revoked&&!textIncludes('回复正文-')&&!textIncludes('原始指令-'));
+  } finally {view.unmount();Object.assign(api,{experiment:saved});}
 }
 
 async function localLedger() {
@@ -4540,6 +4621,11 @@ async function configureDatasets() {
   await until('denominator and coverage',()=>textIncludes('1 / 180') && textIncludes('无有效样本（0 / 0）')
     && root.querySelectorAll('.experiment-report table[aria-label="首次与最终结果"] tbody tr').length===8
     && textIncludes('不兼容 · 60 项') && textIncludes('已取消 · 119 项'));
+  click('对照同题回复');
+  await until('report opens the three matching candidates',()=>textIncludes('报告样本回复')&&
+    Array.from(root.querySelectorAll<HTMLElement>('.reply-columns article'),node=>node.dataset.ordinal).join()==='1,4,7');
+  click('收起回复对照');
+  await until('collapse disposes report text',()=>!textIncludes('报告样本回复'));
   const inView=root.querySelector<HTMLSelectElement>('.experiment-report select')!;
   inView.value='1';
   inView.dispatchEvent(new Event('change',{bubbles:true}));

@@ -8,6 +8,7 @@ import type {HarnessRun} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
 import {ReliabilityResults,faultLabels,observationLabels} from './reliability';
 import {HistoricalComparison} from './experiment-history-comparison';
+import {ReportReplies} from './experiment-replies';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
@@ -264,6 +265,8 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
   }
   return <>
     <p>报告时间 · {new Date(report.usage.as_of).toLocaleString()} · 计划 {items.length} 项 · 重试 {s.retries} 项</p>
+    <ReportReplies initial={items[expanded-1]??visible[offset]??items[0]!} version={version} plan={plan}
+      report={report} projectId={opts.projectId} openTrial={locate} denied={opts.denied} errorMessage={opts.errorMessage}/>
     {plan.draft.purpose==='reliability'&&<ReliabilityResults report={report}/>}
     <CandidateConditions pins={plan.candidates.map(c=>c.pin)}/>
     <ResultRates summary={s} name={candidateName} showCandidate={showCandidate}/>
