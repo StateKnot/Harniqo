@@ -17,8 +17,9 @@ import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
 import {prepareTextGrader} from './verification.integration.ts';
 import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
 import type {WorkspaceAvailability} from '@harniqo/client/runtime';
+import type {InstalledPair} from '../workbench-access/installed-pair.integration.ts';
 
-const plugin='plugin-mixed-test';
+const testPlugin='plugin-mixed-test';
 const prompt='Return the sum of 17 and 8 as digits.';
 type Target=ReturnType<typeof targetFixture>;
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
@@ -68,7 +69,10 @@ export type MixedDesktopPhase={project:string} & (
   |{id:string;prompt:string;branches:string[]}
 );
 export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvironment,runnerUrl:URL,
-  desktop?:(phase:MixedDesktopPhase)=>Promise<void>) {
+  client?:((phase:MixedDesktopPhase)=>Promise<void>)|InstalledPair) {
+  const desktop=typeof client==='function'?client:undefined;
+  const installed=typeof client==='object'?client:undefined;
+  const plugin=installed?.plugin??testPlugin;
   const {organizationId:org,principalId,bearer,other,http}=env;
   const native=targetFixture(env),external=targetFixture(env);
   const project=native.projectId;
@@ -95,7 +99,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       inputSnapshotId:randomUUID(),deploymentId:root.deployment,name:'isolated',harness};
     if(isPlugin) {
       const proof={rootWorkspace:binding.workspaceId,rootInstance:binding.runtimeInstanceId,
-        rootOrigin:sha('interactive'),origin:sha('http://127.0.0.1:'+port),manifest:sha('manifest')};
+        rootOrigin:sha('interactive'),origin:sha('http://127.0.0.1:'+port),manifest:installed?.manifestSha??sha('manifest')};
       const add=(child:object,claim:object,policy:object=profile)=>db.query(
         'SELECT harniqo.add_plugin_worker($1,$2,$3,$4,$5) AS id',[root.sid,release,policy,child,claim]);
       assert.equal((await add(p,proof)).rows[0].id,p.sessionId);
@@ -161,9 +165,13 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       [project,principalId,allowed]);
     await publish(true);
     const {sha256:hash,previous_id}=await read<{sha256:string;previous_id:null}>('/datasets/preview',dataset);
-    const {id:dataset_id}=await read<{id:string}>('/datasets',{dataset,sha256:hash,previous_id});
+    const savedPlan=await installed?.save(native,external);
+    const {id:dataset_id}=savedPlan
+      ? (await db.query('SELECT id FROM harniqo.dataset_versions WHERE project_id=$1 AND sha256=$2 AND version=1',
+        [project,hash])).rows[0]
+      : await read<{id:string}>('/datasets',{dataset,sha256:hash,previous_id});
     await publish(false);
-    const draft:ExperimentDraft={experiment_id:randomUUID(),session_ids,dataset_id,repetitions:1,concurrency:1,
+    const draft:ExperimentDraft={experiment_id:savedPlan?.id??randomUUID(),session_ids,dataset_id,repetitions:1,concurrency:1,
       purpose:'exploratory',max_runs:2,max_spend:null,estimate:null,require_approval:false};
     const baseline=await read<ExperimentManifest>('/experiments/preview',{...draft,purpose:'baseline'});
     assert.equal(baseline.eligible,0);
@@ -183,7 +191,8 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       const output=join(env.temp,'mixed-experiment.json');
       await desktop({project,draft:input,output});
       draft.experiment_id=JSON.parse(await readFile(output,'utf8')).id;
-    } else await read('/experiments',{draft,sha256:manifest.sha256});
+    } else if(savedPlan) assert.equal(savedPlan.sha,manifest.sha256);
+    else await read('/experiments',{draft,sha256:manifest.sha256});
     const experiment='/experiments/'+draft.experiment_id;
     const execution=experiment+'/execution';
     const status=()=>read<ExperimentProgress>(execution);
@@ -260,7 +269,40 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
         },[spec]);
       });
     }
-    await runPair(nativeSlot,pluginSlot,10092,async()=>{
+    if(installed) {
+      // Keep the two disposable grading registrations alive while the native
+      // programs boot. Never extend a lease, execution deadline or session.
+      const beat=()=>db.query(`SELECT harniqo.runner_heartbeat(fingerprint,platform_epoch,build_id,policy_hash,capacity)
+        FROM harniqo.runner_registrations WHERE runner_id=ANY($1::uuid[])`,[[firstGrader.runnerId,secondGrader.runnerId]]);
+      let heartbeatError:unknown;
+      const heartbeat=setInterval(()=>void beat().catch(error=>{heartbeatError=error;}),10000);
+      try {
+        await installed.execute(nativeSlot,pluginSlot,prompt,async()=>{
+          const readyBy=Date.now()+20000;
+          while(!(await capacity()).every(w=>w.mode==='dedicated' && w.ready===1)) {
+            assert.ok(Date.now()<readyBy,'missing independent workspaces');
+            await delay(150);
+          }
+          await db.query('UPDATE harniqo.verification_slots SET enabled=false WHERE resource_id=$1',[firstGrader.resource]);
+          await inventory(1);
+          await installed.launch('shortage');
+          assert.equal((await status()).state,'planned');
+          assert.equal((await db.query('SELECT FROM harniqo.experiment_commands')).rowCount,0);
+          assert.equal((await db.query('SELECT FROM harniqo.trial_jobs')).rowCount,0);
+          await db.query('UPDATE harniqo.verification_slots SET enabled=true WHERE resource_id=$1',[firstGrader.resource]);
+          await inventory(2);
+          await installed.launch('start');
+          const until=Date.now()+100000;
+          while((await status()).items.filter(i=>i.verification?.id).length!==2) {
+            if(heartbeatError) throw heartbeatError;
+            assert.ok(Date.now()<until,'missing independent verification attempts');
+            await delay(250);
+          }
+        });
+      } finally {clearInterval(heartbeat);}
+      if(heartbeatError) throw heartbeatError;
+      await beat();
+    } else await runPair(nativeSlot,pluginSlot,10092,async()=>{
       if(desktop) {
         const {sha256,revision}=await status();
         await desktop({project,id:draft.experiment_id,command:{sha256,revision,action:'start'}});
@@ -302,6 +344,13 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
     assert.equal((await http(path+experiment+'/report',other)).status,403);
     await inventory(0); // finished leases never return to stock
     if(desktop) await desktop({project,id:draft.experiment_id,prompt,branches:branchIds});
+    if(installed) {
+      await installed.launch('read');
+      assert.equal((await db.query('SELECT FROM harniqo.experiment_commands')).rowCount,1);
+      assert.equal((await db.query('SELECT FROM harniqo.runs WHERE session_id=ANY($1)',[session_ids])).rowCount,0);
+      assert.equal((await db.query('SELECT FROM harniqo.runs WHERE session_id=ANY($1)',[branchIds])).rowCount,2);
+      return;
+    }
     // A subsequent comparison must not reuse either consumed trial workspace.
     const next=await read<ComparisonPlan>('/comparisons/preview',comparison);
     assert.deepEqual(await capacity(),empty);
@@ -342,6 +391,7 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
 }
 
 async function withPluginBranch(env:DedicatedEnvironment,slot:Target,port:number,exercise:(spec:WorkerTarget)=>Promise<void>) {
+  const plugin=testPlugin;
   const dir=join(env.temp,'plugin-'+slot.sid);
   await mkdir(dir,{mode:0o700});
   initializeConnectorState(dir);

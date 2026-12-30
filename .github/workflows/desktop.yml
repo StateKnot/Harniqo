@@ -8,6 +8,10 @@ on:
     paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', 'scripts/desktop/install-macos*.mjs', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
+      ubuntu_mixed:
+        description: Run the installed OpenClaw and LangGraph experiment on Ubuntu only
+        type: boolean
+        default: false
       windows_msix:
         description: Build and unpack a test-signed Windows MSIX only
         type: boolean
@@ -59,19 +63,13 @@ jobs:
       # Native host labels, verified against GitHub's hosted runner reference.
       # Windows Server is build/launch evidence, not Windows 11 installation.
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-            arch: x64
-          - os: windows-2025
-            platform: win32
-            arch: x64
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-          - os: macos-26
-            platform: darwin
-            arch: arm64
+        include: >-
+          ${{ fromJSON(inputs.ubuntu_mixed &&
+          '[{"os":"ubuntu-24.04","platform":"linux","arch":"x64"}]' || '[
+          {"os":"ubuntu-24.04","platform":"linux","arch":"x64"},
+          {"os":"windows-2025","platform":"win32","arch":"x64"},
+          {"os":"macos-15-intel","platform":"darwin","arch":"x64"},
+          {"os":"macos-26","platform":"darwin","arch":"arm64"}]') }}
     env:
       HARNIQO_SOURCE_SHA: ${{ github.sha }}
       HARNIQO_EXPECTED_PLATFORM: ${{ matrix.platform }}
@@ -181,6 +179,7 @@ jobs:
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           HARNIQO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          HARNIQO_TEST_MIXED_PROGRAMS: ${{ inputs.ubuntu_mixed }}
         run: |
           df -h .
           sudo -n apt-get install --no-install-recommends -y apparmor apt-utils desktop-file-utils xdg-utils xdotool python3-pil tesseract-ocr tesseract-ocr-eng

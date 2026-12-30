@@ -32,15 +32,19 @@ async function verifyOffline() {
   }
 }
 await verifyOffline();
-setTimeout(()=>{console.error('OpenClaw offline check timed out');process.exit(1);},125000).unref();
+const mixed=process.argv[2]==='--mixed';
+assert.equal(process.argv.length,mixed?3:2);
+setTimeout(()=>{console.error('OpenClaw offline check timed out');process.exit(1);},mixed?480000:125000).unref();
 for (const name of ['openclaw','workspace','evidence','ledger']) await mkdir('/data/'+name,{mode:0o700});
-const model='local-qualification',apiKey=randomUUID(),token=randomUUID();
+const model=mixed?'fixture-model':'local-qualification',apiKey=randomUUID();
+const token=mixed?process.env.HARNIQO_TEST_OC_TOKEN:randomUUID();
+if(mixed) assert.match(token,/^[a-f0-9]{64}$/);
 const session='agent:main:harniqo-'+randomUUID();
 const binding=Object.fromEntries(['organizationId','projectId','principalId','workspaceId','executionTargetId',
   'deploymentRevisionId','configurationRevisionId','runtimeInstanceId','harnessReleaseId','platformEpoch'].map(k=>[k,randomUUID()]));
 binding.instanceGeneration=1;
 const options={binding,model,token,origin:'http://127.0.0.1:10071',outputApproval:true,stateDirectory:'/data/ledger',timeoutMs:90000};
-const {config,env}=runtime({model,base_url:'https://127.0.0.1:10072/v1'},apiKey,token,model,true);
+const {config,env}=runtime({model,base_url:'https://127.0.0.1:10072/v1'},apiKey,token,model,!mixed);
 config.gateway.bind='loopback';
 config.gateway.port=10071;
 await writeFile(env.OPENCLAW_CONFIG_PATH,JSON.stringify(config));
@@ -57,7 +61,12 @@ const provider=createServer({cert:await readFile(cert),key:await readFile(key)},
   const body=JSON.parse(Buffer.concat(data));
   assert.equal(body.model,model);
   assert.equal(body.stream,true);
-  assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['harniqo_write_output','read']);
+  if(mixed) {
+    assert.equal(requests.length,0);
+    assert.ok(JSON.stringify(body.messages.filter(m=>m.role==='user')).includes('Return the sum of 17 and 8 as digits.'));
+    reply='24'; // Deliberate disagreement with the LangGraph response.
+    console.log('OPENCLAW_MIXED_INFERENCE');
+  } else assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['harniqo_write_output','read']);
   requests.push(body);
   if (hold) return;
   res.writeHead(200,{'content-type':'text/event-stream'});
@@ -90,6 +99,17 @@ async function stopGateway() {
   gateway.kill('SIGTERM');
   const timer=setTimeout(()=>gateway.kill('SIGKILL'),5000).unref();
   try { await exited; } finally { clearTimeout(timer); }
+}
+if (mixed) {
+  // A separate installed desktop and its worker drive the real Gateway.
+  assert.equal(JSON.parse(await readFile('/app/package.json','utf8')).version,'2026.10.8');
+  while (!await fetch('http://127.0.0.1:10071/healthz',{signal:AbortSignal.timeout(1500)}).then(r=>r.ok,()=>false)) {
+    assert.ok(gateway.exitCode===null && gateway.signalCode===null);
+    await sleep(500);
+  }
+  console.log('OPENCLAW_MIXED_READY');
+  await once(gateway,'exit');
+  process.exit(1);
 }
 let dropRun, dropped=0, shortPages=false, omitEarlier=false, pages=0, changeToolModel=false, altered=0;
 options.socket=url=>{

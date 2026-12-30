@@ -111,9 +111,7 @@ export function disconnectReceipt(server, observed, platform, admin, profile) {
   });
 }
 
-export async function qualifyReceipt(admin,profile,observed,browser,app,targets) {
-  const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-  const dir=await realpath(await mkdtemp(join(process.env.HARNIQO_TEST_SITE,'desktop-')));
+export async function launchInstalled({app,browser,dir,deploymentId,timeout,drill}) {
   // The child only needs the disposable browser fixture. Never forward the
   // database password, site administration path or unrelated smoke options.
   const allowed=['PATH','HOME','TMPDIR','LANG','NODE_EXTRA_CA_CERTS','HARNIQO_TEST_ISSUER',
@@ -122,26 +120,34 @@ export async function qualifyReceipt(admin,profile,observed,browser,app,targets)
   if(process.platform==='linux') {
     for(const key of ['DISPLAY','XAUTHORITY']) if(process.env[key]) env[key]=process.env[key];
   }
+  const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout,killSignal:'SIGKILL',env:{
+    ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
+    HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
+    HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
+    HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
+    ...drill,
+    HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:deploymentId,
+  }});
+  let output='';
+  child.stdout.setEncoding('utf8').on('data',chunk=>{output=(output+chunk).slice(-65536);});
+  const [code]=await once(child,'close');
+  const records=output.split(/\r?\n/).filter(line=>line.startsWith('HARNIQO_SMOKE_RESULT='));
+  assert.equal(records.length,1);
+  const result=JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));
+  return {code,result};
+}
+
+export async function qualifyReceipt(admin,profile,observed,browser,app,targets) {
+  const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  const dir=await realpath(await mkdtemp(join(process.env.HARNIQO_TEST_SITE,'desktop-')));
   const mode=process.env.HARNIQO_TEST_RECEIPT_MODE;
   const phases=mode==='--installed-matrix' ? ['matrix'] : mode==='--installed-dataset' ? ['dataset'] : mode==='--installed-version' ? ['version']
     : mode==='--installed-lookup' ? ['live'] : ['submit','recover'];
   for(const phase of phases) {
-    const child=spawn(app,[],{stdio:['ignore','pipe','ignore'],timeout:phase==='matrix'?90000:38000,killSignal:'SIGKILL',env:{
-      ...env,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_PROFILE:dir,
-      HARNIQO_SMOKE_BROWSER_EXECUTABLE:browser,HARNIQO_SMOKE_LOGIN_ORIGIN:'http://127.0.0.1:10056',
-      HARNIQO_SMOKE_API_ORIGIN:'https://127.0.0.1:10057',HARNIQO_SMOKE_LOGIN_ISSUER:env.HARNIQO_TEST_ISSUER,
-      HARNIQO_SMOKE_LOGIN_CLIENT_ID:'company-native',
-      ...(phase==='matrix'
+    const {code,result}=await launchInstalled({app,browser,dir,deploymentId:profile.deploymentId,
+      timeout:phase==='matrix'?90000:38000,drill:phase==='matrix'
         ? {HARNIQO_SMOKE_COMPARISON_DRILL:['starter20',targets.openclaw,targets.opencode].join(':')}
-        : {HARNIQO_SMOKE_RECEIPT_DRILL:phase}),
-      HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:profile.deploymentId,
-    }});
-    let output='';
-    child.stdout.setEncoding('utf8').on('data',chunk=>{output=(output+chunk).slice(-65536);});
-    const [code]=await once(child,'close');
-    const records=output.split(/\r?\n/).filter(line=>line.startsWith('HARNIQO_SMOKE_RESULT='));
-    assert.equal(records.length,1);
-    const result=JSON.parse(records[0].slice('HARNIQO_SMOKE_RESULT='.length));
+        : {HARNIQO_SMOKE_RECEIPT_DRILL:phase}});
     if(code!==0 && /^[A-Z_]+$/.test(result.error)) console.error('FAIL',phase,result.error);
     assert.equal(code,0);
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,

@@ -188,6 +188,14 @@ function ubuntuInstalled() {
   const testRelease = readJson(path.join(evidence, 'ubuntu-test-release.json'));
   assert.equal(smoke.installed.installerSha256, testRelease.sha256);
   assert.equal(smoke.installed.asarSha256, testRelease.asarSha256);
+  if (process.env.HARNIQO_TEST_MIXED_PROGRAMS === 'true') {
+    const mixed = readJson(path.join(evidence, 'ubuntu-mixed.json'));
+    assert.deepEqual(mixed, { revision:smoke.sourceCommit, ...smoke.installed,
+      phases:['save','shortage','start','read'], commands:1, archives:2,
+      programs:['openclaw','plugin-langgraph'], model:'scripted-local', matched:[1,1],
+      passed:[false,true], compared:true });
+    console.log(JSON.stringify(mixed));
+  }
   for (const scheme of ['http','https']) {
     const login = readJson(path.join(evidence, 'ubuntu-login', scheme+'.json'));
     verifySmoke(login, manifest, pkg);

@@ -157,6 +157,8 @@ Octop Harness固定 `1.0.5` / `76cd38d7b8ffc66c28ba24ad60bbab206a95d3ac`，使�
 
 Octop完整服务固定 `1.0.3b1` / `890111b7879665840414ca28ab168b05b0db0921`，其官方uv.lock SHA-256为`c6b4c1a8f96c37351731b7eab79772fccffbc1ae7aadd501df28be954b52c907`，选择201个发行物。纯wheel配方失败后，固定sdist的evdev1.9.3、oss2 2.19.1、crcmod1.7、aliyun-python-sdk-core2.16.0、esdk-obs-python3.26.6已用无网非root builder构建；构建工具setuptools80.9.0、wheel0.45.1、packaging26.2及其官方hash独立登记。服务201包完整镜像及零模型原生HTTP/认证已完成，服务模型资格仍独立记录，不继承Harness的93包锁、镜像或原生资格；本地构建wheel的源码hash、工具链与产出hash需同时保留，见 [sdist构建器](../../scripts/qualification/build_octop_sdists.py)。
 
+Ubuntu 安装版的按需混合实验在临时环境安装 [LangGraph 1.3.6 和依赖](../../deploy/workbench/sdk/langgraph-linux-x64.lock)，限定 CPython 3.12 和 Linux x86_64 的 43 个 wheel 摘要。使用独立的 [Harbor 锁](../../apps/runner/evaluation/requirements.lock) 安装评分依赖。仅在测试主机拉取指定摘要的 OpenClaw、PostgreSQL、Keycloak 镜像。这些临时环境均不打入桌面安装包。生产部署与再分发仍须逐项核验来源、许可证和 SBOM。
+
 OpenClaw2026.10.8固定commit `dc2523e5a5c7a309517fd7fa834add938231d526`的官方slim镜像已按manifest/config及42blob完整核验，两官方registry字节相同；Node24.22.1/Undici8.11.2实际镜像验证及归档/真实用例见[配方](../../deploy/qualification/openclaw/README.md)和E32–34。此为上游官方二进制输入核验，未宣称源码可复现构建或已完成所有系统/传递组件的发行SBOM；正式分发仍需完整许可材料。网络资格新增脚本仅使用Python标准库和既有宿主工具，没有安装新的宿主依赖；固定TLS canary不是正式代理发行物，不增加生产隔离通过声明。
 
 三平台契约CI仅使用官方Actions不可变提交：checkout v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`、setup-python v7.1.0 `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`、upload-artifact v7.0.2 `cf430e030ddbb5b0abf93d22962f4752f3646cd9`，从各官方仓库release/tag解析确认；它们是CI执行依赖，不捆入客户端。运行时Python补丁版本、锁hash与安装包清单由各job记录。

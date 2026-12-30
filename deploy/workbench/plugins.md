@@ -140,6 +140,8 @@ HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/
 
 ### 复验 OpenClaw 与 LangGraph
 
+[Ubuntu 原生安装作业](../../docs/operations/DESKTOP-E2E.md#ubuntu-安装版的双-harness-实验)使用独立虚拟环境。仅限 Ubuntu 24.04 x86_64 与 CPython 3.12，可用该环境的 Python 执行 `-m pip install --only-binary=:all: --require-hashes -r deploy/workbench/sdk/langgraph-linux-x64.lock` 后执行 `-m pip check`。不要与评分解释器共用环境。下文为连接指定部署的复验方式。
+
 [本机安装版记录](../../docs/operations/m605-installed-grading-2026-12-30.json)中的两个程序使用受控模型。复验真实模型时使用已授权的模型网关，保留实际回复。用同一道题和 `exact_text` 核对各自结果，两个候选可以同时通过或同时失败。
 
 1. 在独立验收项目中完成下方登记，分别绑定原生 `openclaw`、SDK 提供方 `plugin-langgraph` 和两个匹配同一评分版本的独立环境。控制面与原生连接器都须包含冷建会修复。冷启动时检查 `sessions.create` 耗时，保留上层截止时间和主动取消。

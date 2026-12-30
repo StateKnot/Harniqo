@@ -46,6 +46,9 @@ xvfb-run -a node "$GITHUB_WORKSPACE/apps/desktop/scripts/smoke.mjs" --app "$app"
     export HARNIQO_TEST_CHROME
     HARNIQO_TEST_CHROME="$(command -v google-chrome)"
     "$HARNIQO_TEST_CHROME" --version
+    if [[ ${HARNIQO_TEST_MIXED_PROGRAMS:-} == true ]]; then
+        xvfb-run -a bash scripts/qualification/installed-mixed.sh "$app" "$deb" "$receipt" "$out/ubuntu-mixed.json"
+    fi
     # Use temporary loopback realms only. The first two receipts also bind
     # the installed ASAR to the exact package downloaded from the test repo.
     export HARNIQO_TEST_RECEIPT_DIRECTORY="$out/ubuntu-login"

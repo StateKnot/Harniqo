@@ -72,7 +72,10 @@ const apiCrash = process.env.HARNIQO_TEST_API_CRASH === '1';
 if (apiCrash) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY !== '1');
 const longStream = process.env.HARNIQO_TEST_LONG_STREAM==='1';
 if(longStream) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1');
-const routeTimeout = longStream ? 180_000 : 120_000;
+const installedPair=Boolean(process.env.HARNIQO_TEST_MIXED_APP);
+if(installedPair) assert.ok(!longStream && !liveCredentials && !apiCrash && !recoveryRoot &&
+  process.env.HARNIQO_TEST_DESKTOP_RECOVERY!=='1' && process.env.HARNIQO_TEST_EXTERNAL_SESSION==='1');
+const routeTimeout = installedPair ? 360_000 : longStream ? 180_000 : 120_000;
 const mixedTimeout = 30_000;
 test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
   : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: routeTimeout + mixedTimeout }, async t => {
@@ -599,6 +602,12 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
       ...(input !== undefined && { body: JSON.stringify(input) }),
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });
+    if(installedPair) {
+      const {verifyInstalledPair}=await import('./workbench-access/installed-pair.integration.ts');
+      return verifyInstalledPair(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+        bearer:await jwt('authorized','Bearer','6 minutes'),other:await jwt('other-principal','Bearer','6 minutes'),http},
+        runnerUrl,configPath,urlPath,assetsFile);
+    }
     const budgetPath = projectPath + '/budget';
     const checkBudget = async (token: string, admitted: number, active: number) => {
       const response = await http(budgetPath, token);
@@ -1975,7 +1984,8 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
     }
   }
   try {
-    await t.test('Workbench routes and recovery', { timeout: routeTimeout }, routes);
+    await t.test(installedPair?'Installed OpenClaw and LangGraph experiment':'Workbench routes and recovery',
+      { timeout: routeTimeout }, routes);
     if (mixed) await t.test('Plugin and native comparison, grading and report recovery', { timeout: mixedTimeout }, mixed);
     await shutdown?.();
   } finally {
