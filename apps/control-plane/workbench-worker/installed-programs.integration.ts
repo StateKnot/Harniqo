@@ -1,7 +1,8 @@
 // A disposable, offline OpenClaw Gateway and a real LangGraph provider. The
 // only scripted responses are the two local model endpoints and host grants.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {randomUUID,X509Certificate} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
@@ -19,6 +20,26 @@ import {loadHermesWorker} from '../hermes-worker-runtime.ts';
 import type {DedicatedEnvironment,targetFixture} from './dedicated-fixture.integration.ts';
 
 type Target=ReturnType<typeof targetFixture>;
+const docker=promisify(execFile);
+
+// Only this run's labelled, networkless Gateway can attest to a completed
+// write. Keep the container available for inspection across a lost ACK.
+async function stopGateway(id:string,signal:AbortSignal) {
+  const run=process.env.HARNIQO_TEST_OC_RUN!;
+  assert.match(run,/^[a-f0-9]{32}$/);
+  const invoke=async(...args:string[])=>(await docker('docker',args,{signal,timeout:5000})).stdout.trim();
+  const inspect=async()=>{
+    const line=await invoke('container','inspect','--format',
+      '{{.Id}} {{index .Config.Labels "org.harniqo.mixed"}} {{.HostConfig.NetworkMode}} {{.State.Status}} {{.State.Pid}}',id);
+    const [identity,nonce,network,status,pid]=line.split(' ');
+    assert.ok(identity===id && nonce===run && network==='none','unexpected mixed Gateway');
+    return {status,pid};
+  };
+  if((await inspect()).status==='running') await invoke('stop','-t','1',id);
+  assert.deepEqual(await inspect(),{status:'exited',pid:'0'});
+  console.info('mixed gateway stopped');
+}
+
 async function listen(server:Server,port:number) {
   server.listen(port,'127.0.0.1');
   await once(server,'listening');
@@ -49,7 +70,8 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
   native:Target,plugin:Target,prompt:string,run:()=>Promise<void>) {
   const ocToken=process.env.HARNIQO_TEST_OC_TOKEN!;
   assert.match(ocToken,/^[0-9a-f]{64}$/);
-  const bridge=gatewayRelay(process.env.HARNIQO_TEST_OC_CONTAINER!);
+  const container=process.env.HARNIQO_TEST_OC_CONTAINER!;
+  const bridge=gatewayRelay(container);
   const sdk=process.env.HARNIQO_TEST_LANGGRAPH_BIN!;
   assert.ok(sdk && resolve(sdk)===sdk);
   const state=async(slot:Target)=>{
@@ -94,7 +116,10 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
   const cert=await readFile(env.certPath),key=await readFile(env.keyPath);
   const tls={cert,key,ca:cert},controllerFingerprint256=new X509Certificate(cert).fingerprint256;
   const grant=async()=>({expiresAt:Date.now()+30000});
-  const terminal:ConnectorAuthority['confirmTerminal']=async(identity,nativeRunId)=>{
+  const terminal:ConnectorAuthority['confirmTerminal']=async(identity,nativeRunId,signal)=>{
+    const observed=await oc.inspect(nativeRunId,identity.nativeSessionId,signal);
+    if(observed.status!=='completed') return null;
+    await stopGateway(container,signal);
     const servedModel=oc.writerExited(nativeRunId,identity.nativeSessionId);
     assert.equal(servedModel,model);
     return {nativeRunId,writerExited:true,servedModel};
@@ -102,7 +127,8 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
   const first=openHermesConnector({tls,controllerFingerprint256,binding:native.b,stateDirectory:claw,harness:'openclaw',hermes:oc,
     authority:{ready:signal=>oc.ready(signal),authorize:grant,authorizeStop:grant,authorizeInteraction:grant,
       hasNativeSession:(identity,signal)=>oc.hasNativeSession(identity.nativeSessionId,signal),
-      confirmTerminal:terminal,requestStop:async()=>null}});
+      confirmTerminal:terminal,requestStop:(identity,id,signal,natural)=>
+        natural ? terminal(identity,id,signal) : Promise.resolve(null)}});
   const second=openHermesConnector({tls,controllerFingerprint256,binding:plugin.b,stateDirectory:graph,harness:'plugin-langgraph',
     hermes:lg,authority:externalPlugin(lg)});
   const config=join(env.temp,'programs-worker.json');

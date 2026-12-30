@@ -11,11 +11,14 @@ for file in scripts/qualification/openclaw-native.mjs packages/adapters/{hermes/
     deploy/{workbench/openclaw-entrypoint.mjs,qualification/openclaw/entrypoint.mjs}; do
   mounts+=(--mount "type=bind,src=$PWD/$file,dst=/opt/harniqo/$file,readonly")
 done
-mode=(--rm --pull never --platform=linux/amd64)
+mode=(--pull never --platform=linux/amd64)
 args=(/opt/harniqo/scripts/qualification/openclaw-native.mjs)
 if [[ $# == 1 && $1 == --mixed ]]; then
   [[ ${HARNIQO_TEST_OC_TOKEN:-} =~ ^[0-9a-f]{64}$ ]]
-  mode+=(--detach --env HARNIQO_TEST_OC_TOKEN)
+  [[ ${HARNIQO_TEST_OC_RUN:-} =~ ^[0-9a-f]{32}$ ]]
+  # Keep the exited container until the controller reads the exit state and
+  # the caller checks inference count. The caller removes this exact ID.
+  mode+=(--detach --env HARNIQO_TEST_OC_TOKEN --label "org.harniqo.mixed=$HARNIQO_TEST_OC_RUN")
   args+=(--mixed)
   # Some Docker stores index by configuration digest, others by manifest.
   if ! docker image inspect "$image" >/dev/null 2>&1; then
@@ -31,6 +34,8 @@ if [[ $# == 1 && $1 == --mixed ]]; then
   fi
 elif [[ $# != 0 ]]; then
   exit 2
+else
+  mode+=(--rm)
 fi
 docker run "${mode[@]}" --network=none --read-only --cap-drop=ALL \
   --user "$uid:$gid" --security-opt=no-new-privileges --pids-limit=256 --memory=3g --cpus=2 \

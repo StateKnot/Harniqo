@@ -13,9 +13,11 @@ work=$(mktemp -d)
 db=''
 gateway=''
 cleanup() {
-  for container in "$gateway" "$db"; do
-    if [[ $container =~ ^[a-f0-9]{64}$ ]]; then docker stop -t 3 "$container" >/dev/null || true; fi
-  done
+  if [[ $gateway =~ ^[a-f0-9]{64}$ ]]; then
+    docker stop -t 3 "$gateway" >/dev/null || true
+    docker rm "$gateway" >/dev/null || true
+  fi
+  if [[ $db =~ ^[a-f0-9]{64}$ ]]; then docker stop -t 3 "$db" >/dev/null || true; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -44,6 +46,8 @@ done
 docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d "$POSTGRES_DB"
 
 HARNIQO_TEST_OC_TOKEN=$(openssl rand -hex 32)
+export HARNIQO_TEST_OC_RUN
+HARNIQO_TEST_OC_RUN=$(openssl rand -hex 16)
 gateway=$(bash scripts/qualification/openclaw_native.sh --mixed)
 [[ $gateway =~ ^[a-f0-9]{64}$ ]]
 export HARNIQO_TEST_OC_CONTAINER="$gateway"
@@ -59,7 +63,7 @@ if ! bash deploy/identity/qualify-keycloak.sh bash -ec '
   exec node --test apps/control-plane/workbench-routes.integration.ts
 ' >"$work/route.log" 2>&1; then
   # Never upload browser, worker, gateway or identity provider logs.
-  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read)' "$work/route.log" | tail -25 >&2 || true
+  grep -Eo '([a-z0-9-]+\.)+(ts|mjs):[0-9]+:[0-9]+|HARNESS_[A-Z_0-9]+|ERR_[A-Z_]+|Identity check failed at line [0-9]+|mixed phase (save|shortage|start|read)|mixed trials [a-z_]+/[a-z_]+|mixed gateway stopped' "$work/route.log" | tail -25 >&2 || true
   exit 1
 fi
 docker logs "$gateway" >"$work/gateway.log" 2>&1

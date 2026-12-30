@@ -293,7 +293,13 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
           await inventory(2);
           await installed.launch('start');
           const until=Date.now()+100000;
-          while((await status()).items.filter(i=>i.verification?.id).length!==2) {
+          let last='';
+          for(;;) {
+            const {items}=await status();
+            const states=items.map(i=>i.state).join('/');
+            if(states!==last) console.info('mixed trials '+states);
+            last=states;
+            if(items.filter(i=>i.verification?.id).length===2) break;
             if(heartbeatError) throw heartbeatError;
             assert.ok(Date.now()<until,'missing independent verification attempts');
             await delay(250);
