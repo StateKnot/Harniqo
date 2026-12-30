@@ -174,6 +174,8 @@ python3 scripts/contracts/validate.py --write-openapi
 
 ## 显式会话分支
 
+部署目录的 `harness` 与 `SessionBranchRef` 的 `source_harness`、`target_harness` 共用 `WorkbenchHarnessId`。原生驱动和符合命名约束的 `plugin-*` 都可出现在来源和目标记录中。此字段用于标识，实际准入仍由项目权限、部署绑定、可用能力和工作区状态决定。
+
 同项目下，先用 `GET runs/{runId}/branch-inputs` 列出本人原始输入。以目标部署的主会话为路径，向 `POST sessions/{sessionId}/branches` 提交已结束的来源 Run、是否携带原指令、可编辑摘要及选定的文件 ID。使用独立幂等键重试同一请求。创建操作不会下发指令。
 
 用 `GET /v1/workbench/deployments?include_history=true` 读取目标的 `handoff_mode`。受管目标（`managed`）新建子会话和独立工作区。专用目标（`fresh`）仅在切换 Harness 时允许明确提交 `reserve_fresh: true`，以独占未运行过的新会话；回执中的 `session_id` 与目标主会话相同，`reserved_fresh` 为真。预留后（`reserved`）可从目标重新打开，首轮下发须带匹配的 `handoff_source_run_id`。后续指令省略此字段，同键重试保留原请求。旧页面误发或以新键重复首轮均返回 409。已使用或没有独立新会话的专用目标（`unavailable`）无法接收另一条交接，原会话仍可按权限继续使用。

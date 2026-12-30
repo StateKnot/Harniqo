@@ -86,6 +86,14 @@ reply while fetching authorized history. Check the session ID before using
 **下发指令** sends it. Previous sessions in **运行历史** are read-only.
 Choose **返回当前会话** to resume writing.
 
+To ask a different Harness to review a completed reply, choose **选择交接目标**,
+select a deployment in the same project and click **将回复填入摘要**.
+Edit the text before reserving an unused session with **预留并打开交接**.
+If you close the app, select that deployment and use **打开待发送交接**.
+Review the draft and click **下发指令** to send it. Use **会话分支 → 打开交接**
+to inspect the source and delivery status later. A text plugin runs each
+instruction independently. It receives no implicit conversation history.
+
 Use **任务与审批** for task search, tool approvals and questions, **对比与评测**
 for comparisons and experiments, and **部署与管理** for deployments, team and
 runtime information. **指令** returns to the target selectors.
