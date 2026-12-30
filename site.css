@@ -371,3 +371,6 @@ footer .brand {font-size:1.3rem;margin-right:auto}
   .filters label {width:100%}.filters input {width:0;flex:1}
   .sub {font-size:.98rem}#workspace {margin-top:20px}
 }
+
+#capabilities h3 span {font-size:.78em;color:var(--green);font-weight:500}
+#capabilities h3 a:hover {color:var(--green)}

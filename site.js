@@ -225,10 +225,14 @@ const features=[
  ['compare','单任务对比','Side-by-side runs','固定输入，对照不同 Harness 或同一 Harness 的不同配置。查看候选回复、用量、产物和人工评审。','Hold input constant. Compare different harnesses or configurations, including replies, usage, outputs and reviews.'],
  ['book','数据集与批量评测','Datasets & batches','导入和复用任务集，固定版本并批量执行。检查失败样本、缺失评分和人审队列，再按相同条件复跑。','Import versioned tasks. Run a matrix, find failed samples and missing grades, review cases and repeat the experiment.'],
  ['pass','独立评分与报告','Grading & reports','对照预期文本、文件或代码检查结果。回看每份评分依据，导出本地报告和对比摘要。','Check expected text, files or code results. Inspect each verdict and export a local report or comparison summary.'],
- ['monitor','团队与运维','Team operations','接入自有身份或外部 OIDC，管理项目权限、预算、工具授权与审计，导出脱敏诊断包。','Use self-hosted identity or external OIDC. Manage roles, budgets and tool access, review audits and export redacted diagnostics.']
+ ['monitor','账号与项目权限','Identity & permissions','接入自有身份或外部 OIDC。按组织与项目分配权限，核对成员授权、任务操作和审批记录。','Use built-in or external OIDC. Scope access to a project and review membership changes, activity and approvals.'],
+ ['folder','配置、技能与 MCP','Skills & MCP','核对模型、预加载技能版本和 MCP 工具。保存配置草稿，跟踪部署升级或回退。','Check the model, pinned skills and MCP tools. Save configuration drafts and track rollouts or rollbacks.'],
+ ['compare','用量与项目预算','Usage & budgets','查看项目限额、执行与独立评分的预留费用和待结算记录。已知用量、预估成本与缺失数据分开呈现。','Review spending limits, reserved amounts and pending settlements. Distinguish known usage, estimates and missing data.'],
+ ['file','数据保留与诊断','Retention & diagnostics','设置保留期限，清理前核对受影响的历史、附件、轨迹和报告。导出诊断包前可预览脱敏内容。','Set retention periods and review affected history, files, traces and reports before removal. Preview redacted diagnostics.']
 ];
+const featureFiles=['project-deployments', 'session-branches', 'artifact-list', 'task-center', 'run-history', 'comparisons', 'experiments', 'experiment-report', 'audit', 'deployment-configuration', 'project-budget', 'retention-settings'];
 function drawFeatures(){
- node('#capabilities').innerHTML=features.map(([i,z,e,p,q])=>'<article>'+icon(i)+'<h3>'+t(z,e)+'</h3><p>'+t(p,q)+'</p></article>').join('');
+ node('#capabilities').innerHTML=features.map(([i,z,e,p,q],index)=>'<article>'+icon(i)+'<h3><a href="'+source+'apps/desktop/src/renderer/'+featureFiles[index]+'.tsx" title="'+t('查看客户端源码','View desktop source')+'">'+t(z,e)+' <span aria-hidden="true">↗</span></a></h3><p>'+t(p,q)+'</p></article>').join('');
 }
 const groups=[['全部','All'],['原生驱动','Native'],['服务插件','HTTP'],['进程插件','Process'],['评测与观测','Evaluation tools']];
 const directory=[
