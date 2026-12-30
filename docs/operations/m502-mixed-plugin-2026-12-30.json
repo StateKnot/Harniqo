@@ -84,5 +84,24 @@
     "Installed desktop plus real plugin and native service on designated server",
     "Independent grading VM and visible report",
     "Formal multi-Harness baseline and full workload"
-  ]
+  ],
+  "timingRegression": {
+    "initialCI": "https://github.com/StateKnot/Harniqo/actions/runs/52768351305",
+    "failure": "Shared 120s test deadline expired during mixed case",
+    "change": "Independently timed subtests on the same disposable cluster",
+    "testFileSha256": "b525c3e5ffcefc8c95648ae531e3c30f60a545d4dd11a7b4b2ca136e34b8839f",
+    "localLogSha256": "e3b9bd465dd09bf053a7109b59c71e11563c3da2d06971c01b4fa29bae0ae3ef",
+    "localCases": [
+      {
+        "case": "routes and recovery",
+        "durationMs": 99519.5635,
+        "timeoutMs": 120000
+      },
+      {
+        "case": "mixed",
+        "durationMs": 7697.568875,
+        "timeoutMs": 30000
+      }
+    ]
+  }
 }

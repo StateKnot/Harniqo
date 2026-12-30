@@ -72,8 +72,10 @@ const apiCrash = process.env.HARNIQO_TEST_API_CRASH === '1';
 if (apiCrash) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY !== '1');
 const longStream = process.env.HARNIQO_TEST_LONG_STREAM==='1';
 if(longStream) assert.ok(!liveCredentials && !recoveryRoot && process.env.HARNIQO_TEST_DESKTOP_RECOVERY==='1');
+const routeTimeout = longStream ? 180_000 : 120_000;
+const mixedTimeout = 30_000;
 test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task with real SeaweedFS'
-  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: longStream ? 180_000 : 120_000 }, async () => {
+  : 'HTTPS workbench authenticates a JWT and accepts an authorized Run with its queue and budget', { timeout: routeTimeout + mixedTimeout }, async t => {
   const adminUrl = new URL(process.env.HARNIQO_TEST_POSTGRES_URL!);
   if (recoveryRoot) {
     assert.ok(!liveCredentials && isAbsolute(recoveryRoot));
@@ -154,7 +156,11 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
   let executionExpired = false;
   let authorizeCallsAfterExpiry = 0;
   let recoveredAttemptId: string | undefined;
-  try {
+  // The two cases share one disposable cluster, but a new mixed run must
+  // neither consume the existing route budget nor extend its deadline.
+  let mixed: (() => Promise<void>) | undefined;
+  let shutdown: (() => Promise<void>) | undefined;
+  async function routes() {
     for (const role of roles) {
       await sql`CREATE ROLE ${sql.id(role.username)} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${sql.lit(role.password)}`.execute(admin);
     }
@@ -1959,12 +1965,19 @@ test(recoveryRoot ? 'Create an offline recovery point from an HTTPS file task wi
           desktopComparison:(project:string,id:string)=>
           desktopPhase({comparison:{project,id,output:join(temp,'comparison.json')}})}),
         bearer:await jwt('authorized'),other:await jwt('other-principal'),http},handoffSource);
-      await verifyPluginTrials(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
+      mixed=async()=>verifyPluginTrials(owner,{organizationId,principalId,epoch,ownerUrl,temp,certPath,keyPath,workerDatabase,
         bearer:await jwt('authorized'),other:await jwt('other-principal'),http},runnerUrl,
         desktopRecovery?mixedExperiment=>desktopPhase({mixedExperiment}):undefined);
-      await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', await jwt('authorized'), () => server!.close());
-      server = undefined;
+      shutdown=async()=>{
+        await verifyStreamShutdown(origin + runPath(nextRun.run_id) + '/stream?after=3', await jwt('authorized'), () => server!.close());
+        server = undefined;
+      };
     }
+  }
+  try {
+    await t.test('Workbench routes and recovery', { timeout: routeTimeout }, routes);
+    if (mixed) await t.test('Plugin and native comparison, grading and report recovery', { timeout: mixedTimeout }, mixed);
+    await shutdown?.();
   } finally {
     for(const [i,key] of ['HARNIQO_HARBOR_PYTHON','HARNIQO_HARBOR_SCRATCH'].entries()){
       if(originalHarbor[i]===undefined) delete process.env[key]; else process.env[key]=originalHarbor[i];
