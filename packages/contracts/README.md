@@ -344,6 +344,8 @@ Send GET `/v1/organizations/{organization_id}/projects/{project_id}/comparisons/
 
 ### 实验交换与轨迹
 
+单任务对比报告的 `items[].harness` 和实验交换文件的 `manifest.candidates[].pin.harness` 共用 `ExportHarnessId`。它保留原生驱动和已规范化的 `plugin-*` 标识，允许读取旧报告中的 `other`。该占位值不能指定执行目标。控制面应用迁移 150 后，新签发的对比报告按实际插件标识计算摘要。已有文件和签发记录保持原样。
+
 打开报告后点击「导出清单与报告」。展开已有终态运行的试验后，还可点击「导出脱敏轨迹」。有权读取实验报告的作者或项目共享成员可保存。轨迹导出另需对应运行与事件的读取权。主进程使用系统保存对话框，在写入前重新检查项目、费用访问权、清单摘要及试验归属。取消、权限撤销、数据变化或校验失败时不会写入不完整的目标文件。
 
 - `harniqo.exchange.v1` 对应 [ExperimentExchange](schemas/contract.schema.json#/$defs/ExperimentExchange)。`manifest_sha256` 指向服务器原清单，导出文件经过字段筛选，无法用该值验证导出文件字节或证明其签发者。清单包含版本引用、输入与评分摘要、模型标识的 UTF-8 SHA-256、镜像、环境与试验矩阵。报告包含采样时间、全部计划结果、执行与重试身份、评分状态、费用与用量汇总。界面筛选不影响导出范围。普通导出省略账单明细。终态实验可额外选择“导出对账报告”。
