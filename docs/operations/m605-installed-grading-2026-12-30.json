@@ -1,0 +1,193 @@
+{
+  "dateUTC": "2026-12-30",
+  "scope": "Local development regression. Real OpenClaw and LangGraph programs, simulated upstream model, no designated server changes.",
+  "tasks": {
+    "M4-02": "IMPLEMENTED",
+    "M5-02": "IMPLEMENTED",
+    "M6-02": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "source": {
+    "textFirst": "5d49437daf0c6fbb11c7763aa9102f7b29d90df0",
+    "gradingAndDesktop": "fc4e0ee5cdcb4a3634763e3dfd25a0a338fc5fd8",
+    "coldSession": "da38ef2b84bde40d19d03a51c711c2d77d0bd008"
+  },
+  "package": {
+    "os": "macOS arm64",
+    "method": "Private expanded engineering PKG payload, no change to the everyday installation.",
+    "notarized": false,
+    "version": "0.1.0",
+    "asarHash": "ac87146428d8219983a7bb05a97f9c42c9e552e006dfb63993e107aba0ce4b9a",
+    "sourceInputHash": "3a4ca7a675c7c63319560cfa45e867bcbd77c8d52f335d4387d9a3bcab3b9d4c",
+    "sourceDirty": false,
+    "signing": "ad hoc internal QA"
+  },
+  "environment": "macOS 26.6.2 arm64. Local PostgreSQL 17 with migrations through 147, HTTP discovery, HTTPS API, a temporary OIDC realm, test browser and mTLS workers.",
+  "regression": {
+    "textAllocation": "Text consumed the only file-capable branch before a file trial. Reproduced ISOLATED_WORKSPACE_UNAVAILABLE. With 146 text prefers a text-only instance and can still use an available file instance when needed.",
+    "grading": "Before 147 the new request was rejected as malformed. Covered access denial, empty slots, disabled slots and expired heartbeats, waiting, leased and already used resources. Preview is advisory and never reserves.",
+    "coldSession": "The first real gateway took 17394 ms to create the session. No model call was observed. An 8300 ms regression failed under the old 8000 ms limit. The mTLS and native adapter path now succeeds and honors caller abort and a shorter explicit limit. Assignment still capped at 25000 ms.",
+    "checks": {
+      "countsOverlap": true,
+      "types": [
+        "server",
+        "desktop main",
+        "renderer",
+        "desktop test"
+      ],
+      "electronUI": true,
+      "contract": {
+        "definitions": 246,
+        "operations": 127,
+        "positive_fixtures": 297,
+        "negative_fixtures": 345,
+        "transition_cases": 15
+      },
+      "postgresRoutesAndRecovery": 3,
+      "postgresGradingPreview": 2,
+      "desktopTargeted": 72,
+      "desktopSmoke": 31,
+      "mtlsConnector": 10,
+      "openClawRunner": 25
+    }
+  },
+  "controlledProviders": {
+    "installedAppLaunches": 4,
+    "actions": [
+      "save",
+      "refused with 1 of 2 graders",
+      "start with 2 of 2",
+      "read after login"
+    ],
+    "sameExperimentAndManifest": true,
+    "submissionsWhileShort": 0,
+    "readinessPreviews": 4,
+    "branchesAvailable": [
+      1,
+      1
+    ],
+    "counts": {
+      "experiments": 1,
+      "commands": 1,
+      "runs": 2,
+      "scored": 2
+    },
+    "sideBySide": true,
+    "distinctTrialRunAttemptGradeAndArchive": true,
+    "rows": [
+      {
+        "harness": "openclaw",
+        "controlledOutput": "24",
+        "exactTextPassed": false,
+        "archiveSha256": "e2d196a488bc4aeb52e4aa3fe8ecfcdf7e4c1cebde87c17554c1548830b5176d"
+      },
+      {
+        "harness": "plugin-mixed-test",
+        "controlledOutput": "25",
+        "exactTextPassed": true,
+        "archiveSha256": "f79a8973cbad4b2d72e7114f378cde2b5a17c0cc1c0a2c05bcd3d1bb5eb10ddf"
+      }
+    ],
+    "archiveReads": 2
+  },
+  "realPrograms": {
+    "installedAppLaunches": 4,
+    "actions": [
+      "save",
+      "refused with 1 of 2 graders",
+      "start with 2 of 2",
+      "read after login"
+    ],
+    "sameExperimentAndManifest": true,
+    "submissionsWhileShort": 0,
+    "readinessPreviews": 3,
+    "branchesAvailable": [
+      1,
+      1
+    ],
+    "counts": {
+      "experiments": 1,
+      "commands": 1,
+      "runs": 2,
+      "scored": 2
+    },
+    "sideBySide": true,
+    "distinctTrialRunAttemptGradeAndArchive": true,
+    "rows": [
+      {
+        "harness": "openclaw",
+        "controlledOutput": "24",
+        "exactTextPassed": false,
+        "archiveSha256": "46bd2d9b5bb5607a2fda9d888dca788b90b62a219948897a6f6470bceb2160ee"
+      },
+      {
+        "harness": "plugin-langgraph",
+        "controlledOutput": "25",
+        "exactTextPassed": true,
+        "archiveSha256": "d550401567ca2342ef046ccfc87bbb0ce6d75d48bdbfbce32669fede1cda200f"
+      }
+    ],
+    "openClaw": {
+      "version": "2026.10.8",
+      "container": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "network": "none, gateway reached over a local Docker exec relay",
+      "sessionsCreated": 1,
+      "chatSends": 1,
+      "matchedChatCompletions": 1,
+      "observedCreateMilliseconds": 11587
+    },
+    "langGraph": {
+      "version": "1.3.6",
+      "provider": "deploy/workbench/sdk-provider.mjs",
+      "python": "3.12.13",
+      "readyWithoutInference": true,
+      "matchedChatCompletions": 1,
+      "langchainOpenAI": "1.8.11"
+    },
+    "model": "Controlled local chat completions for the public sample 17 + 8. Deliberately different answers. Zero external model calls.",
+    "grading": "Two distinct one-use registrations, controlled broker attestations and actual exact_text checks. Results and archived outputs matched after login.",
+    "archiveReads": 2,
+    "testScope": "Extended the fixture observation window and refreshed grader heartbeats. Product execution deadlines unchanged. Temporary local projects, no persistent deployments."
+  },
+  "pending": [
+    "Designated server upgrade and live same-task comparison with approved model gateway",
+    "Isolated grading VMs and capacity exercise",
+    "Native Windows and Linux installation and release acceptance"
+  ],
+  "privateEvidenceSha256": {
+    "red.log": "f75a085a3a4fb86dbd3b87393629c2f06d4c547a591333e89500df7a92f1277f",
+    "green.log": "7ecf867159baf61fceea86497de1b77e496722ac01aa2d2cdb5b4632cfc237df",
+    "grading-red.log": "b10f7298bb87eba6be2ab434c86c6d709484c006ca8af7092e115de2ffdd613d",
+    "grading-green.log": "540447b74799b9cbbc6c037271060c13980d3cd8f110764f15092e49f9153316",
+    "contract-first.log": "184225c881a7322178cd32eea5fcc2c77b337dbf0e8de1e9bdf9b8726c28dc32",
+    "contract.json": "a287e4ce9f158a789de8c95835f75be437d8ac315913515a7d3f55688652c244",
+    "unit.log": "74a234061f782bf0932739f5015d6a0694cb34aeabff254f436eebcfbf939c6a",
+    "smoke.log": "8309aff045b99c5e04d0de06fd3b3b944f9ccf9c9d0fb0ae58ac305198308472",
+    "ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "qa-build.log": "fa899ee8a9af0d78228608b66cb3a18cb791839329840d5e4e637979d4807e5d",
+    "receipt.json": "b302010f6a95805d2ebbacb9ea4cbd7ef4eab318f58306621185c470b72b4643",
+    "installed.log": "c28439263e7ad2a688ec4097fdeb9dff6d824311bcbc3058f8b8760b4a80051b",
+    "installed-requests.json": "4ea42a960c5ae3afbfae0bf13722db54d547c7f569329136171bdae89ddc23f0",
+    "installed-result.json": "0897ba31c2e40c08bcdf85fab7a1268f3446df7200af1e3b27b858074cb4001e",
+    "oc-red.log": "ba8adcead7a611da0bcf52f0f26531525404e6cffd55597d0d85dff19cb6dbfe",
+    "oc-with-adapter.log": "7e1fa3daab68a8bdf88e76e845f3d0a242e93fda06dea6febfc9a506ec1d71b7",
+    "oc-runner.log": "8a3541a51943d0aef31bd5d76990da9fdd359cd28817f1648b994920791c9db8",
+    "pair1-oc.log": "eb6ad6f79593d2fdd5665145d5495e2bc5cb28390ba20e7ead17318803431f34",
+    "pair1.log": "f1765c28e60635bb501eee6c2ab139ba15e3ed528ed8adfe0c2858f32895d910",
+    "pair2.log": "8737c47647b93d4ca6541268668890b283c9f0d86ab233c3948af357d7ec9bc5",
+    "pair2-requests.json": "5ec736d8083ea2901cc5655b283a48aeae9112480425c290fb46d689becea2ec",
+    "pair2-result.json": "00410fddc548a3fbab1cd8cdfc5f1f665307141f4a9a0ab2e76eab8714121d31",
+    "pair2-run.log": "ca8a5d7c919cf0d198cc27cd67a269051277055002b6bdc3fabef48ff9fd3f65",
+    "pair2-oc.log": "d8bc6a164079633bb815112eb5e66b0392eb109c95eda4c5b2012a406c7aa8b1",
+    "sdk-install.log": "55781929cf48dc899ed0dac0187f88765e1b37a8a4eb6f649217c9bbaa0f1b00",
+    "prepare-pair.py": "afd6847ec2f0235f07c5ac55bce28e87d3776b150f6e315634954e42cbb5b65a",
+    "prepare-native.py": "c89882d930ef1434c0daa99c41e3fb39c87ab9ce36d2eb38cd257d53918b43a3",
+    "runtime-pair.sh": "6ac10892af9d03dad6e799a19570dbf8c1b8ab6c1de3aa06070ecef412cfbd72",
+    "real-test.sh": "bd83080742005478c6cf549584e3a9dcef68cace2ad638ea5f0ca63d86fd6935",
+    "pair-phase.ts": "d7867a6b94a7a5c87fb795c8b9d729aac5550764e7b38903a337f8c44eeb0b48",
+    "oc-loopback.mjs": "7630b44e786e40de4b7ffe06d88f10fea632fc8795c0d3b47d46e9afd5e5b1d0",
+    "gateway.mjs": "edff4f69210ed281251a9c9b9f24dbf124bbef2b1e4f87146b18f7629234f585"
+  }
+}

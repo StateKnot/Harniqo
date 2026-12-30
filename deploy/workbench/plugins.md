@@ -138,6 +138,21 @@ HARNIQO_CONNECTOR_FILE="$root/connector.json" node apps/runner/hermes-connector/
 
 预检会列出插件试验数。每项试验或单次对比中的每个插件候选都要分配一个独立实例。比如 2 个插件分别跑 3 道题、每题重复 2 次，两个插件各需 6 个独立实例。原生候选另行配置。预检不预留实例。出现「暂无独立工作区」时，管理员应核对相应部署是否有尚未分配且健康的实例。切勿让试验复用交互服务的会话。
 
+### 复验 OpenClaw 与 LangGraph
+
+[本机安装版记录](../../docs/operations/m605-installed-grading-2026-12-30.json)中的两个程序使用受控模型。复验真实模型时使用已授权的模型网关，保留实际回复。用同一道题和 `exact_text` 核对各自结果，两个候选可以同时通过或同时失败。
+
+1. 在独立验收项目中完成下方登记，分别绑定原生 `openclaw`、SDK 提供方 `plugin-langgraph` 和两个匹配同一评分版本的独立环境。控制面与原生连接器都须包含冷建会修复。冷启动时检查 `sessions.create` 耗时，保留上层截止时间和主动取消。
+2. 按[安装版流程](../../apps/desktop/README.md)设置原生部署 ID，三个进程依次使用下列 `HARNIQO_SMOKE_MIXED_DRILL` 值。将占位符换为实际值。从第一次回执读取并保存 `id`、`sha`，后两次保持不变。只有第二次会发起付费执行。启动回执丢失时先核对原实验状态，避免重复提交。
+
+   ```text
+   save:openclaw:plugin-langgraph:<插件部署 UUID>
+   start:openclaw:plugin-langgraph:<插件部署 UUID>:<id>:<sha>
+   read:openclaw:plugin-langgraph:<插件部署 UUID>:<id>:<sha>
+   ```
+
+3. 等两份主评分归档就绪再执行 `read`。核对一次启动、两条不同的 Run、两套独立会话及评分原件。以每条 Run 的授权时间、工作区与上游记录核对指令和调用次数。确认 `compared` 为真，并分别匹配回执的 `trial`、`attempt`、`run`、`grade` 和归档摘要。模型调用、评分隔离和页面显示分别留证。
+
 ### 管理员登记
 
 1. 按[升级流程](upgrade.md)完成数据库迁移 147，同步升级控制面与 Worker，完成上面的交互部署。核对提供方实际模型、端点、计算资源、网络、参数及权限，按 [ComparisonProfile](runtime-catalog.md#single-task-comparison-profiles-m5-01) 准备 `$profile_file`。插件 v1 只允许 `memory_policy=disabled` 及 `tool_policy={"read_inputs":false,"write_output":"disabled","clarify":false}`。外部服务也必须落实这些限制。无法核实就保留交互用途。
