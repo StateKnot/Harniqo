@@ -1,0 +1,121 @@
+{
+  "dateUTC": "2026-12-30",
+  "milestones": {
+    "M5-01": "IMPLEMENTED",
+    "M6-02": "IMPLEMENTED"
+  },
+  "source": "4d65ac77f74402c543a90d1ce633e514399af1ec",
+  "scope": "Local development regression of pinned workspace availability for comparisons and experiments. No live provider, production rollout or new upstream qualification.",
+  "contract": {
+    "status": "passed",
+    "definitions": 246,
+    "operations": 127,
+    "positive_fixtures": 295,
+    "negative_fixtures": 342,
+    "transition_cases": 15
+  },
+  "localChecksPassed": {
+    "unit-loopback": 65,
+    "final-smoke": 25,
+    "capacity": 2,
+    "desktop": 2,
+    "installed": 2,
+    "upgrade": 1
+  },
+  "storage": {
+    "database": "PostgreSQL 17, disposable local database",
+    "upgradeFromCommit": "06c7d26d752363502e4ee0251071336006be74e3",
+    "upgrade": {
+      "from": "943ecd64623531f5fd1db9ecee8fdae2375f78fb816ee8093720395326e05cab",
+      "to": "04d9a56b87b492c727eabc66b505fa2002f499e725d45b0e0aae3ea6a79e7d5f",
+      "pending": [
+        "145-workspace-availability.sql"
+      ],
+      "blockedWhileOpen": true,
+      "reopened": true
+    },
+    "dedicatedSlotsByCandidate": {
+      "beforeHeartbeat": [
+        0,
+        0
+      ],
+      "bothLive": [
+        1,
+        1
+      ],
+      "oneReserved": [
+        0,
+        1
+      ],
+      "bothClaimed": [
+        0,
+        0
+      ]
+    },
+    "checks": [
+      "read-only repeated preview",
+      "different principal and project rejected",
+      "expired platform epoch rejected",
+      "child session excluded",
+      "stale release unavailable"
+    ]
+  },
+  "renderer": [
+    "managed capacity shown separately",
+    "refresh and unavailable response clear prior counts",
+    "60 eligible executions in a 180-trial plan, two ready, 58 missing. No batch dispatched."
+  ],
+  "package": {
+    "platform": "macOS arm64",
+    "method": "Isolated app copied from expanded internal PKG payload, ad-hoc signed for this run, outside the everyday installation.",
+    "sourceDirty": false,
+    "asarHash": "ebbc4060facdd514c7fa0005b2a3890d59ae58ec30812179fc33a7d98737c3cf",
+    "sourceInputHash": "5f91ad2b7ed65bbaf881715bc5f5d51b146d2f509670fc31feaf79d697307d8c",
+    "notarized": false,
+    "phases": [
+      "save",
+      "start",
+      "read"
+    ],
+    "previewResponses": 2,
+    "renderedReadyBeforeStart": [
+      1,
+      1
+    ],
+    "counts": {
+      "experiments": 1,
+      "commands": 1,
+      "runs": 2,
+      "scored": 2
+    },
+    "reportAfterRestart": [
+      {
+        "controlledUpstream": "openclaw",
+        "passed": false
+      },
+      {
+        "controlledUpstream": "plugin-mixed-test",
+        "passed": true
+      }
+    ],
+    "verifier": "Independent exact-text check with a local test broker. No grading VM or paid model."
+  },
+  "remaining": [
+    "Designated server unavailable over direct and forwarded SSH. No remote changes.",
+    "Real mixed dispatch and original graded outputs in installed app, isolated grading workers and full batch remain pending.",
+    "Prior single-turn coverage remains 24 of 26. Tencent and OAO deferred."
+  ],
+  "privateEvidenceSha256": {
+    "contracts.json": "c21fd44364a167651b5675bb0f590ab4a768cd1111c9fd4f539ba6489483eb00",
+    "capacity.log": "e387e4903383188141b834558c79e89f8522b32af396804db6cd376f4159d342",
+    "desktop.log": "ee0faa7f988702a98533bf8c0491e538fea31ef31f2e0c2d7468ac5d7018ab67",
+    "ui1.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "unit-loopback.log": "8cbe0822a740e6b77d719dde65c87fe9983a8155c71bcef2a57a2bc3f86f081a",
+    "final-smoke.log": "8d409545198f2c37f5fd59418ed8770f90d349e22c4a18d253c38ed866e17aea",
+    "upgrade.log": "0a4506f8ac1dd3f3b66b661d2338dfe25330505cf688a62424920f2860ab6741",
+    "receipt.json": "ce6550e272742d9af5d799b5f0e9d0b954d532ddff2dec6bda23715b17d302a7",
+    "installed.log": "4868edfae94bb33532b84bd85b2e85b2d32670310c102656fd78bc0a369db0ce",
+    "installed-result.json": "a256b05dc1a855cdb21ad1a6f8ca8432fec29cbe053f0177d990c26c7e4ccbb0",
+    "installed-requests.json": "0683bd3bfee7c7a4b74d4af9fbe78aa104e91f068d5853f706918d335ddedc08"
+  }
+}
