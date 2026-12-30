@@ -1,0 +1,148 @@
+{
+  "dateUTC": "2026-12-30",
+  "task": "M6-04",
+  "status": "IMPLEMENTED",
+  "scope": "Local controlled regression of initial Harbor dispatch for a native and an external text trial. No installed app or remote deployment in this run.",
+  "baseline": "363d5a4c75d7521365c786444767d369883ec2be",
+  "fix": "76b14827435f8631b7d8d3ebebdd5ac00d914014",
+  "desktopRegression": "06f1f8165575a84272bc0a88d6d6b724b0427e46",
+  "environment": {
+    "database": "disposable PostgreSQL 17",
+    "node": "24.22.1",
+    "harnesses": [
+      "OpenClaw controlled WebSocket transcript",
+      "plugin-mixed-test controlled HTTP handler"
+    ],
+    "modelCalls": 0,
+    "verification": "local exact_text with test broker, no VM isolation"
+  },
+  "measurement": "Worker issue log time minus the matching initial Harbor issued_at in milliseconds, on the same host. Counts only the two trial Run IDs. Negative means before issue.",
+  "before": [
+    {
+      "phase": "diagnostic",
+      "ordinal": 1,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 1,
+      "execution": 5,
+      "earliestDeltaMs": -935,
+      "latestDeltaMs": -71
+    },
+    {
+      "phase": "diagnostic",
+      "ordinal": 2,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 1,
+      "execution": 5,
+      "earliestDeltaMs": -1186,
+      "latestDeltaMs": -124
+    }
+  ],
+  "after": [
+    {
+      "phase": "diagnostic",
+      "ordinal": 1,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    },
+    {
+      "phase": "diagnostic",
+      "ordinal": 2,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    }
+  ],
+  "postAckRestart": [
+    {
+      "phase": "diagnostic",
+      "ordinal": 1,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    },
+    {
+      "phase": "diagnostic",
+      "ordinal": 2,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    }
+  ],
+  "desktopPostAckRestart": [
+    {
+      "phase": "diagnostic",
+      "ordinal": 1,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    },
+    {
+      "phase": "diagnostic",
+      "ordinal": 2,
+      "disposition": "confirmed",
+      "bound": true,
+      "assignment": 0,
+      "execution": 0,
+      "earliestDeltaMs": null,
+      "latestDeltaMs": null
+    }
+  ],
+  "desktopResult": {
+    "desktopProcesses": 3,
+    "isolatedSlots": 4,
+    "comparisonResults": 2,
+    "terminal": 2,
+    "scored": 2,
+    "delivered": 1,
+    "interactiveRuns": 0
+  },
+  "checks": [
+    "First activation completed while issuance was deferred. No attempt or native dispatch before authorization. A replacement worker recovered from durable state.",
+    "Worker sees a pending exchange only for the matching organization, project and principal. Direct access to the exchange table was denied.",
+    "Uncommitted membership revocation and accepted stop independently removed the wait filter. Both changes were rolled back before resuming the trial.",
+    "Both trials completed and were independently scored. One passed. A later two-target comparison used two fresh workspaces.",
+    "Separate execution, workspace contention, recovery and complete HTTPS route regressions passed. Control-plane type check passed."
+  ],
+  "upgrade": {
+    "from": "206820a797d2d8ac2476973c62075415a275db693135ffd8ecb3a5df8323e0d8",
+    "to": "943ecd64623531f5fd1db9ecee8fdae2375f78fb816ee8093720395326e05cab",
+    "pending": [
+      "144-harbor-dispatch-wait.sql"
+    ],
+    "blockedWhileOpen": true,
+    "reopened": true
+  },
+  "privateLogSha256": {
+    "before": "6728d6b99391ae2a40a842884e093d0bc94930abb6ed41758617f6c86d67ee5d",
+    "after": "c024c5d3dcf4e64c8b64f1147e58d863b9e07b52e5556d89ceba8f027d28cf84",
+    "restart": "1342b06a37b3ec80eb43f0385ff1e07cb60c45b0eb3c17ff97bd05a271311579",
+    "desktop": "2438e869671ac582927feb7588be19ce8bfbe57c2b8b7932b062eedfc53caf2d",
+    "execution": "477cd1c30d94856c5eeaa1ec9a5041ea3160cf1d34bb2f15becd54bc2f0d4758",
+    "worker": "b2833a1fb58b43d0b7a59d8fdbd2b351e7cfa649de2fdcbe181b5c20ec964646",
+    "full": "d6939fe63e4a99f45b69c64244f1eb332bfbd00cacadd045df432b271b320b3b",
+    "upgrade": "1b046c324874661e3d302896a23e8a0caed52bca7ee248390e3652ce11e9c8d7"
+  },
+  "pending": [
+    "Specified server and installed desktop against real providers",
+    "Real verifier VM isolation for the mixed pair",
+    "Three qualified production candidates and 180-trial baseline"
+  ]
+}
