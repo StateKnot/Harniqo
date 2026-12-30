@@ -31,9 +31,15 @@ xdotool key ctrl+a
 xdotool type --delay 4 -- "$directory"
 sleep 0.5
 [[ $(xdotool getwindowfocus) == "$chooser" ]]
-xdotool key Return
-# Never send a second Return to the app. The calling test checks the
-# resulting directory and both records, including cancellation and errors.
+# As in test-ubuntu-picker.sh, Enter can activate Cancel in Electron. In
+# this fixed LTR Xvfb session GTK puts the action at the bottom right,
+# including when its custom Chinese label is missing from the OCR fonts.
+width=$(xdotool getwindowgeometry --shell "$chooser" | sed -n 's/^WIDTH=//p')
+height=$(xdotool getwindowgeometry --shell "$chooser" | sed -n 's/^HEIGHT=//p')
+((width>=400 && height>=240))
+[[ $(xdotool getwindowfocus) == "$chooser" && $(xdotool getwindowpid "$chooser") == "$pid" ]]
+xdotool mousemove --window "$chooser" "$((width-48))" "$((height-23))" click 1
+# The caller checks the exact destination and the two matching records.
 for attempt in {1..40}; do
     if ! xdotool search --onlyvisible --all --pid "$pid" --name "^$title$" >/dev/null; then
         echo "Audit picker closed $2" >&2

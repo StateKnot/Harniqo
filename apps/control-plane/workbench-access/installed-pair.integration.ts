@@ -53,8 +53,10 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
   const posts:string[]=[];
   const admissions:{path:string;status:number}[]=[];
   const archiveReads=new Map<string,number>();
+  let usageReads=0;
   secure.addHook('onResponse',async(req,res)=>{
     const path=req.url.split('?')[0]!;
+    if(req.method==='GET'&&path.includes('/experiments/')&&path.endsWith('/usage')) usageReads++;
     if(req.method==='POST') posts.push(path);
     if(req.method==='PUT' && path.endsWith('/admission')) admissions.push({path,status:res.statusCode});
     if(req.method==='GET' && res.statusCode===200 && path.includes('/evidence/')) {
@@ -98,7 +100,7 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       // limited to counters from this disposable project.
       const files=(await readdir(destination)).length;
       const reads=[...archiveReads.values()].reduce((sum,n)=>sum+n,0);
-      console.info('HARNESS_MIXED_DIRECTORIES_'+files+'_READS_'+reads);
+      console.info('HARNESS_MIXED_DIRECTORIES_'+files+'_READS_'+reads+'_USAGE_'+usageReads);
     }
     assert.equal(code,0,'packaged '+phase+' failed '+(/^[A-Z_0-9]+$/.test(result.error)?result.error:''));
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,

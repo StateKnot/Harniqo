@@ -180,9 +180,21 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
     });
   }
   if(step==='EXPORT') {
-    await click('导出对账报告和评分原件');
-    await wait(()=>panel.textContent?.includes('已保存对账报告和 2 份评分原件'));
-    return;
+    const label='导出对账报告和评分原件';
+    const controls=all(panel,'button').find(b=>b.textContent===label)!.parentElement!;
+    await click(label,controls);
+    // Only return a bounded outcome from this block. Other report actions
+    // can have their own status and alert messages on screen.
+    return await wait(()=>{
+      const status=controls.querySelector('[role=status]')?.textContent;
+      const error=controls.querySelector('[role=alert]')?.textContent;
+      if(status?.startsWith('已保存对账报告和 2 份评分原件')) return 'saved';
+      if(status==='已取消保存。') return 'cancelled';
+      if(error?.startsWith('报告或轨迹已变化')) return 'changed';
+      if(error?.startsWith('未能核对全部评分原件')) return 'mismatch';
+      if(error?.startsWith('无法保存文件夹')) return 'filesystem';
+      return error?'failed':undefined;
+    });
   }
   const rows=all(panel,'table[aria-label="报告试验明细"] > tbody');
   if(rows.length!==2) throw Error();
@@ -387,7 +399,11 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
   const rows=checkedResults(details,rates);
   if(fixture.phase==='audit') {
     window.show();
-    await step('EXPORT');
+    const outcome=await step('EXPORT');
+    if(outcome!=='saved') {
+      const code=['cancelled','changed','mismatch','filesystem'].find(v=>v===outcome)??'failed';
+      throw new SmokeFailure('HARNESS_MIXED_EXPORT_'+code.toUpperCase());
+    }
   }
   return {phase:fixture.phase,...fixture.source,compared:true,rows};
 }
