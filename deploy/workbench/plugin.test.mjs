@@ -238,3 +238,15 @@ test('public Harness RPC waits for a matching idle end_turn and ignores thought 
     else await assert.rejects(pending,/unverified/);
   }
 });
+
+test('installed deployment directory accepts exactly the shared native and plugin identifiers',async()=>{
+  const {contractValidator}=await import('../../packages/contracts/validation.ts');
+  const list=contractValidator('WorkbenchDeploymentList');
+  const {cases}=JSON.parse(await readFile(new URL('../../packages/contracts/fixtures/cases.json',import.meta.url)));
+  const target=cases.find(c=>c.id==='valid-WorkbenchDeploymentTarget').instance;
+  const names=await readdir(new URL('./plugins/',import.meta.url));
+  for (const harness of [custom.id,...names.map(n=>'plugin-'+n.slice(0,-5)),'openclaw','opencode','octop',
+    'plugin-a','plugin-'+'a'.repeat(41),'plugin-'+'a'.repeat(42),'plugin-a-','plugin-A','plugin-a--b','plugin-','other']) {
+    assert.equal(list({deployments:[target,{...target,id:randomUUID(),harness}]}),isHarness(harness),harness);
+  }
+});

@@ -11822,11 +11822,20 @@
             "maxLength": 128
           },
           "harness": {
-            "enum": [
-              "hermes",
-              "openclaw",
-              "opencode",
-              "octop"
+            "anyOf": [
+              {
+                "enum": [
+                  "hermes",
+                  "openclaw",
+                  "opencode",
+                  "octop"
+                ]
+              },
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^plugin-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              }
             ]
           },
           "organization_id": {
