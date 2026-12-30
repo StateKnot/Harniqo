@@ -2159,6 +2159,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       next_after:1,has_more:false});
     if(evidencePaths.some(id=>p===path+'/'+manifest.draft.experiment_id+'/evidence/'+id)) {
       if(refuse) return Response.json({},{status:403});
+      if(wrongGrade==='offlineArchive') return Response.json({},{status:503});
       if(denyAfterGrade) refuse=true;
       const document=JSON.stringify(download);
       return Response.json({document,sha256:broken?'0'.repeat(64):hash(document)});
@@ -2454,8 +2455,23 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   }
   wrongGrade='';
   assert.deepEqual(await client.experiment({...drill,reportAsOf:'2026-12-20T00:00:00.000Z'}),{ok:false,error:'cursor_expired'});
+  // Valid archive, identical trial, attempt and score. Even a lost newline
+  // changes the exact bytes that were submitted to the independent verifier.
+  download={...download,output_sha256:hash('original reply\n')};
+  assert.deepEqual(await client.experiment(drill),{ok:false,error:'verification_reply_mismatch'});
+  download={...download,output_sha256:hash('original reply')};
+  broken=true;
+  assert.deepEqual(await client.experiment(drill),{ok:false,error:'invalid_workbench_response'});
+  broken=false;
+  wrongGrade='offlineArchive';
+  assert.deepEqual(await client.experiment(drill),{ok:false,error:'business_unavailable'});
+  wrongGrade='';
+  refuse=true;
+  assert.deepEqual(await client.experiment(drill),{ok:false,error:'access_denied'});
+  refuse=false;
   const opened=await client.experiment(drill);
   assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
+  assert.deepEqual('checkedGrades' in opened&&opened.checkedGrades,['verification']);
   const reference={action:'reference',projectId:project,id:earlierId,sha256:earlier().sha256,currentId:read.id};
   assert.equal((await client.experiment({...reference,currentId:earlierId})).ok,false);
   assert.equal((await client.experiment({...reference,sha256:manifest.sha256})).ok,false);

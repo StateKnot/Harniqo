@@ -57,11 +57,12 @@ export type ExperimentAction =
   | {action:'rerunPreview';projectId:string;id:string;sha256:string}
   | {action:'preview';projectId:string;draft:Omit<import('@harniqo/client/runtime').ExperimentDraft,'experiment_id'|'rerun_of'>}
   | {action:'confirm';projectId:string;sha256:string};
+export type TrialExecution={run:HarnessRun;checkedGrades:('verification'|'judge')[]};
 export type ExperimentResult =
   | {availability:import('@harniqo/client/runtime').WorkspaceAvailability}
   | {costs:import('@harniqo/client/experiment-ledger').CandidateCosts[]}
   | {reference:{manifest:import('@harniqo/client/runtime').ExperimentManifest;report:import('@harniqo/client/runtime').ExperimentReport}}
-  | {run:HarnessRun}
+  | TrialExecution
   | {report:import('@harniqo/client/runtime').ExperimentReport}
   | {evidence:import('@harniqo/client/runtime').VerificationEvidence;sha256:string}
   | {exported:boolean;folder?:string;archives?:number}

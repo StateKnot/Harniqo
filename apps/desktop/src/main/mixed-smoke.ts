@@ -173,6 +173,7 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
       const passed=answer.trim()==='25';
       const labels=all(card,':scope > p').map(e=>e.textContent!);
       if(card.dataset.ordinal!==String(i+1)||card.querySelector('h5')?.textContent!==pins[i].name+' · '+targets[i]!.label||
+        !labels.includes('回复与主评分原件一致')||
         !labels.includes(passed?'评分通过 · 交付已核验':'任务未通过 · 未计入交付')||
         !labels.includes(passed?'主评分 · 通过 · 1 分':'主评分 · 未通过 · 0 分')) throw Error();
       return answer;
@@ -189,7 +190,8 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
   const view=await wait(()=>all(row,'summary').find(s=>s.textContent==='指令与回复'));
   view.click();
   const [task,answer]=all(view.parentElement!,'pre').map(e=>e.textContent);
-  if(task!==prompt || !answer || answer==='暂无文本回复') throw Error();
+  if(task!==prompt || !answer || answer==='暂无文本回复'||
+    !all(view.parentElement!,'p').some(p=>p.textContent==='回复与主评分原件一致')) throw Error();
   const passed=answer.trim()==='25';
   const label=passed?'评分通过':'任务未通过';
   if(cells[2]!==label || cells[3]!==label || cells[4]!== (passed?'交付已核验':'未计入交付')) throw Error();

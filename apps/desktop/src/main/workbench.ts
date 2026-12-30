@@ -18,7 +18,7 @@ import { exchangeDocument,traceProjection } from './experiment-exchange';
 import { observeFaults,validFaultTargets,validExperimentExchange,validTrialTrace,experimentSummary,trialOutcome,matchesLiveGrading,validExperimentReport,type ExperimentReport,validVerificationArchive,verificationDocument,validTrialReviewPage,validTrialReviewDraft,validTrialReview,type ExperimentProgress,validExperimentUsage,validExperimentCommand,validExperimentProgress,validExperimentDraft,validExperimentManifest,validExperiment,validExperimentPage,
   type ExperimentDraft,type ExperimentManifest } from '@harniqo/client/runtime';
 import { experimentBudgetGaps } from '../shared/experiment-budget';
-import type { ExperimentResult,DatasetResult,ComparisonResult } from '../shared/interface';
+import type { ExperimentResult,DatasetResult,ComparisonResult,TrialExecution } from '../shared/interface';
 import {validWorkspaceAvailability,type WorkspaceAvailabilityRequest} from '@harniqo/client/runtime';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash,randomUUID } from 'node:crypto';
@@ -2715,9 +2715,21 @@ export class DesktopWorkbench {
           const location={target,deploymentRevisionId:pin.deployment_revision_id};
           const run=this.snapshotRun(runId,location,snapshot);
           if(!matchesTrialRun(sampled,ordinal,run,raw)) throw new WorkbenchError('cursor_expired');
+          const checkedGrades:TrialExecution['checkedGrades']=[];
           if(run.state==='succeeded') {
             const last=configurationNumber(snapshot.last_seq,1);
             const reply=await this.readReply(url,runId,last,run.revision!,location);
+            // Bind the reconstructed event stream to the exact bytes graded for
+            // this attempt. Only read archives for the requested report row.
+            const digest=createHash('sha256').update(reply.text).digest('hex');
+            for(const role of ['verification','judge'] as const) {
+              const grade=trial[role];
+              if(!grade||grade.state==='pending'||grade.state==='running') continue;
+              if(role==='verification'&&!sampled.items[ordinal-1]!.archived) continue;
+              const {evidence}=await this.readGrade(scope,plan,trial,ordinal,grade.id);
+              if(evidence.output_sha256!==digest) throw new WorkbenchError(role+'_reply_mismatch');
+              checkedGrades.push(role);
+            }
             run.revision=reply.revision;
             run.reply=reply.text;
           }
@@ -2725,7 +2737,7 @@ export class DesktopWorkbench {
           if(this.exportableReports.get(request.id)!==sampled||this.reviewedExperiments.get(request.id)!==plan)
             throw new WorkbenchError('cursor_expired');
           this.rememberRun(runId,target,pin.deployment_revision_id);
-          return {run};
+          return {run,checkedGrades};
         }
         if(request.action==='evidence'||request.action==='exportEvidence') {
           const {ordinal,verificationId}=request;

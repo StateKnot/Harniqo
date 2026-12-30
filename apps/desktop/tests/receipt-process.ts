@@ -454,6 +454,7 @@ async function main() {
         assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);
         assert.equal(detail.run.prompt,question);
         assert.equal(detail.run.reply,['24','25'][i]);
+        assert.deepEqual(detail.checkedGrades,['verification']);
         assert.equal(detail.run.deploymentId,opened.experiment.manifest.candidates[i]!.deployment_id);
       }
     } finally {client.close();}

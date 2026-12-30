@@ -52,12 +52,15 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     cert:await readFile(process.env.HARNIQO_TEST_CERT!)},api);
   const posts:string[]=[];
   const admissions:{path:string;status:number}[]=[];
-  let archives=0;
+  const archiveReads=new Map<string,number>();
   secure.addHook('onResponse',async(req,res)=>{
     const path=req.url.split('?')[0]!;
     if(req.method==='POST') posts.push(path);
     if(req.method==='PUT' && path.endsWith('/admission')) admissions.push({path,status:res.statusCode});
-    if(req.method==='GET' && res.statusCode===200 && path.includes('/evidence/')) archives++;
+    if(req.method==='GET' && res.statusCode===200 && path.includes('/evidence/')) {
+      const id=path.split('/').at(-1)!;
+      archiveReads.set(id,(archiveReads.get(id)??0)+1);
+    }
   });
   const count=(suffix:string)=>posts.filter(path=>path.endsWith(suffix)).length;
   let roots:[Target,Target],plan:Plan;
@@ -117,6 +120,8 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     for(const [index,row] of rows.entries()) {
       assert.equal(row.harness,index===0?'openclaw':'plugin-langgraph');
       assert.equal(row.output_text,index===0?'24':'25');
+      // The comparison, trial detail and manual archive viewer bind the same grade.
+      assert.equal(archiveReads.get(row.id),3);
       assert.partialDeepStrictEqual(mixed.rows[index],{harness:row.harness,trial:row.trial_id,run:row.run_id,
         attempt:row.agent_attempt_id,grade:row.id,output:hash(row.output_text),passed:index===1});
     }
@@ -199,9 +204,9 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
     assert.equal(count('/datasets'),1);
     assert.equal(count('/experiments'),1);
     assert.equal(count('/runs'),0);
-    assert.equal(archives,2);
+    assert.equal(archiveReads.size,2);
     await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({
-      revision,...evidence,phases,commands:count('/execution'),archives,recovery,
+      revision,...evidence,phases,commands:count('/execution'),archives:archiveReads.size,archiveReadsPerGrade:3,recovery,
       programs:['openclaw','plugin-langgraph'],model:'scripted-local',matched:[1,1],passed:[false,true],compared:true,
     })+'\n',{mode:0o600,flag:'wx'});
   } finally {

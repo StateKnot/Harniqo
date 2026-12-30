@@ -4,11 +4,11 @@ import {useReportRemoved} from './report-removal';
 import { ResultRates, CandidateConditions, conditionName, labels, grades, primaryGrade, delivery } from './result-tables';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ExperimentUsage,ReportTrial,TrialOutcome} from '@harniqo/client/runtime';
-import type {HarnessRun} from '../shared/interface';
+import type {TrialExecution} from '../shared/interface';
 import {RunTimeline,RunActivity} from './run-activity';
 import {ReliabilityResults,faultLabels,observationLabels} from './reliability';
 import {HistoricalComparison} from './experiment-history-comparison';
-import {ReportReplies} from './experiment-replies';
+import {ReplyChecks,replyError,ReportReplies} from './experiment-replies';
 import {RunUsage} from './run-usage';
 import {ArtifactList,type Baseline} from './artifact-list';
 import {GradeChecks,VerificationFile,verdictLabels} from './verification-file';
@@ -83,7 +83,8 @@ function ExportFile({report,opts,row}:{report:ExperimentReport;opts:Props;row?:R
 
 function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:Props}) {
   const {plan,projectId,states,errorMessage,denied}=opts;
-  const [run,setRun]=useState<HarnessRun>();
+  const [execution,setExecution]=useState<TrialExecution>();
+  const run=execution?.run;
   const [usage,setUsage]=useState<ExperimentUsage>();
   const [baseline,pin]=useState<Baseline>();
   const [error,setError]=useState('');
@@ -104,10 +105,10 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
         errors.push(result.error==='cursor_expired'?
           (result===detail?'执行尝试或终态与报告不一致，已隐藏运行详情。请刷新实验报告。':
-            '执行或评分记录与当前报告不一致，已隐藏费用明细。请刷新实验报告。'):errorMessage(result.error));
+            '执行或评分记录与当前报告不一致，已隐藏费用明细。请刷新实验报告。'):replyError(result.error,errorMessage));
       }
       setError([...new Set(errors)].join(' '));
-      if(detail.ok && 'run' in detail) setRun(detail.run);
+      if(detail.ok && 'run' in detail) setExecution(detail);
       if(bill.ok && 'usage' in bill && bill.usage.items[0]?.run_id===runId) setUsage(bill.usage);
     }
     void read().catch(()=>{if(active) setError('读取执行记录失败，请重新展开。');});
@@ -116,10 +117,12 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
   return <>
     {error && <p role="alert">{error}</p>}
     {!error&&!run&&<p role="status">正在读取运行记录…</p>}
-    {run&&<>
+    {execution&&run&&<>
       <p>当前运行 · {states[run.state]} {run.recovery?.category} {run.message}</p>
       <details><summary>指令与回复</summary>
-        <pre>{run.prompt??'未记录指令'}</pre><pre>{run.reply||run.preview||'暂无文本回复'}</pre>
+        <pre>{run.prompt??'未记录指令'}</pre>
+        <ReplyChecks grades={execution.checkedGrades}/>
+        <pre>{(run.reply??run.preview)||'暂无文本回复'}</pre>
       </details>
       <RunTimeline run={run} labels={states}/>
       <ExportFile report={report} row={row} opts={opts}/>
