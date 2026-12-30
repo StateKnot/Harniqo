@@ -1,0 +1,89 @@
+{
+  "date_utc": "2026-12-30",
+  "source": "f546da0a4f41b93bb4241818c458ba6bae608664",
+  "tasks": {
+    "M3-01": "IMPLEMENTED",
+    "M4-01": "IMPLEMENTED"
+  },
+  "qualification_passed": false,
+  "scope": "Preview progress in the instruction and comparison views. Preserve the plugin single-turn contract and require native completion for final text.",
+  "isolated_installed_turn": {
+    "os": "macOS arm64",
+    "source": "e6b6fd42c9c7bfec8d2e6cddbda2cc1a2d9d6486",
+    "installedAsarSha256": "66f7f4f9db77ffe63abfd0b5dddbab449cd4630b7334b4eb9098bc19bdd339ad",
+    "environment": "Isolated previous macOS arm64 package. One disposable browser profile and external OIDC login. Loopback discovery over HTTP and workbench over HTTPS with only the fixture certificate public key pinned in the test processes. Temporary PostgreSQL and production Worker and connector code.",
+    "upstream": "Strands Agents 1.71.0 on Python 3.12.13. Agent.stream_async through a temporary AG-UI bridge using plugins/strands.json. Only the OpenAI-compatible model response was scripted locally.",
+    "browser_login": true,
+    "local_logout": true,
+    "plugin": "plugin-strands",
+    "client_submissions": 1,
+    "provider_posts": 1,
+    "model_requests": 1,
+    "stream_gate": "A server-side observer saw the first text.preview_delta written to the packaged client SSE connection before the model was released to send the second chunk. No separate intermediate DOM measurement in that package.",
+    "first_write_before_release": true,
+    "deltas": [
+      "Strands-8a8f4beb-",
+      "OK"
+    ],
+    "final": "Strands-8a8f4beb-OK",
+    "run_state": "succeeded",
+    "rendered_reply_matches": true,
+    "matching": "One desktop Run ID matched one stored Run on the selected session. Both event texts in order equal the native AgentResult text blocks, stored answer and UI reply.",
+    "client_receipt_sha256": "bf28e62f3c10f4c8cf454af4048cfda0bd498c8a82ce11bc7099d24c5725142a",
+    "chain_receipt_sha256": "f13dc6ea685fcb1e14cb54ff21bd608ce362ab65d970f0175530d99e6a3fc89c",
+    "prior_attempts": [
+      "The ordinary isolated catalog request failed with the temporary test certificate. The process-only certificate pin enabled the test site. A diagnostic wrapper failed before the application started.",
+      "The bridge compared the SDK display string with its appended newline. No end event was issued and the client timed out without claiming success. The bridge now checks native text blocks and the end_turn reason.",
+      "One completion matched but a late observer fired after fixture teardown. Excluded from the timing check. The retained run requires the model to independently confirm that the gate opened while paused."
+    ]
+  },
+  "controlled_checks": {
+    "plugins": {
+      "passed": 23,
+      "failed": 0,
+      "entry": "node --test deploy/workbench/plugin.test.mjs",
+      "coverage": [
+        "Dify Chatflow over mutual TLS, split UTF-8 and CRLF, read during pause, cursor continuation, restart and no duplicate submission",
+        "AG-UI and TrueForge incremental parser, matching identifiers and main thread filtering",
+        "Missing workflow success, partial history, no false stop, split credential withholding, oversized terminal response and next turn, capture limit independent of final reply",
+        "Non-streaming JSON and process protocol regression"
+      ]
+    },
+    "comparison": {
+      "entry": "verifyPluginTrials with isolated PostgreSQL and desktop subprocesses",
+      "scope": "M3-01 plugin stream",
+      "desktopPreview": true,
+      "deltas": 2,
+      "final": "25",
+      "denied_to_other_principal": 403,
+      "preview": "2",
+      "preview_output": null,
+      "events": [
+        "2",
+        "5"
+      ],
+      "preview_after_completion": null
+    },
+    "mixed": {
+      "scope": "M4-01 mixed plugin and OpenClaw",
+      "controlled": true,
+      "desktopProcesses": 5,
+      "isolatedSlots": 4,
+      "comparisonResults": 2,
+      "terminal": 2,
+      "scored": 2,
+      "delivered": 1,
+      "interactiveRuns": 0
+    },
+    "renderer": "Isolated Electron, controlled fixtures. First comparison column shows an unfinished fragment while the peer is offline. The verified answer replaces it and removes the preview label.",
+    "types": [
+      "control-plane tsc --noEmit",
+      "desktop tsc -p tsconfig.test.json"
+    ]
+  },
+  "limitations": [
+    "No target-server connection or production gateway in this run. No change to the previous 24 of 26 installed one-turn results. Tencent and OAO deferred.",
+    "The installed test used a test-specific Strands bridge. No independent upstream qualification of all AG-UI services, Dify or TrueForge streaming. SDK process deployments continue to use terminal receipts.",
+    "No native continuation, resumption of generation after upstream disconnect, VM isolation, cross-platform or release sign-off from these checks."
+  ]
+}
