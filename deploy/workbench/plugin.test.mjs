@@ -105,7 +105,7 @@ test('a new manifest connects, publishes and executes a text turn over mutual TL
     assert.equal(body.session,profile.sessionId);assert.equal(body.question,'汇总 55+60');
     assert.equal(body.run,req.headers['idempotency-key']);
     res.end(JSON.stringify({answers:[{text:'115'}]}));
-  },10083);
+  },10092); // The runtime matrix reserves 10083 and 10088 for PostgreSQL.
   const openssl=(...args)=>execFileSync(process.env.HARNIQO_TEST_OPENSSL??'openssl',args,{cwd:root,stdio:'ignore'});
   openssl('req','-new','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes',
     '-subj','/CN=test','-days','1','-keyout','ca.key','-out','ca.pem','-addext','basicConstraints=critical,CA:TRUE');
