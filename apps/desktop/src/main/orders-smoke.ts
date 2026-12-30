@@ -79,8 +79,10 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   }
   if (step === 'PLAN') {
     const form = await wait(() => panel.querySelector('.experiment-editor > fieldset'));
-    const candidates = all(form, ':scope > label > input[type="checkbox"]').filter(o => o.parentElement?.textContent?.includes(' · '));
-    if (candidates.length !== 3 || form.querySelector('select')!.value !== 'exploratory') throw new Error();
+    const candidates = Array.from(form.querySelectorAll<HTMLInputElement>('.experiment-targets input[type="checkbox"]'));
+    if (candidates.length !== 3 || form.querySelector('select')!.value !== 'exploratory' ||
+      !Object.values(targets).every(id => candidates.some(input =>
+        input.value === id && !input.checked && input.matches(':enabled')))) throw new Error();
     for (const option of candidates) option.click();
     for (const [label, value] of [['重复次数', '1'], ['最大并发', '3']] as const) {
       set(all(form, 'input[type="number"]').find(o => o.parentElement?.textContent?.includes(label))!, value);

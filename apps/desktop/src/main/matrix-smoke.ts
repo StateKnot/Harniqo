@@ -118,9 +118,9 @@ async function matrix(targets: Fixture['targets'] | null, action: MatrixStep, so
   if (action === 'BASELINE' || action === 'EXPLORE') {
     const form = editor.querySelector('fieldset')!;
     if (action === 'BASELINE') {
-      const options = form.querySelectorAll<HTMLInputElement>(':scope > label > input[type="checkbox"]');
-      const candidates = Array.from(options).filter(o => o.parentElement?.textContent?.includes(' · '));
-      if (candidates.length !== 3) throw new Error();
+      const candidates = Array.from(form.querySelectorAll<HTMLInputElement>('.experiment-targets input[type="checkbox"]'));
+      if (candidates.length !== 3 || !Object.values(targets).every(id =>
+        candidates.some(input => input.value === id && !input.checked && input.matches(':enabled')))) throw new Error();
       for (const option of candidates) option.click();
     }
     choose(form.querySelector('select')!, action === 'BASELINE' ? 'baseline' : 'exploratory');
