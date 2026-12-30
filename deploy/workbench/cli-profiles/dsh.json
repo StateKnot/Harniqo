@@ -3,7 +3,8 @@
   "argv": [
     "dsh",
     "--profile",
-    "headless"
+    "headless",
+    "$prompt"
   ],
-  "stdin": true
+  "stdin": false
 }

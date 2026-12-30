@@ -2,9 +2,11 @@
   "id": "cline",
   "argv": [
     "cline",
+    "--json",
     "--auto-approve",
     "false",
     "$prompt"
   ],
-  "stdin": false
+  "stdin": false,
+  "format": "cline"
 }

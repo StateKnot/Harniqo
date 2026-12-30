@@ -3,7 +3,10 @@
   "argv": [
     "kilo",
     "run",
+    "--format",
+    "json",
     "$prompt"
   ],
-  "stdin": false
+  "stdin": false,
+  "format": "kilo"
 }

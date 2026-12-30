@@ -8,13 +8,35 @@ import {timingSafeEqual} from 'node:crypto';
 import {privateFile} from '../qualification/openclaw/entrypoint.mjs';
 
 export function invocation(profile,prompt) {
-  if (!/^[a-z][a-z0-9-]*$/u.test(profile.id) || !Array.isArray(profile.argv)
+  if ((profile.format!==undefined && !['cline','kilo'].includes(profile.format))
+    || !/^[a-z][a-z0-9-]*$/u.test(profile.id) || !Array.isArray(profile.argv)
     || !/^[a-z][a-z0-9-]*$/u.test(profile.argv[0]) || profile.argv.some(x=>typeof x!=='string')
     || profile.argv.filter(x=>x==='$prompt').length!==(profile.stdin===true?0:1)
     || typeof prompt!=='string' || !prompt.trim() || Buffer.byteLength(prompt)>65536 || prompt.includes('\0')) throw Error('invalid_turn');
   // A positional prompt must never be interpreted as an option, file or subcommand.
-  const text=/^\s*[-@/]/u.test(prompt)?'User message\n'+prompt:prompt;
+  const text=!profile.stdin && /^\s*[-@/]/u.test(prompt)?'User message\n'+prompt:prompt;
   return {file:profile.argv[0],args:profile.argv.slice(1).map(x=>x==='$prompt'?text:x),stdin:profile.stdin?text:''};
+}
+
+// These CLIs emit progress, usage and internal reasoning on stdout.
+// Accept only a completed assistant reply. Never fall back to the raw stream.
+export function finalReply(profile,stdout) {
+  const output=stdout.trim();
+  if (!output || output.includes('\x1b')) throw Error('invalid_cli_result');
+  if (profile.format!=='cline' && profile.format!=='kilo') return output;
+  const events=output.split(/\r?\n/u).map(line=>JSON.parse(line));
+  const last=events.at(-1);
+  if (events.some(e=>!e || typeof e.type!=='string' || e.type==='error')) throw Error('invalid_cli_result');
+  if (profile.format==='cline') {
+    if (last.type!=='run_result' || last.finishReason!=='completed'
+      || typeof last.text!=='string' || !last.text.trim()) throw Error('invalid_cli_result');
+    return last.text.trim();
+  }
+  if (last.type!=='step_finish') throw Error('invalid_cli_result');
+  const start=events.findLastIndex(e=>e.type==='step_start');
+  const parts=events.slice(start+1).filter(e=>e.type==='text').map(e=>e.part?.text);
+  if (start<0 || parts.some(p=>typeof p!=='string') || !parts.join('').trim()) throw Error('invalid_cli_result');
+  return parts.join('').trim();
 }
 
 export async function execute(profile,prompt) {
@@ -22,19 +44,23 @@ export async function execute(profile,prompt) {
   return new Promise((resolve,reject)=>{
     const child=spawn(file,args,{shell:false,env:{...process.env,NO_COLOR:'1'},stdio:['pipe','pipe','ignore'],
       timeout:110000,killSignal:'SIGKILL'});
+    const limit=profile.format?1024*1024:65536;
     const chunks=[];
     let size=0;
     child.stdin.on('error',()=>{});child.stdin.end(stdin);
     child.on('error',reject);
     child.stdout.on('data',data=>{
       size+=data.length;
-      if (size>65536) child.kill('SIGKILL');
+      if (size>limit) child.kill('SIGKILL');
       else chunks.push(data);
     });
     child.once('close',code=>{
-      const output=Buffer.concat(chunks).toString('utf8').trim();
-      if (code!==0 || !output || size>65536 || output.includes('\x1b')) reject(Error('invalid_cli_result'));
-      else resolve(output);
+      try {
+        if (code!==0 || size>limit) throw Error('invalid_cli_result');
+        const output=finalReply(profile,Buffer.concat(chunks).toString('utf8'));
+        if (Buffer.byteLength(output)>65536 || output.includes('\x1b')) throw Error('invalid_cli_result');
+        resolve(output);
+      } catch { reject(Error('invalid_cli_result')); }
     });
   });
 }

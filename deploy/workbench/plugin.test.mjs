@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -16,7 +17,7 @@ import {externalPlugin} from '../../apps/runner/hermes-connector/external-plugin
 import {PluginAdapter} from '../../packages/adapters/plugin/adapter.ts';
 import {parseManifest,decode,payload} from '../../packages/adapters/plugin/protocol.ts';
 import {connectPlugin,publish} from './dedicated-provision.mjs';
-import {invocation} from './cli-provider.mjs';
+import {invocation,finalReply} from './cli-provider.mjs';
 
 const custom={schema:1,id:'plugin-lab-new',version:'1.0.0',path:'/ask',health:'/health',protocol:'json',
   body:{question:'$prompt',session:'$session',run:'$run'},result:'answers.0.text'};
@@ -71,7 +72,7 @@ test('all bundled recipes serialize user data once and read only a terminal answ
           assert.ok(!cmd.args.includes(prompt));
           assert.ok([cmd.stdin,...cmd.args].some(item=>item.endsWith(prompt)));
         }
-        body=JSON.stringify({text:'ok',output:'ok',choices:[{message:{content:'ok'}}]});break;
+        body=JSON.stringify({text:'ok',output:manifest.id==='plugin-soat'?{content:'ok'}:'ok',choices:[{message:{content:'ok'}}]});break;
     }
     assert.equal(decode(manifest,body,'r','s'),'ok');
     assert.throws(()=>decode(manifest,body.slice(0,body.length/2),'r','s'));
@@ -249,4 +250,72 @@ test('installed deployment directory accepts exactly the shared native and plugi
     'plugin-a','plugin-'+'a'.repeat(41),'plugin-'+'a'.repeat(42),'plugin-a-','plugin-A','plugin-a--b','plugin-','other']) {
     assert.equal(list({deployments:[target,{...target,id:randomUUID(),harness}]}),isHarness(harness),harness);
   }
+});
+
+test('structured CLI results exclude thoughts and incomplete or failed responses',()=>{
+  const stream=(...events)=>events.map(e=>JSON.stringify(e)).join('\n');
+  const cline={format:'cline'},kilo={format:'kilo'};
+  const thought={type:'reasoning',part:{text:'private'}};
+  const first={type:'step_start'},end={type:'step_finish'};
+  const text={type:'text',part:{text:'answer'}};
+  assert.equal(finalReply(cline,stream(thought,{type:'run_result',finishReason:'completed',text:'answer'})),'answer');
+  assert.equal(finalReply(kilo,stream(first,text,end,first,thought,text,end)),'answer');
+  for (const output of [stream(first,text),stream(first,thought,end),stream(first,text,{type:'error'},end),'broken']) {
+    assert.throws(()=>finalReply(kilo,output));
+  }
+  assert.throws(()=>finalReply(cline,stream({type:'run_result',finishReason:'cancelled',text:'discard'})));
+});
+
+test('Dify Chatflow requires both message end and success of the same workflow',async()=>{
+  const manifest=JSON.parse(await readFile(new URL('./plugins/dify.json',import.meta.url)));
+  const start={event:'workflow_started',workflow_run_id:'w'};
+  const answer={event:'message',answer:'ok'},end={event:'message_end'};
+  const finish={event:'workflow_finished',workflow_run_id:'w',data:{status:'succeeded'}};
+  const turn=(...events)=>decode(manifest,events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),'r','s');
+  assert.equal(turn(start,answer,end,finish),'ok');
+  assert.equal(turn(start,answer,finish,end),'ok');
+  assert.throws(()=>turn(start,answer,end));
+  assert.throws(()=>turn(start,answer,end,{...finish,data:{status:'failed'}}));
+  assert.throws(()=>turn(start,answer,end,{...finish,workflow_run_id:'other'}));
+  assert.throws(()=>turn(start,answer,end,finish,answer));
+  assert.throws(()=>turn(start,answer,end,finish,finish));
+});
+
+test('provider-owned SDKs generate matching manifests and preserve stdin verbatim',async()=>{
+  const {sdkDeployment}=await import('./sdk-provider.mjs');
+  const files=await readdir(new URL('./sdk/',import.meta.url));
+  const ids=files.filter(n=>n.startsWith('run-')).map(n=>n.slice(4,n.lastIndexOf('.')));
+  assert.ok(ids.length>=13);
+  for (const id of ids) {
+    const {manifest,profile}=sdkDeployment(id);
+    const prompt='/status\n--help 中文';
+    const request=payload(manifest,prompt,'s','r');
+    assert.deepEqual(request,{driver:id,prompt,session:'s',run:'r'});
+    const cmd=invocation(profile,request.prompt);
+    assert.equal(cmd.stdin,prompt);
+    assert.equal(cmd.args.length,1);
+    assert.equal(decode(manifest,'{"output":"done"}','r','s'),'done');
+  }
+  for (const id of ['../cli-provider','missing-sdk','aider.py','copaw/../pi','']) {
+    assert.throws(()=>sdkDeployment(id));
+  }
+  assert.throws(()=>invocation({id:'unsafe',argv:['app'],stdin:true,format:'typo'},'test'));
+});
+
+test('SDK reply channel stays clean through Python exit callbacks',()=>{
+  const script=`
+import atexit,sys
+sys.path.insert(0,sys.argv[1])
+from bridge import serve
+async def turn(prompt, model, base, key):
+    atexit.register(print, "progress at exit")
+    print("progress during turn")
+    return prompt
+serve(turn)
+`;
+  const stdout=execFileSync('python3',['-B','-c',script,fileURLToPath(new URL('./sdk/',import.meta.url))],{
+    input:'/hello',encoding:'utf8',stdio:['pipe','pipe','pipe'],
+    env:{...process.env,OPENAI_API_KEY:'test-only-key',OPENAI_MODEL_NAME:'test',OPENAI_BASE_URL:'http://localhost'},
+  });
+  assert.equal(stdout,'/hello');
 });

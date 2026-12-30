@@ -6,8 +6,17 @@ Harniqo 在预览分支提供四个原生驱动和两类外部插件。服务端
 
 ## 当前验证范围
 
-- 已用新增的非内置 ID 测试桌面目录与发指令、回执恢复、PostgreSQL 17 注册与准入、双向 TLS 连接器和实际 HTTP 收发。测试服务提供受控回答。
-- Pi 1.12.0 的真实 CLI 在本地模型固定响应下完成了单轮收发。其他模板通过协议或参数测试，尚未逐个完成真实上游、云端隔离和安装版验收。模板能被解析也不意味着目标服务已配置。
+2026-12-30 的 [安装版单轮验收记录](../../docs/operations/m401-installed-plugins-2026-12-30.json) 覆盖 **24/26** 个插件。macOS arm64 独立安装的工程包经浏览器登录，在指令页选择部署，发送包含随机标记的文本。每条通过记录都核对了客户端提交次数、服务端 Run 与部署、持久化答案、真实模型网关响应及界面回复。验收使用临时 Linux 部署和受限的提供方桥接服务，结束后关停。默认工作台不会自动获得这些部署。
+
+| 实际执行路径 | 已核对的上游 | 范围 |
+| --- | --- | --- |
+| 服务 API | Dify、SOAT、TrueForge | Dify 1.21.1 发布的 Chatflow 通过 HTTP 节点访问模型，再由 Answer 节点回复。SOAT 使用 Naturali Engine 的同步生成。TrueForge 读取主线程。 |
+| CLI | Pi、Cline、Kilo Code、DSH、Goose、OpenHarness、OpenWorkBuddy、Letta | OpenWorkBuddy 使用 AijentraWork，Letta 使用 Letta Code 的本地后端，独立 Letta REST 服务待验。 |
+| Python SDK | AG2、Agent Framework、Aider、AutoGen、CoPaw、CrewAI、Haystack、LangGraph、OpenHands、Semantic Kernel、Strands、tRPC-Agent | 每个任务使用独立进程。CoPaw 使用 QwenPaw，LangGraph 使用预构建 Agent。 |
+| JavaScript SDK | Mastra | Agent.generate 单轮文本。 |
+
+腾讯 agent-harness 0.1.6 在创建会话时要求登录。OAO 缺少接入获准模型的实例。两者均未通过。各模板对应的原生 HTTP 发行服务、Dify 自主 Agent、工具执行、多轮续聊、VM 隔离和批量评分需要各自的证据。DSH 一条指令产生两次网关响应，其中一次读取端提前关闭。不能据此按每条指令一次推理估算费用。
+
 - [原生驱动及其证据要求](runtime-catalog.md)独立维护。工程预览不构成正式发行承诺。
 
 ## 选择插件
@@ -23,7 +32,7 @@ Harniqo 在预览分支提供四个原生驱动和两类外部插件。服务端
 | Haystack | [haystack](plugins/haystack.json) | [Hayhooks](https://github.com/deepset-ai/hayhooks/blob/main/docs/features/openai-compatibility.md) 发布的实际 Agent pipeline 名称 |
 | TrueForge | [trueforge](plugins/trueforge.json) | [独立会话](https://github.com/truefoundry/trueforge/blob/main/docs/api/use-agent.mdx)，等待主线程 turn.done |
 | OAO | [oao](plugins/oao.json) | [HTTP API](https://github.com/vectrix-ai/oao/blob/main/docs/reference/http-api.mdx)，替换项目及 Agent 版本 UUID，轮询同一 Run 并分页取最终消息 |
-| SOAT | [soat](plugins/soat.json) | [Agent generation](https://soat.ttoss.dev/docs/modules/agents)，固定 agent ID 并使用 wait=true |
+| SOAT / Naturali Engine | [soat](plugins/soat.json) | [Agent generation](https://github.com/naturali-ai/engine)，固定 agent ID，使用 wait=true 并读取 output.content |
 | Strands | [strands](plugins/strands.json) | [AG-UI 服务](https://github.com/ag-ui-protocol/ag-ui/tree/main/integrations/aws-strands) |
 | AG2 | [ag2](plugins/ag2.json) | [AG-UI 适配器](https://docs.ag2.ai/docs/user-guide/ag-ui/overview/) |
 | CrewAI | [crewai](plugins/crewai.json) | 自托管的 [AG-UI](https://docs.ag-ui.com/concepts/events) 兼容路由 |
@@ -49,6 +58,22 @@ AG-UI 需要可直接接收 RunAgentInput 并输出标准 SSE 的服务。仅安
 | Semantic Kernel | [semantic-kernel](plugins/semantic-kernel.json) | 有 get_response 方法的 Python ChatCompletionAgent |
 
 WebArena、OSWorld、τ-bench、AgentBench、AgentCompass、MASEval、Kensa、PawBench、ClawBench、Arnes、Harness2、WorkBuddy-Bench 属于评测环境、数据集或评测工具。OpenLIT 和 ProofAgent 属于观测或专项评测。这里保留调研分类，未声明已导入这些基准。Open Design 是产品设计参考。
+
+## 直接运行 SDK 或 Letta Code
+
+没有现成服务时，可在独立、非 root 的 Linux 提供方沙箱运行 [SDK 入口](sdk-provider.mjs)。它使用上表 13 个 SDK 和 Letta Code 的本地后端，生成同一个插件 ID 的单轮 JSON 清单。按部署选择原有服务清单或生成的清单。清单和提供方的接口必须匹配，修改清单后重新计算摘要。
+
+1. 每个部署准备单独的空工作区、HOME、依赖和受限网络。把 Harniqo 源码挂载为只读，工作目录设为任务工作区。根据[实测版本](../../docs/operations/m401-installed-plugins-2026-12-30.json)和[对应入口的导入项](sdk/)固定该部署的依赖。Mastra 需要在模块可解析位置安装 `@mastra/core` 和 `@ai-sdk/openai-compatible`。Letta 需要 PATH 中的 `letta`。Python 入口使用 PATH 中的 `python3`。
+2. 由提供方注入 `OPENAI_MODEL_NAME`、`OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。使用该部署专属的模型访问权限。连接器令牌另以 0600 私有文件挂载。机密不得写到清单或镜像中。
+3. 以下示例选择 OpenHands，将第一条命令生成的文件用于下节第 3 步。第二条命令在提供方沙箱中运行，与连接器共享回环网络。令牌与连接器的 `native-api-token` 一致。
+
+```sh
+umask 077
+node "$repo/deploy/workbench/sdk-provider.mjs" openhands --manifest > "$root/plugin.json"
+node "$repo/deploy/workbench/sdk-provider.mjs" openhands /run/harniqo/provider-token 10082
+```
+
+提供方只在回环地址监听，部署配置的 `nativeOrigin` 为 `http://127.0.0.1:10082`。健康检查验证提供方可接收请求。模型权限、依赖安装与实际输出仍需发指令验证。每次调用启动新进程，提供方负责工作区清理、限制出网和回收子进程。部署 ID 不允许从客户端选择任意脚本。
 
 ## 从现有服务注册一个部署
 

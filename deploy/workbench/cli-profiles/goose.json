@@ -3,6 +3,8 @@
   "argv": [
     "goose",
     "run",
+    "--quiet",
+    "--no-profile",
     "--no-session",
     "--text",
     "$prompt"

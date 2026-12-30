@@ -13,7 +13,7 @@ async def run(agent, framework, prompt):
         text = message.content
     elif framework == "semantic-kernel":
         result = await agent.get_response(messages=prompt)
-        text = result.content
+        text = getattr(result, "message", result).content
     else:
         raise ValueError("unknown_framework")
     if not isinstance(text, str) or not text.strip():

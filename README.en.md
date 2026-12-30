@@ -20,7 +20,7 @@ Harniqo is an open-source desktop client for macOS, Windows and Linux. Choose a 
 
 ## Connect a harness
 
-The preview branch includes native drivers for **Hermes, OpenClaw, OpenCode and Octop**. Operators can register additional services without rebuilding the desktop. The [plugin guide](deploy/workbench/plugins.md) covers 13 HTTP templates and 13 process templates, including Dify, Pi, OAO, DeepSeek Harness and tRPC-Agent. These are single-turn text integrations. Pi was checked with a real CLI and a controlled model response. The other templates still need upstream verification.
+The preview branch includes native drivers for **Hermes, OpenClaw, OpenCode and Octop**. Operators can register additional services without rebuilding the desktop. The [plugin guide](deploy/workbench/plugins.md) covers 13 HTTP templates and 13 process templates, including Dify, Pi, OAO, DeepSeek Harness and tRPC-Agent. These are single-turn text integrations. An installed macOS build sent instructions and displayed replies from [24 real upstreams in isolated deployments](docs/operations/m401-installed-plugins-2026-12-30.json). Tencent agent-harness and OAO remain pending.
 
 [Browse integrations](https://stateknot.github.io/Harniqo/?lang=en#directory) · [Explore the desktop](https://stateknot.github.io/Harniqo/?lang=en#tour)
 

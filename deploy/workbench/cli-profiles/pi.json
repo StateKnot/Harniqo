@@ -2,8 +2,10 @@
   "id": "pi",
   "argv": [
     "pi",
+    "--no-tools",
     "--no-session",
-    "--print"
+    "--print",
+    "$prompt"
   ],
-  "stdin": true
+  "stdin": false
 }

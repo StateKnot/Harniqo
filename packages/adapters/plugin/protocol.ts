@@ -64,11 +64,19 @@ const malformed=():never=>{throw Error('invalid_plugin_response');};
 export function decode(m:Manifest,body:string,run:string,session:string):string {
   if (m.protocol==='trueforge' || m.protocol==='ag-ui' || m.protocol==='dify-stream') {
     let text='',done=false,started=false,active:string|undefined;
+    let workflow:string|undefined,finished=false;
     for (const block of body.replaceAll('\r\n','\n').split(/\n\n+/u)) {
       const data=block.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
       if (!data || data==='[DONE]') continue;
       const e=JSON.parse(data);
-      if (!record(e) || done) malformed();
+      if (!record(e)) malformed();
+      // Dify Chatflow can finish the workflow after closing the message.
+      if (m.protocol==='dify-stream' && e.event==='workflow_finished') {
+        if (!workflow || workflow!==e.workflow_run_id || finished || e.data?.status!=='succeeded') malformed();
+        finished=true;
+        continue;
+      }
+      if (done) malformed();
       if (m.protocol==='trueforge') {
         if (e.type==='turn.created') started=true;
         else if (e.type==='model.message.delta' && e.thread_id==='main' && typeof e.content==='string') text+=e.content;
@@ -90,13 +98,16 @@ export function decode(m:Manifest,body:string,run:string,session:string):string 
           if (!active || e.messageId!==active) malformed();
           active=undefined;
         } else if (e.type==='RUN_ERROR' || e.type==='INTERRUPT') malformed();
+      } else if (e.event==='workflow_started') {
+        if (workflow || typeof e.workflow_run_id!=='string' || !e.workflow_run_id) malformed();
+        workflow=e.workflow_run_id;
       } else if (e.event==='message' || e.event==='agent_message') {
         if (typeof e.answer!=='string') malformed();
         text+=e.answer;
       } else if (e.event==='message_end') done=true;
       else if (e.event==='error' || e.event==='message_replace') malformed();
     }
-    if (!done || active || !text.trim()) return malformed();
+    if (!done || active || (workflow && !finished) || !text.trim()) return malformed();
     return text;
   }
   if (m.protocol==='oao') return malformed(); // requires polling the specific run first
