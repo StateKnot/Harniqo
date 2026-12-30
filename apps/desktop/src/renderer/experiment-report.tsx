@@ -336,7 +336,7 @@ function Results({report,opts,version}:{report:ExperimentReport;opts:Props;versi
     {visible.slice(offset,offset+20).map((r,index)=><tbody key={r.trial_id}>
       <tr><td><button type="button" ref={index===0?firstTrial:undefined} aria-expanded={expanded===r.ordinal}
         onClick={()=>expand(expanded===r.ordinal?0:r.ordinal)}>{expanded===r.ordinal?'收起':'查看'}试验 {r.ordinal}</button></td>
-        <td>{plan.tasks[r.task-1]!.id??r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
+        <td>{plan.tasks[r.task-1]!.id??'保密任务 '+r.task} / {candidateName(r.candidate)} / {r.repetition}</td>
         <td>{labels[r.first]}</td><td>{labels[r.final]}
           {judgeError(r)&&<div>附加模型评审异常</div>}
           {samples.has(r.ordinal)&&<div>{faultLabels[samples.get(r.ordinal)!.point]} · {observationLabels[samples.get(r.ordinal)!.observation]}

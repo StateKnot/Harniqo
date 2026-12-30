@@ -259,7 +259,29 @@ returning `East=55,West=60`. Verify three Runs, two native executions, the
 branch source, distinct sessions and workspaces, and the single upload in
 the private evidence. Never use this drill on an existing user project.
 
-For M6-06, use a fresh acceptance project with three pinned preview deployments,
+For an M6-06 text-only experiment, use a dedicated project with a published
+native deployment, an external plugin, one independent execution slot for
+each and two grading slots. Use the installed executable, the smoke login
+settings above and a private smoke profile. Set
+`HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` to the native deployment UUID.
+Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
+
+1. `save:<native-harness>:<plugin-id>:<plugin-deployment-uuid>` selects the
+   built-in **载入单题纯文本示例**, publishes it in an empty dataset catalog
+   or reopens an identical v1, checks both pinned deployments and saves the
+   plan. Keep the returned `probe.workbench.mixed.id` and `sha`.
+2. `start:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`
+   starts exactly that saved plan once. This authorizes two model runs.
+   If the receipt is lost, inspect execution state before doing anything else.
+3. After both primary archives are available, use
+   `read:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`.
+   This reopens the report, checks each displayed reply against its archived
+   digest and score, and checks the aggregate and per-candidate rates.
+   Compare the returned IDs against both server receipts. A passing drill can
+   include wrong answers when the independent grades correctly reject them.
+   Keep the receipts private. Record separately which actual providers ran.
+
+For the M6-06 attachment drill, use a fresh acceptance project with three pinned preview deployments,
 available grading slots and an authorized model budget. Set the Hermes deployment
 in `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` and set
 `HARNIQO_SMOKE_COMPARISON_DRILL=orders-submit:<OpenClaw UUID>:<OpenCode UUID>`

@@ -131,7 +131,8 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
   const row=rows[index]!;
   const name=pins[index].name+' · '+targets[index]!.label;
   const cells=all(row,':scope > tr:first-child > td').map(c=>c.textContent);
-  if(cells[1]!=='sum / '+name+' / 1') throw Error();
+  // A confidential dataset publishes the position only, even to its author.
+  if(cells[1]!=='保密任务 1 / '+name+' / 1') throw Error();
   await click('查看试验 '+(index+1),row);
   const view=await wait(()=>all(row,'summary').find(s=>s.textContent==='指令与回复'));
   view.click();
