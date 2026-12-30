@@ -1,0 +1,88 @@
+{
+  "dateUTC": "2026-12-30",
+  "tasks": [
+    "M4-01",
+    "M5-02",
+    "M6-05",
+    "M6-06"
+  ],
+  "status": "IMPLEMENTED",
+  "scope": "local controlled regression",
+  "source": "2d8952a6a0b3981dc37264cc28a6c0e7ec5a3d0e",
+  "desktopSourceInputSha256": "1a09b6308a897cb9d037cac8a7f1d468c712af27badc49f998b60c399fbfd8aa",
+  "environment": {
+    "os": "macOS 26.6.2 arm64",
+    "node": "24.22.1",
+    "database": "PostgreSQL 17 ephemeral",
+    "desktop": "DesktopWorkbench in three Node processes, separate from the renderer build",
+    "installedClient": false,
+    "remoteServer": false,
+    "paidModelCalls": 0
+  },
+  "fixture": {
+    "native": "OpenClaw adapter with controlled WebSocket transcript",
+    "plugin": "plugin-mixed-test with controlled HTTP upstream",
+    "directory": "interactive heartbeat supplied in fixture, branch readiness probed via mTLS",
+    "grader": "Python exact_text using restricted Runner DB role with test broker and local execution",
+    "vmIsolationVerified": false
+  },
+  "sample": {
+    "expected": "25",
+    "trials": [
+      {
+        "harness": "openclaw",
+        "reply": "24",
+        "primary": "failed",
+        "delivery": "not_passed"
+      },
+      {
+        "harness": "plugin-mixed-test",
+        "reply": "25",
+        "primary": "passed",
+        "delivery": "verified"
+      }
+    ]
+  },
+  "observed": {
+    "scope": "M4-01 mixed plugin and OpenClaw",
+    "controlled": true,
+    "desktopProcesses": 3,
+    "isolatedSlots": 4,
+    "comparisonResults": 2,
+    "terminal": 2,
+    "scored": 2,
+    "delivered": 1,
+    "interactiveRuns": 0
+  },
+  "checks": [
+    "Desktop save, start and report read across three processes",
+    "Swapped result and scoring identities refused",
+    "Other principal denied",
+    "Consumed slots unavailable to next comparison",
+    "New slots returned both outputs with matching inputs",
+    "Baseline and unsupported approval excluded"
+  ],
+  "evidence": {
+    "plugins": {
+      "sha256": "59e874cd7b9d92940fa42f03cb9e1958b545ebc652c27e27aa7d0e5ebc5d6b8a",
+      "passed": 45
+    },
+    "desktop": {
+      "sha256": "3c83e7d90e933c8a183fa3c3f4e617b4f34896a91d4ff9ab98e6b496d713b49a",
+      "passed": 246
+    },
+    "suite2": {
+      "sha256": "eeee952d3c336bbefb00de38e87b55e4971d4ba6edfa2f28f68a1acfe1e30318",
+      "passed": 1
+    },
+    "build": {
+      "sha256": "d8d8278ffeda92bd5e15abd14ae9004f8b23e06949ef95a919c22c1878777f41",
+      "sourceDirty": false
+    }
+  },
+  "pending": [
+    "Installed desktop plus real plugin and native service on designated server",
+    "Independent grading VM and visible report",
+    "Formal multi-Harness baseline and full workload"
+  ]
+}
