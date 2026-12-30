@@ -32,6 +32,7 @@ const limitNames={project:'项目剩余次数',organization:'组织剩余次数'
   parallel:'平台并发上限',balance:'项目可用余额',cap:'实验金额上限'};
 const purposes={exploratory:'探索实验',baseline:'正式基线',reliability:'可靠性实验'};
 const perPage=30;
+const maxCandidates=32;
 
 type Action=ExperimentCommand['action'];
 const actions:Record<Action,string>={start:'启动实验',pause:'暂停派发',resume:'恢复派发',cancel:'取消实验'};
@@ -538,6 +539,7 @@ export function ExperimentHistory(props:Props & {canSubmit:boolean}) {
 export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:HarnessDeployment[]}) {
   const {version,targets,projectId}=props;
   const [selected,select]=useState<Pick<HarnessDeployment,'id'|'sessionId'>[]>([]);
+  const [query,search]=useState('');
   const [repetitions,repeat]=useState(3);
   const [sampleText,editSamples]=useState<SampleText>({});
   const [sampleLayout,setSampleLayout]=useState<string>();
@@ -551,8 +553,17 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const [tokensOut,setOut]=useState('');
   const [seconds,setTime]=useState('');
   const options=targets.filter(t=>t.projectId===projectId&&t.canSubmit!==false&&t.handoffMode!=='reserved');
+  const labelCounts=new Map<string,number>();
+  const labelKey=(t:HarnessDeployment)=>t.harness+':'+t.name;
+  for(const t of options) labelCounts.set(labelKey(t),(labelCounts.get(labelKey(t))??0)+1);
   const chosen=selected.map(p=>options.find(t=>t.id===p.id&&t.sessionId===p.sessionId));
   const missing=chosen.filter(t=>!t).length;
+  const term=query.trim().toLowerCase();
+  const visible=term?options.filter(t=>[t.name,t.harness,harnessLabel(t.harness),t.id]
+    .some(value=>value.toLowerCase().includes(term))):options;
+  const additions=visible.filter(t=>!chosen.includes(t));
+  const remaining=maxCandidates-selected.length;
+  const hidden=selected.length-missing-(visible.length-additions.length);
   const sessions=selected.map(p=>p.sessionId);
   const directoryKey=JSON.stringify(chosen.map(t=>t&&[t.id,t.sessionId,t.harness,t.name,t.canSubmit,t.handoffMode,t.canUpload]));
   const {act,busy,preview,feedback,reset}=useExperiment(props,directoryKey);
@@ -563,7 +574,7 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   const maxRuns=runs?Number(runs):count;
   const assumptions=[tokensIn,tokensOut,seconds];
   const estimate=assumptions.some(Boolean)?{input_tokens:Number(tokensIn),output_tokens:Number(tokensOut),seconds:Number(seconds)}:null;
-  const valid=!samples?.error&&Number.isInteger(count)&&count>0&&count<=4096&&Number.isInteger(repetitions)&&repetitions<=100
+  const valid=remaining>=0&&!samples?.error&&Number.isInteger(count)&&count>0&&count<=4096&&Number.isInteger(repetitions)&&repetitions<=100
     && Number.isInteger(concurrency)&&concurrency>0&&concurrency<=4096&&Number.isInteger(maxRuns)&&maxRuns>0&&maxRuns<=4096
     && (!amount||(/^[0-9]{1,24}(\.[0-9]{1,12})?$/.test(amount)&&Number(amount)>0))
     && (!estimate||(assumptions.every(s=>/^\d+$/.test(s))&&estimate.seconds>0&&estimate.seconds<=31536000
@@ -572,17 +583,33 @@ export function ExperimentEditor(props:Props & {version:DatasetVersion;targets:H
   return <section className="experiment-editor">
     <h4>新建实验</h4>
     <fieldset disabled={busy} onChange={reset}>
-      <legend>选择 1 至 16 个个人部署</legend>
+      <legend>选择 1 至 {maxCandidates} 个个人部署</legend>
       {!options.length&&<p>请先在该项目配置可提交任务的部署。</p>}
+      {(options.length>1||query)&&<div className="experiment-picker">
+        <label>筛选部署<input type="search" placeholder="名称、Harness 或部署 ID" value={query}
+          onChange={event=>{event.stopPropagation();search(event.currentTarget.value);}}/></label>
+        <span role="status">已选 {selected.length} / {maxCandidates}{hidden>0&&` · 筛选外还有 ${hidden} 个已选部署`}</span>
+        <button type="button" disabled={!!missing||!additions.length||additions.length>remaining}
+          onClick={()=>{select([...selected,...additions.map(({id,sessionId})=>({id,sessionId}))]);reset();}}>
+          添加匹配部署（{additions.length}）</button>
+        <button type="button" disabled={!selected.length} onClick={()=>{select([]);reset();}}>清空选择</button>
+      </div>}
+      {!!term&&!visible.length&&<p>没有匹配的可用部署。</p>}
+      {!missing&&additions.length>remaining&&<p>{remaining
+        ?`还能添加 ${remaining} 个部署。请缩小筛选范围或逐个勾选。`
+        :'已达到候选上限，请先取消部分选择。'}</p>}
       {!!missing&&<div role="alert">
         {missing} 个候选暂不可用或已更换会话。计划仍保留原顺序，请等待恢复或移除后重新预检。
         <button type="button" onClick={()=>{select(selected.filter((_,i)=>chosen[i]));reset();}}>移除失效候选</button>
       </div>}
-      {options.map(t=><label key={t.id}>
-        <input type="checkbox" value={t.id} checked={chosen.includes(t)} disabled={!!missing||(sessions.length>=16&&!chosen.includes(t))}
-          onChange={e=>select(e.currentTarget.checked?[...selected,{id:t.id,sessionId:t.sessionId}]:selected.filter(p=>p.id!==t.id))}/>
-        {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {harnessLabel(t.harness)}
-      </label>)}
+      <div className="experiment-targets">
+        {visible.map(t=><label key={t.id}>
+          <input type="checkbox" value={t.id} checked={chosen.includes(t)} disabled={!!missing||(remaining<=0&&!chosen.includes(t))}
+            onChange={e=>select(e.currentTarget.checked?[...selected,{id:t.id,sessionId:t.sessionId}]:selected.filter(p=>p.id!==t.id))}/>
+          {chosen.includes(t)&&<>候选 {chosen.indexOf(t)+1} · </>}{t.name} · {harnessLabel(t.harness)}
+          {labelCounts.get(labelKey(t))!>1&&<code>{t.id}</code>}
+        </label>)}
+      </div>
       <label>实验用途<select value={purpose} onChange={e=>choose(e.currentTarget.value as typeof purpose)}>
         <option value="exploratory">探索实验</option><option value="baseline">正式基线（仅稳定集成）</option>
         <option value="reliability">可靠性实验（单独统计）</option>

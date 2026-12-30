@@ -266,6 +266,11 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .datasets fieldset,.datasets article {margin-top:14px;}
 .datasets {overflow-wrap:anywhere;}
 .experiment-editor, .experiment-matrix {margin-top:16px;border-top:1px solid #dce1e6;}
+.experiment-picker {display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0;}
+.experiment-picker label,.experiment-picker button {margin:0;}
+.experiment-picker input {margin-left:8px;max-width:100%;padding:6px;}
+.experiment-targets {max-height:18rem;overflow:auto;}
+.experiment-targets code {display:block;margin-left:24px;font-size:12px;overflow-wrap:anywhere;}
 .experiment-editor .comparison-grid input {display:block;width:100%;box-sizing:border-box;margin-top:6px;}
 .experiment-usage {overflow-x:auto;overflow-wrap:anywhere;}
 .experiment-usage .actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}

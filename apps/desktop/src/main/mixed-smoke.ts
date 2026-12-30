@@ -100,7 +100,14 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
     for(const {id,label} of targets) {
       const input=form.querySelector<HTMLInputElement>('input[type=checkbox][value="'+id+'"]:enabled');
       if(!input?.parentElement?.textContent?.endsWith(' · '+label)) throw Error();
-      input.click();
+      if(id===targets[0]!.id) {input.click();continue;}
+      // Exercise the batch picker with a single pinned deployment. Never add an unrelated target.
+      const search=form.querySelector<HTMLInputElement>('input[type=search]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,id);
+      search.dispatchEvent(new Event('input',{bubbles:true}));
+      await wait(()=>all(form,'.experiment-targets input').length===1&&input.isConnected&&!input.checked);
+      await click('添加匹配部署（1）',form);
+      await wait(()=>input.checked);
     }
     const repeat=all(form,'input[type=number]').find(e=>e.parentElement?.textContent?.includes('重复次数'))!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(repeat,'1');

@@ -649,7 +649,7 @@ export async function registerWorkbench(server: FastifyInstance, options: Workbe
     if(!validatePublishDataset(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');
     return sendContract(reply,'DatasetVersion',await publishDataset(db,scope,idempotencyKey(request),request.body));
   });
-  server.post<{Params:RouteParams}>(projectRoute+'/execution-workspaces/preview',{bodyLimit:8192},async(request,reply)=>{
+  server.post<{Params:RouteParams}>(projectRoute+'/execution-workspaces/preview',{bodyLimit:16384},async(request,reply)=>{
     const scope=scopeFor(principal(request),request.params);
     idempotencyKey(request);
     if(!validateWorkspaceRequest(request.body)) throw new WorkbenchProblem('VALIDATION_FAILED');

@@ -398,7 +398,7 @@ async function main() {
     return;
   }
   if (mixedExperiment) {
-    const {project:projectId,id,draft,command,branches,prompt:question}=mixedExperiment;
+    const {project:projectId,id,draft,command,branches,prompt:question,wideIds}=mixedExperiment;
     const client=new DesktopWorkbench(origin,bearer,Date.now()+60_000,fetch,
       {sourceCommit:'a'.repeat(40),appVersion:'0.1.0'});
     try {
@@ -428,6 +428,27 @@ async function main() {
       const scope={projectId,id};
       const opened=await client.experiment({action:'read',...scope});
       assert.ok(opened.ok && 'experiment' in opened,opened.ok?'read':opened.error);
+      if(wideIds) {
+        const {manifest}=opened.experiment;
+        assert.deepEqual(manifest.draft.session_ids,wideIds);
+        const check=await client.experiment({action:'availability',...scope,sha256:manifest.sha256});
+        assert.ok(check.ok&&'availability' in check,check.ok?'availability':check.error);
+        assert.deepEqual(check.availability.items.map(i=>i.session_id),wideIds);
+        const result=await client.experiment({action:'report',...scope});
+        assert.ok(result.ok&&'report' in result,result.ok?'report':result.error);
+        const parent=await mkdtemp(join(tmpdir(),'harniqo-planned-'));
+        try {
+          const path=join(parent,'planned.json');
+          assert.deepEqual(await client.experiment({action:'exportExperiment',...scope,sha256:manifest.sha256,
+            asOf:result.report.usage.as_of},async()=>path),{ok:true,exported:true});
+          const {readLocalReport}=await import('@harniqo/client/experiment-reader');
+          const local=await readLocalReport(path);
+          assert.deepEqual(local.candidates.map(c=>c?.harness),manifest.candidates.map(c=>c.pin?.harness));
+          assert.equal(local.rows[31]?.candidate,32);
+          assert.equal(local.hasLedger,false);
+        } finally {await rm(parent,{recursive:true,force:true});}
+        return;
+      }
       assert.deepEqual(opened.experiment.manifest.candidates.map(c=>c.pin?.harness),expected);
       const status=await client.experiment({action:'availability',...scope,sha256:opened.experiment.manifest.sha256});
       assert.ok(status.ok && 'availability' in status);

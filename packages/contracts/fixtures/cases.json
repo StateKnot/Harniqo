@@ -10625,6 +10625,31 @@
       "expected_keyword": "pattern"
     },
     {
+      "id": "experiment-last-candidate",
+      "schema": "PlannedTrial",
+      "valid": true,
+      "instance": {
+        "ordinal": 32,
+        "task": 1,
+        "candidate": 32,
+        "repetition": 1,
+        "issues": []
+      }
+    },
+    {
+      "id": "experiment-over-candidate-limit",
+      "schema": "PlannedTrial",
+      "valid": false,
+      "expected_keyword": "maximum",
+      "instance": {
+        "ordinal": 33,
+        "task": 1,
+        "candidate": 33,
+        "repetition": 1,
+        "issues": []
+      }
+    },
+    {
       "id": "experiment-blocked",
       "schema": "PlannedTrial",
       "valid": true,

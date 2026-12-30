@@ -9,15 +9,16 @@ import {inspect,read} from '../../contracts/read-exchange.mjs';
 const cases=(await read(new URL('../../../packages/contracts/fixtures/cases.json',import.meta.url))).cases;
 const example=id=>structuredClone(cases.find(v=>v.id===id).instance);
 
-export function matrix(kind) {
+export function matrix(kind,{tasks=20,candidates=3,repetitions=3}={}) {
   const fault=kind==='reliability';
   const doc=example('redacted-experiment-audit');
-  const {manifest:m,report:r}=doc;
-  const n=fault?5:180;
-  m.tasks=Array.from({length:fault?5:20},(_,i)=>({...m.tasks[0],position:i+1}));
-  m.candidates=Array.from({length:fault?1:3},()=>({...m.candidates[0],deployment_id:uuid(),
+  const {manifest:m}=doc;
+  if(fault) {tasks=5;candidates=1;repetitions=1;}
+  const n=tasks*candidates*repetitions;
+  m.tasks=Array.from({length:tasks},(_,i)=>({...m.tasks[0],position:i+1}));
+  m.candidates=Array.from({length:candidates},()=>({...m.candidates[0],deployment_id:uuid(),
     pin:{...m.candidates[0].pin,stage:'stable'}}));
-  Object.assign(m.draft,{purpose:kind,max_runs:n,repetitions:fault?1:3,session_ids:m.candidates.map(()=>uuid()),retry_undispatched:true});
+  Object.assign(m.draft,{purpose:kind,max_runs:n,repetitions,session_ids:m.candidates.map(()=>uuid()),retry_undispatched:true});
   m.eligible=n;
   m.budget.spend={revision_id:uuid(),currency:'USD',planned_hold:String(n*2),per_run_hold:'1',per_verification_hold:'1',verification_count:n};
   if(fault) m.draft.injections={agent_execution:[1],runner_pre_dispatch:[2],runner_after_start:[3],verifier_execution:[4],run_cancel:[5]};
@@ -32,6 +33,7 @@ export async function generate(dir,name,manifest,parent) {
   if(parent) m.draft.rerun_of={experiment_id:parent.manifest.draft.experiment_id,sha256:parent.manifest_sha256};
   const sha=doc.manifest_sha256=uuid().replaceAll('-','').repeat(2);
   const n=m.eligible,fault=!!m.draft.injections;
+  const {repetitions}=m.draft,width=m.candidates.length*repetitions;
   const [page]=r.ledger,[row]=r.items,[execution]=r.execution;
   r.items=[];r.execution=[];m.trials=[];r.ledger=[];
   const {billing:b,grading:g,usage:u}=r.totals;
@@ -43,7 +45,7 @@ export async function generate(dir,name,manifest,parent) {
   Object.assign(u,{attempts:n+Number(fault),retries:Number(fault),environment_ms:String(23*n+Number(fault)),duration_known:n+Number(fault)});
   for(let i=0;i<n;i++) {
     const ordinal=i+1,run_id=uuid(),attempt_id=uuid(),trial_id=uuid();
-    const pos={ordinal,task:fault?ordinal:1+Math.floor(i/9),candidate:fault?1:1+Math.floor(i%9/3),repetition:fault?1:1+i%3};
+    const pos={ordinal,task:1+Math.floor(i/width),candidate:1+Math.floor(i%width/repetitions),repetition:1+i%repetitions};
     m.trials.push({...pos,issues:[]});
     if(i%30===0) r.ledger.push({...r.totals,grading:{...g,items:[]},planned:n,experiment_id:id,sha256:sha,as_of:r.as_of,items:[]});
     const p=r.ledger.at(-1);

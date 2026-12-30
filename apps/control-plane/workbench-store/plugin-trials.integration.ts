@@ -15,7 +15,7 @@ import {externalPlugin} from '../../runner/hermes-connector/external-plugin.ts';
 import {initializeConnectorState,openHermesConnector} from '../../runner/hermes-connector/index.ts';
 import type {WorkerTarget} from '../workbench-worker/managed-targets.ts';
 import {prepareTextGrader} from './verification.integration.ts';
-import type {ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
+import type {Experiment,ExperimentReport,ExperimentProgress,ExperimentManifest,ExperimentDraft,ComparisonPlan,ComparisonProgress,ComparisonRun} from '@harniqo/client/runtime';
 import type {ComparisonReport,WorkspaceAvailability} from '@harniqo/client/runtime';
 import type {InstalledPair} from '../workbench-access/installed-pair.integration.ts';
 
@@ -65,6 +65,7 @@ async function checkDispatchWait(db:Client,env:DedicatedEnvironment,project:stri
 
 export type MixedDesktopPhase={project:string} & (
   {draft:Omit<ExperimentDraft,'experiment_id'>;output:string}
+  |{id:string;wideIds:string[]}
   |{id:string;command:{sha256:string;revision:number;action:'start'}}
   |{id:string;prompt:string;branches:string[]}
 );
@@ -482,6 +483,49 @@ export async function verifyPluginTrials(owner:Kysely<unknown>,env:DedicatedEnvi
       assert.deepEqual([row.experiment_id,row.comparison_id],branchIds.includes(row.session_id)
         ? [draft.experiment_id,null] : [null,saved.id]);
     }
+    // One deployment per candidate, even when all have the same display name.
+    // These additional test releases have no execution slots or upstreams.
+    const wideIds=[native.sid];
+    for(let i=1;i<=30;i++) {
+      const target=targetFixture(env);
+      target.b.projectId=target.projectId=native.projectId;
+      target.b.budgetPolicyId=native.b.budgetPolicyId;
+      await publishTarget(owner,env,target,{harness:`plugin-lab-${i}`,external:true,sharedProject:true});
+      const release=(await db.query('SELECT release_id FROM harniqo.external_deployments WHERE session_id=$1',[target.sid])).rows[0].release_id;
+      await manageRuntime(db,['pin-comparison',org,project,target.sid,target.b.configurationRevisionId,release,'/profile'],
+        async()=>JSON.stringify(profile));
+      wideIds.push(target.sid);
+    }
+    wideIds.push(external.sid);
+    const wide={...draft,experiment_id:randomUUID(),session_ids:wideIds,max_runs:32};
+    const batch=await read<ExperimentManifest>('/experiments/preview',wide);
+    assert.deepEqual(batch.blockers,[]);
+    assert.equal(batch.eligible,32);
+    assert.equal(batch.candidates[31]!.pin?.harness,plugin);
+    const widePins=batch.candidates.map(({pin})=>{
+      const {session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256}=pin!;
+      return {session_id,release_id,deployment_revision_id,configuration_revision_id,configuration_sha256};
+    });
+    const inventoryQuery={platform_epoch:env.epoch,dataset_id,candidates:widePins};
+    const slots=await read<WorkspaceAvailability>(availability,inventoryQuery);
+    assert.deepEqual(slots.items.map(i=>i.session_id),wideIds);
+    assert.equal((await preview(inventoryQuery,other)).status,403);
+    assert.equal((await http(path+'/experiments/preview',bearer,
+      {...wide,session_ids:[...wideIds,randomUUID()]},randomUUID())).status,400);
+    const limited=await read<ExperimentManifest>('/experiments/preview',{...wide,max_runs:31});
+    assert.ok(limited.blockers.includes('max_runs'));
+    const widePath='/experiments/'+wide.experiment_id;
+    await read('/experiments',{draft:wide,sha256:batch.sha256});
+    const reopened=await read<Experiment>(widePath);
+    assert.deepEqual(reopened.manifest.draft.session_ids,wideIds);
+    const wideReport=await read<ExperimentReport>(widePath+'/report');
+    assert.equal(wideReport.summary.candidates[31]?.candidate,32);
+    assert.equal(wideReport.items[31]?.candidate,32);
+    assert.equal(wideReport.usage.planned,32);
+    assert.equal(wideReport.usage.admitted,0);
+    if(desktop) await desktop({project,id:wide.experiment_id,wideIds});
+    console.info(JSON.stringify({scope:'M6-02 candidate limit',planned:wideReport.usage.planned,
+      admitted:wideReport.usage.admitted,desktopReadback:!!desktop}));
     console.info(JSON.stringify({scope:'M4-01 mixed plugin and OpenClaw',controlled:true,desktopProcesses:desktop?3:0,isolatedSlots:4,comparisonResults:pair.length,
       terminal:results.length,scored:reports.length,delivered:report.summary.final.delivered,interactiveRuns:0}));
   } finally {await runner.end();await db.end();}

@@ -11,6 +11,7 @@ import {RetentionPanel} from '../../src/renderer/retention-settings';
 import { ProjectBudget } from '../../src/renderer/project-budget';
 import { RunUsage } from '../../src/renderer/run-usage';
 import { Datasets } from '../../src/renderer/datasets';
+import { ExperimentEditor } from '../../src/renderer/experiments';
 import { LocalReportReader } from '../../src/renderer/local-report';
 import { CandidateConditions } from '../../src/renderer/result-tables';
 import { ReportReplies } from '../../src/renderer/experiment-replies';
@@ -3978,6 +3979,7 @@ async function configureDatasets() {
   const experimentReads:string[]=[];
   const missingRun=crypto.randomUUID();
   const observed=reportFixture(experiment.manifest).progress.items[0]!.retry!;
+  let bulkPreview:string[]|undefined;
   let measuredAttempt=observed.attempt_id,allocationAttempt=observed.first_attempt_id;
   let served:string|undefined='replacement-model';
   const extra:Partial<DesktopInterface>={
@@ -4005,6 +4007,10 @@ async function configureDatasets() {
     },
     listHarnessArtifacts:async()=>({ok:true,artifacts:[]}),
     experiment:async action=>{
+      if(action.action==='preview'&&action.draft.session_ids.length>3) {
+        bulkPreview=action.draft.session_ids;
+        return {ok:false,error:'interrupted'};
+      }
       if(action.action==='availability') return {ok:true,availability:{
         organization_id:member,project_id:projectId,platform_epoch:runtimeId,
         grading:{dataset_id:runtimeId,versions:[
@@ -4263,6 +4269,41 @@ async function configureDatasets() {
     },
   };
   Object.assign(api,extra);
+  // The same label can belong to different deployments, including ones outside this project.
+  const pool=Array.from({length:33},(_,i)=>({...targets[0]!,id:crypto.randomUUID(),sessionId:crypto.randomUUID(),
+    name:'Shared',harness:i<26?`plugin-lab-${i}` as const:'hermes' as const}));
+  const editBatch=(task_count=20)=>tree.render(<ExperimentEditor projectId={projectId} errorMessage={code=>code}
+    denied={()=>{}} version={{...published,task_count}} targets={[...pool,{...targets[0]!,projectId:other},
+      {...targets[1]!,canSubmit:false},{...targets[2]!,handoffMode:'reserved'}]}/>);
+  editBatch();
+  const boxes=()=>[...root.querySelectorAll<HTMLInputElement>('.experiment-targets input[type=checkbox]')];
+  await until('all 33 permitted deployments, no implicit subset',()=>boxes().length===33&&
+    textIncludes(pool[31]!.id)&&!enabled('添加匹配部署（33）')&&!enabled('预检实验'));
+  boxes()[31]!.click();
+  const search=root.querySelector<HTMLInputElement>('.experiment-editor input[type=search]')!;
+  const filterTargets=(value:string)=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,value);
+    search.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  filterTargets('PLUGIN-LAB-');
+  await until('filter plugins without losing the first selection',()=>boxes().length===26&&enabled('添加匹配部署（26）'));
+  click('添加匹配部署（26）');
+  await until('26 plus the selected native target',()=>textIncludes('已选 27 / 32')&&boxes().every(t=>t.checked));
+  filterTargets('shared');
+  await until('preserve order when adding more',()=>boxes().length===33&&boxes()[31]!.checked&&!enabled('添加匹配部署（6）'));
+  for(const item of boxes().slice(26,31)) item.click();
+  await until('32 deployment limit',()=>boxes()[32]!.disabled&&textIncludes('计划 1920 项'));
+  filterTargets(pool[31]!.id);
+  await until('find exact deployment',()=>boxes().length===1&&boxes()[0]!.checked);
+  editBatch(43);
+  await until('total cap still applies',()=>textIncludes('最多 4096 项')&&!enabled('预检实验'));
+  editBatch();
+  await until('batch ready for preview',()=>enabled('预检实验'));
+  click('预检实验');
+  await until('ordered draft across filters',()=>textIncludes('interrupted')&&bulkPreview?.join()===
+    [pool[31]!,...pool.slice(0,31)].map(t=>t.sessionId).join());
+  click('清空选择');
+  await until('clear hidden candidates too',()=>textIncludes('已选 0 / 32')&&!enabled('预检实验'));
   const renderCandidates=(paused=-1)=>tree.render(<PendingNavigation><Datasets errorMessage={code=>code}
     targets={targets.map((t,i)=>({...t,canSubmit:i!==paused}))}/>
     <PendingInbox><ProjectInteractions><ToolApprovals waiting={false}/></ProjectInteractions></PendingInbox></PendingNavigation>);

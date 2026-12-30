@@ -68,7 +68,7 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
         if(active) setAnswers(prior=>({...prior,[ordinal]:reply}));
       }
     }
-    // A manifest may contain 16 candidates and thousands of trials.
+    // A manifest may contain thousands of trials across many candidates.
     const workers=Math.min(3,queue.length);
     for(let i=0;i<workers;i++) void read();
     return ()=>{active=false;};

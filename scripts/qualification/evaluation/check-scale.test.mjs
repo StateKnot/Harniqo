@@ -368,6 +368,24 @@ test('the scale audit accounts for exported grading samples across all reports',
   await assert.rejects(checkScale(dir),/unmatched scoring file/);
 });
 
+test('the last of 32 candidates reopens with its own grade and ledger across pages',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-candidates-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const plan=matrix('exploratory',{tasks:1,candidates:32,repetitions:1});
+  plan.candidates.forEach(({pin},i)=>{pin.harness=i?`plugin-lab-${i}`:'openclaw';});
+  const doc=await generate(dir,'report.json',plan);
+  const last=receipt(doc,31);
+  const paths=[join(dir,'report.json'),join(dir,'grade.json')];
+  await writeFile(paths[1],JSON.stringify(last));
+  const local=await readLocalReport(paths);
+  assert.equal(local.candidates[31].harness,'plugin-lab-31');
+  assert.equal(local.summary.candidates[31].candidate,32);
+  assert.equal(local.rows[31].evidence.verification.id,last.verification.id);
+  assert.equal(local.accounting.bills[31].item.ordinal,32);
+  await writeFile(paths[1],JSON.stringify({...last,candidate:31}));
+  await assert.rejects(readLocalReport(paths));
+});
+
 test('candidate totals follow frozen ordinals through the last page, without adding pending bills or old amounts',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'harniqo-costs-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
