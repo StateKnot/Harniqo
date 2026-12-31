@@ -94,6 +94,13 @@ Review the draft and click **下发指令** to send it. Use **会话分支 → �
 to inspect the source and delivery status later. A text plugin runs each
 instruction independently. It receives no implicit conversation history.
 
+To ask the same text plugin a follow-up, select a successful reply from
+the current session and click **引用这条回复**. Edit the quoted text and
+write your new question in **文本指令**. Expand **查看将发送的完整文本**
+to check the combined message, then click **下发指令**. The plugin receives
+one new text request. **移除引用** keeps your question. The source reply
+stays unchanged.
+
 Use **任务与审批** for task search, tool approvals and questions, **对比与评测**
 for comparisons and experiments, and **部署与管理** for deployments, team and
 runtime information. **指令** returns to the target selectors.

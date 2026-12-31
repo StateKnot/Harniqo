@@ -473,6 +473,11 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .workbench-form .session-branches { margin: 4px 0 10px; padding: 0; border: 0; background: transparent; }
 .session-branches > button { padding: 5px 8px; margin: 4px 8px 4px 0; font-size: 13px; }
 .command-form { margin-top: 10px; }
+.command-form .reply-quote { margin-bottom: 12px; padding: 10px 14px; border-left: 3px solid #31776a; background: #f1f7f5; }
+.reply-quote > div { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.reply-quote > div label { font-weight: 600; }
+.reply-quote small { display: block; color: #40534f; }
+.reply-quote pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 .command-form > label { font-weight: 600; }
 .command-form textarea { margin: 0; padding: 12px; }
 .command-form .workbench-files { border: 0; padding-top: 10px; }

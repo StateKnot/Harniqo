@@ -394,6 +394,7 @@ async function run() {
   const sessionRefresh = await replaceSession(false) && await replaceSession(true) && await replaceSession(false,true);
   await switchAdmissionTarget();
   await resumeAcrossDeployments();
+  await quotePluginReply();
   const branch = await branchSession() && await branchSession(true) && await branchSession(true,true);
   const approvals = await approveOutputs();
   const questions = await answerInputs();
@@ -1630,6 +1631,79 @@ async function resumeAcrossDeployments() {
     throw Error('unexpected session after restoration');
   tree.unmount();
   Object.assign(api,previous);
+}
+
+async function quotePluginReply() {
+  const tree=createRoot(root),previous={...api};
+  const deployment={organizationId,projectId,id:deploymentId,sessionId,name:'测试部署',harness:'plugin-langgraph' as const};
+  const first=crypto.randomUUID();
+  const other=crypto.randomUUID();
+  const runs=[{id:first,prompt:'原始问题',reply:'旧答案\n第二行'},{id:other,prompt:'另一个问题',reply:'其他回复'}];
+  const sent:string[]=[];
+  let canSubmit=true;
+  const extra:Partial<DesktopInterface>={
+    listHarnessDeployments:async()=>({ok:true,deployments:[{...deployment,canSubmit}]}),
+    readSessionCapabilities:async()=>({ok:true,capabilities:{
+      release:{...fixtureRelease,harness:deployment.harness,profile:'external',integration_mode:'external_native',
+        stop_guarantee:'none',features:{...fixtureRelease.features,native_resume:unknown,files:unknown}},
+      deployment_revision_id:deploymentId,required_capabilities:['new_session'],missing:[],disabled_by_policy:[]}}),
+    listHarnessRuns:async()=>({ok:true,nextCursor:null,runs:runs.map(t=>({id:t.id,sessionId,state:'succeeded',
+      promptPreview:t.prompt,acceptedAt:new Date().toISOString()}))}),
+    startHarnessRun:async(id,prompt,_key,files,sid,transfer,_requirements,source)=>{
+      if(id!==deploymentId||sid!==sessionId||files?.length||transfer||source) throw Error('unexpected quoted command destination');
+      sent.push(prompt);
+      const turn={id:crypto.randomUUID(),prompt,reply:'核对完成'};
+      runs.unshift(turn);
+      return {ok:true,run:{...turn,deploymentId,state:'accepted'}};
+    },
+    followHarnessRun:async id=>{
+      const turn=runs.find(t=>t.id===id);
+      return turn?{ok:true,run:{...turn,deploymentId,state:'succeeded'}}:denied;
+    },
+    unfollowHarnessRun:async()=>{},
+  };
+  Object.assign(api,extra);
+  const input=()=>root.querySelector<HTMLTextAreaElement>('#harness-input')!;
+  const quote=()=>root.querySelector<HTMLTextAreaElement>('#reply-quote');
+  function type(area:HTMLTextAreaElement,value:string) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,value);
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  try {
+    tree.render(<Workbench/>);
+    await until('loaded single-turn plugin reply',()=>textIncludes('旧答案')&&enabled('返回输入框'));
+    if(enabled('继续对话')||quote()) throw Error('implicit native context');
+    if(!enabled('引用这条回复')) throw Error('missing explicit plugin reply quotation');
+    click('引用这条回复');
+    await until('review the exact reply before sending',()=>quote()?.value==='旧答案\n第二行');
+    if(enabled('下发指令')||sent.length||input().value) throw Error('quotation alone can be submitted');
+    type(input(),'请核对');
+    await until('quote plus question ready',()=>enabled('下发指令'));
+    click('移除引用');
+    await until('question preserved',()=>!quote()&&input().value==='请核对');
+    click('引用这条回复');
+    await until('existing draft retained',()=>!!quote()&&input().value==='请核对');
+    if(!root.querySelector<HTMLSelectElement>('#harness-deployment')?.disabled) throw Error('quoted context is portable');
+    root.querySelector<HTMLButtonElement>('[data-history-run-id="'+other+'"]')!.click();
+    await until('other reply cannot inherit a quote',()=>textIncludes('其他回复')&&!quote()&&
+      textIncludes('引用来源已变化')&&!enabled('下发指令'));
+    root.querySelector<HTMLButtonElement>('[data-history-run-id="'+first+'"]')!.click();
+    await until('quote bound to original run',()=>quote()?.value==='旧答案\n第二行');
+    type(quote()!,'长'.repeat(16384));
+    await until('combined input limit',()=>!enabled('下发指令')&&textIncludes('请精简'));
+    type(quote()!,'第二行');
+    await until('review changed context',()=>enabled('下发指令'));
+    const preview=root.querySelector('.reply-quote pre')?.textContent;
+    if(preview!=='【引用的回复】\n第二行\n\n【本次指令】\n请核对') throw Error('wrong quote preview');
+    if(enabled('引用这条回复')||sent.length) throw Error('edited quote overwritten or automatically sent');
+    click('下发指令');
+    await until('independent answer',()=>textIncludes('核对完成')&&!input().value&&!quote());
+    if(sent.length!==1||sent[0]!==preview) throw Error('incorrect explicit context');
+    canSubmit=false;
+    click('刷新部署');
+    await until('read-only plugin',()=>textIncludes('当前会话暂不可下发指令')&&textIncludes('核对完成'));
+    if(enabled('引用这条回复')||enabled('下发指令')) throw Error('read-only quotation');
+  } finally {tree.unmount();Object.assign(api,previous);}
 }
 
 async function switchAdmissionTarget() {

@@ -263,6 +263,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [deploymentId, setDeploymentId] = useState('');
   const [draft, setDraft] = useState('');
+  const [quote, setQuote] = useState<{runId:string;sessionId:string;text:string}>();
   const [draftSession, setDraftSession] = useState<string>();
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
@@ -290,7 +291,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const [transfer, setTransfer] = useState(false);
   // Editing ends the association even if the user later retypes identical text.
   const draftCommand = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => { draftCommand.current = undefined; }, [draft, draftSession, files, transfer]);
+  useLayoutEffect(() => { draftCommand.current = undefined; }, [draft, draftSession, files, transfer, quote]);
   const root = catalog.status === 'loaded' ? catalog.deployments.find(item => item.id === deploymentId) : undefined;
   const deployment = branch ? (branch.target.id === root?.id && branch.target.projectId === root.projectId ? branch.target : undefined) : root;
   // Directory updates can replace the root session without a deployment picker
@@ -319,13 +320,21 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const activeRun = trackedRun !== undefined && (!active.detail?.run || !isTerminal(active.detail.run.state));
   const submitting = execution.status === 'sending' || execution.status === 'unconfirmed' || execution.status === 'interrupted';
   const reviewing = !!selection && selection.sessionId !== deployment?.sessionId;
-  const hasDraft = !!(draft || files.length);
+  const hasDraft = !!(draft || files.length || quote);
   const changedSession = hasDraft && draftSession !== deployment?.sessionId;
   const checks=useCapabilities(deployment,files.length>0 || transfer);
   const pendingHandoff = !branch && root?.handoffMode === 'reserved';
   const pending = root?.pendingTicket;
   const recoveryResult = recovery?.ticket === pending ? recovery : undefined;
   const canSubmit = !pending && !root?.recoveryUnavailable && !pendingHandoff && checks.ready && !switching && !!deployment && (!transfer || !!(branch?.files.length && deployment.canUpload)) && !reviewing && !changedSession && deployment.canSubmit !== false && !admission.selected?.blockSubmit && !activeRun && history.status === 'loaded';
+  const pluginReply = deployment && isPluginHarness(deployment.harness) && run?.deploymentId===deployment.id &&
+    !reviewing && !changedSession && !pendingHandoff ? handoffReply : undefined;
+  // A reference belongs to the selected, readable Run. Never silently send a
+  // question on its own if the source changed while the user was editing.
+  const readableQuote = !!quote && !!pluginReply && quote.runId===run?.id && quote.sessionId===deployment?.sessionId;
+  const instruction = quote && readableQuote ? '【引用的回复】\n'+quote.text+'\n\n【本次指令】\n'+draft : draft;
+  const readyToSend = canSubmit && !submitting && !fileBusy && !!draft.trim() && instruction.length<=maxInputLength &&
+    (!quote || (readableQuote && !!quote.text.trim()));
 
 
   // Disabling the active button during a native file operation blurs it.
@@ -528,6 +537,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     setTransfer(false);
     setExecution({ status: 'idle' });
     setDraft('');
+    setQuote(undefined);
     setSelection(undefined);
     setTrackedRun(undefined);
     refreshHistory();
@@ -536,7 +546,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   async function selectSession(id: string, sessionId?: string, input?: BranchRequest, key?: string) {
     if (!projects.get(project)?.some(target => target.id === id)) return 'deployment_changed';
     const refresh = sessionId !== undefined && branch?.sessionId === sessionId;
-    if (switching || submitting || fileBusy || (!refresh && (draft || files.length))) return 'file_selection_busy';
+    if (switching || submitting || fileBusy || (!refresh && hasDraft)) return 'file_selection_busy';
     setSwitching(true);
     try {
       if (input && key) {
@@ -597,6 +607,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     if (['access_denied', 'sign_in_required', 'deployment_changed', 'history_not_found'].includes(error)) {
       // A page requested before a file or detail denial cannot restore access.
       historyGeneration.current++;
+      setQuote(undefined);
       setBaseline(undefined);
       setSelection(undefined);
       setTrackedRun(undefined);
@@ -608,6 +619,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
     if(action.startsWith('delete_')) {
       if(action==='delete_artifacts') setBaseline(undefined);
       if(action==='delete_history') {
+        setQuote(undefined);
         refreshHistory();
         const reload=(prev:RunSelection|undefined)=>{
           if(!prev) return prev;
@@ -654,6 +666,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   function clearSubmittedDraft() {
     draftCommand.current = undefined;
     setDraft('');
+    setQuote(undefined);
     setTransfer(false);
     setFiles([]);
     setFileError(undefined);
@@ -780,9 +793,9 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || fileBusy || sending.current || !canSubmit || !deployment || !draft.trim() || draft.length > maxInputLength) return;
+    if (!readyToSend || sending.current || !deployment) return;
     void send({ ...(branch?.reservedFresh && !branch.hasRuns ? { handoffSource: branch.sourceRunId } : {}),
-      requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: draft, transfer, handles: files.map(file => file.handle) });
+      requirements:checks.required, key: window.crypto.randomUUID(), deployment, input: instruction, transfer, handles: files.map(file => file.handle) });
   }
 
   async function chooseFiles() {
@@ -970,18 +983,31 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
           </> : deployment.canSubmit === false
             ? <p role="status">当前会话暂不可下发指令，仍可查看已获授权的历史记录。</p>
             : selection && <p>{isPluginHarness(deployment.harness)
-              ? '此插件单独执行每条指令。如需传递之前的回复，可选择交接目标并核对摘要。'
+              ? '此插件单独执行每条指令。可引用选中的回复再提问，或将摘要交给其他 Harness。'
               : '新指令发送到当前会话末尾。查看较早的运行不会回退上下文。'}</p>}
         </div>}
         {root && deployment && <SessionBranches ref={openHandoff} key={deployment.sessionId} root={root} targets={catalog.deployments} chosen={checks.chosen}
           {...(handoffReply ? {reply: handoffReply} : {})}
           {...(branch ? { branch } : {})} {...(run && !run.historyRemoved && isTerminal(run.state) && !detail?.issue ? { runId: run.id } : {})}
-          disabled={switching || submitting || fileBusy} dirty={!!draft || !!files.length} select={selectSession} message={errorMessage} />}
+          disabled={switching || submitting || fileBusy} dirty={hasDraft} select={selectSession} message={errorMessage} />}
         <form className="command-form" onSubmit={submit}>
+          {quote && <div className="reply-quote">
+            <div>
+              <label htmlFor={readableQuote?'reply-quote':undefined}>引用的回复</label>
+              <button type="button" disabled={submitting || switching || fileBusy}
+                onClick={()=>{setQuote(undefined);goTo('harness-input');}}>移除引用</button>
+            </div>
+            {readableQuote ? <>
+              <textarea id="reply-quote" rows={3} required value={quote.text} disabled={submitting || switching || fileBusy}
+                onChange={event=>setQuote({...quote,text:event.currentTarget.value})}/>
+              <small>可修改引用，原回复会保留。仅将引用文字和本次指令发送到 <bdi>{deployment?.name}</bdi>。</small>
+              {draft.trim() && <details><summary>查看将发送的完整文本</summary><pre dir="auto">{instruction}</pre></details>}
+            </> : <p role="alert">引用来源已变化或不可读。请返回原回复或移除引用。</p>}
+          </div>}
           <label htmlFor="harness-input">文本指令</label>
           <textarea id="harness-input" placeholder={deployment ? '输入要交给 '+deployment.name+' 的任务' : '请先选择 Harness 部署'} rows={3} required maxLength={maxInputLength} value={draft} disabled={switching || submitting || !deployment || reviewing || changedSession || (!draft && (pendingHandoff || deployment.canSubmit === false))}
             onChange={event => { setDraftSession(deployment?.sessionId); setDraft(event.currentTarget.value); }} />
-          {draft.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
+          {instruction.length > maxInputLength && <p role="alert">带入内容超过 {maxInputLength} 字符，请精简后下发。</p>}
           {branch && branch.files.length > 0 && <label><input type="checkbox" checked={transfer}
             disabled={switching || submitting || fileBusy || !!files.length || reviewing || (!transfer && !checks.canAttach)}
             onChange={e => setTransfer(e.currentTarget.checked)}/> 本次附上带入的文件 · {branch.files.map(f => f.name).join('、')}</label>}
@@ -989,7 +1015,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
             <div className="command-actions">
               <button type="button" ref={addFile} onClick={() => void chooseFiles()} disabled={transfer || submitting || fileBusy || !canSubmit || !checks.canAttach || files.length >= 16}>添加文件</button>
               {deployment && <button type="button" onClick={()=>goTo('command-settings')}>任务能力与额度</button>}
-              <button id="harness-submit" type="submit" disabled={submitting || fileBusy || !canSubmit || !draft.trim() || draft.length > maxInputLength}>下发指令</button>
+              <button id="harness-submit" type="submit" disabled={!readyToSend}>下发指令</button>
             </div>
             {checks.canAttach && <p>最多 16 个文件，单个 64 MiB，总计 256 MiB。选择后固定本次文件内容。</p>}
             {deployment && !checks.ready && <p role="status">
@@ -1009,7 +1035,7 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
         </form>
         {deployment && !branch && <ComparisonPanel key={'comparison-'+deployment.id+'/'+deployment.sessionId} target={deployment} targets={catalog.deployments}
           prompt={draft} files={files} errorMessage={errorMessage}
-          disabled={switching || submitting || fileBusy || reviewing || changedSession || pendingHandoff || draft.length>maxInputLength}/>}
+          disabled={switching || submitting || fileBusy || reviewing || changedSession || pendingHandoff || !!quote || draft.length>maxInputLength}/>}
       </div>}
       {execution.status === 'sending' && <UploadStatus command={execution.command} files={files} />}
       {execution.status === 'interrupted' && <div className="workbench-notice">
@@ -1092,7 +1118,14 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
               <p>{run.reply}</p>
             </div>}
           </div>
-          {run && (refused || handoffReply) && root && !run.historyRemoved && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
+          {run && pluginReply && deployment.canSubmit!==false && !quote &&
+            <button type="button" className="continue-conversation" disabled={!canSubmit || submitting || fileBusy}
+              onClick={()=>{
+                setDraftSession(deployment.sessionId);
+                setQuote({runId:run.id,sessionId:deployment.sessionId,text:pluginReply});
+                goTo('harness-input');
+              }}>引用这条回复</button>}
+          {run && (refused || handoffReply) && root && !quote && !run.historyRemoved && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
             <button type="button" className="continue-conversation" disabled={submitting || switching || fileBusy}
               onClick={()=>openHandoff.current?.()}>选择交接目标</button>}
           {run && !refused && isTerminal(run.state) && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&

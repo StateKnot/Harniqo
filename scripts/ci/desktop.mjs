@@ -201,10 +201,10 @@ function ubuntuInstalled() {
   if (process.env.HARNIQO_TEST_HANDOFF_PROGRAMS === 'true') {
     const handoff = readJson(path.join(evidence, 'ubuntu-handoff.json'));
     assert.deepEqual(handoff, { revision:smoke.sourceCommit, ...smoke.installed,
-      phases:['connect','offer','accept','trace'], confirmedConnections:1, commands:2, reservations:1,
-      recovery:{connector:'plugin-langgraph',states:['unknown','completed'],sameTurn:true,modelRequests:1},
-      programs:['openclaw','plugin-langgraph'], model:'scripted-local', matched:[1,1],
-      replies:['24','25'], reopened:true });
+      phases:['connect','offer','accept','trace','followup','reopen'], confirmedConnections:1, commands:3, reservations:1,
+      recovery:{connector:'plugin-langgraph',states:['unknown','completed'],sameTurn:true,modelRequests:2},
+      programs:['openclaw','plugin-langgraph'], model:'scripted-local', matched:[1,2],
+      replies:['24','25','50'], reopened:true });
     console.log(JSON.stringify(handoff));
   }
   for (const scheme of ['http','https']) {

@@ -83,6 +83,15 @@ test('text handoff requires the disposable site and pins the source Run, draft a
       value.replace(sha,'0'.repeat(64)),value.replace('langgraph','different')]) assert.throws(()=>drill(bad));
     assert.throws(()=>drill(value,{HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()}));
   }
+  const followUp='【引用的回复】\n25\n\n【本次指令】\nDouble the quoted number. Reply with digits only.';
+  for(const phase of ['followup','reopen']) {
+    const bound=createHash('sha256').update(JSON.stringify([phase,native,plugin,id,followUp])).digest('hex');
+    const value=[phase,pair,id,bound].join(':');
+    assert.deepEqual(drill(value)?.source,{id,sha:bound});
+    for(const bad of [phase+':'+pair,value.replace(id,randomUUID()),value.replace(plugin,randomUUID()),
+      value.replace(bound,sha),value.replace(phase,phase==='reopen'?'followup':'reopen')]) assert.throws(()=>drill(bad));
+    assert.throws(()=>drill(value,{HARNIQO_SMOKE_API_ORIGIN:'https://other.example'}));
+  }
 });
 
 test('only a pinned input submission can suggest a native picker directory', () => {

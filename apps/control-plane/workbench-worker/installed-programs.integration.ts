@@ -68,7 +68,7 @@ function gatewayRelay(id:string) {
 }
 
 export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
-  native:Target,plugin:Target,prompt:string,run:()=>Promise<void>,pluginPrompt=prompt) {
+  native:Target,plugin:Target,prompt:string,run:()=>Promise<void>,pluginPrompt=prompt,followUp?:string) {
   const ocToken=process.env.HARNIQO_TEST_OC_TOKEN!;
   assert.match(ocToken,/^[0-9a-f]{64}$/);
   const container=process.env.HARNIQO_TEST_OC_CONTAINER!;
@@ -94,9 +94,10 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
     for await(const chunk of req) chunks.push(chunk);
     const input=JSON.parse(Buffer.concat(chunks).toString());
     const last=input.messages?.at(-1);
+    const expected=requests.length===0 ? pluginPrompt : requests.length===1 ? followUp : undefined;
     const matched=req.url==='/v1/chat/completions' && req.method==='POST' &&
       req.headers.authorization==='Bearer '+apiKey && input.model===model &&
-      last?.role==='user' && last.content===pluginPrompt;
+      expected!==undefined && input.messages?.length===1 && last?.role==='user' && last.content===expected;
     requests.push(matched);
     if(matched && requests.length===1) {
       // The SDK has received the instruction, but cannot have an answer yet.
@@ -104,15 +105,15 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       try {
         await second.close();
         await lg.close();
-        pending=onlyTurn('unknown');
+        pending=turnIds('unknown',1)[0];
         lg=adapter();
         second=connector();
         await listen(second.server,10093);
       } catch (error) { interrupted.reject(error);res.destroy();return; }
     }
     res.writeHead(matched?200:400,{'content-type':'application/json'});
-    res.end(JSON.stringify({object:'chat.completion',id:'chatcmpl-1',model,created:Math.floor(Date.now()/1000),
-      choices:[{index:0,message:{role:'assistant',content:'25'},finish_reason:'stop'}],
+    res.end(JSON.stringify({object:'chat.completion',id:'chatcmpl-'+requests.length,model,created:Math.floor(Date.now()/1000),
+      choices:[{index:0,message:{role:'assistant',content:requests.length===1?'25':'50'},finish_reason:'stop'}],
       usage:{prompt_tokens:8,completion_tokens:5,total_tokens:13}}));
   });
   const calls:string[]=[];
@@ -128,14 +129,16 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       };
       return ws;
     }});
-  function onlyTurn(status:string) {
+  function turnIds(status:string,count:number) {
     const db=new DatabaseSync(join(graph,'plugin.sqlite'),{readOnly:true});
     try {
       const rows=db.prepare('SELECT id,status FROM turns').all();
-      assert.equal(rows.length,1);
-      assert.equal(rows[0]!.status,status);
-      assert.equal(typeof rows[0]!.id,'string');
-      return String(rows[0]!.id);
+      assert.equal(rows.length,count);
+      return rows.map(row=>{
+        assert.equal(row.status,status);
+        assert.equal(typeof row.id,'string');
+        return String(row.id);
+      });
     } finally {db.close();}
   }
   const adapter=()=>new PluginAdapter({manifest,origin:'http://127.0.0.1:10092',token,stateDirectory:graph,
@@ -198,9 +201,9 @@ export async function drivePrograms(env:DedicatedEnvironment,manifest:Manifest,
       await Promise.race([run(),interrupted.promise]);
       assert.equal(calls.filter(c=>c==='sessions.create').length,1);
       assert.equal(calls.filter(c=>c==='chat.send').length,1);
-      assert.deepEqual(requests,[true]);
+      assert.deepEqual(requests,followUp?[true,true]:[true]);
       assert.ok(pending);
-      assert.equal(onlyTurn('completed'),pending);
+      assert.ok(turnIds('completed',requests.length).includes(pending));
       return {connector:'plugin-langgraph',states:['unknown','completed'],sameTurn:true,modelRequests:requests.length};
     } finally {
       await worker?.stop();

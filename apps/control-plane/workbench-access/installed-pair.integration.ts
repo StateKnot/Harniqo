@@ -181,7 +181,8 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       const pin={id,sha:hash(JSON.stringify(['connect',native.deployment,external.deployment,id]))};
       const prompt='Return the sum of 17 and 8 as digits.';
       const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
-      let source:Plan|undefined,target:string|undefined;
+      const followUp='【引用的回复】\n25\n\n【本次指令】\nDouble the quoted number. Reply with digits only.';
+      let source:Plan|undefined,target:string|undefined,answer:string|undefined;
       recovery=await drivePrograms(env,manifest,native,external,prompt,async()=>{
         const connection=await startClient('connect',native,external,pin);
         assert.equal(connection.code,0,/^\w+$/.test(connection.result.error)?connection.result.error:'HARNESS_HANDOFF_CLIENT');
@@ -197,39 +198,46 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
         assert.deepEqual(confirmation.rows,[{connected_release_id:id,principal_id:principalId,mode:'accepting',connection_pending:false}]);
         assert.equal(count('/runs')+count('/branches'),0);
         phases.push('connect');
-        for(const phase of ['offer','accept','trace']) {
-          const {code,result}=await startClient(phase,native,external,source);
+        for(const phase of ['offer','accept','trace','followup','reopen']) {
+          const ref=phase==='followup'?target:phase==='reopen'?answer:undefined;
+          const pin=ref?{id:ref,sha:hash(JSON.stringify([phase,native.deployment,external.deployment,ref,followUp]))}:source;
+          const {code,result}=await startClient(phase,native,external,pin);
           assert.equal(code,0,/^\w+$/.test(result.error)?result.error:'HARNESS_HANDOFF_CLIENT');
           assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
             runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
-              deploymentId:phase==='offer'?native.deployment:external.deployment,directSubmissions:phase==='trace'?0:1,mixed:{phase}}}});
+              deploymentId:phase==='offer'?native.deployment:external.deployment,
+              directSubmissions:phase==='trace'||phase==='reopen'?0:1,mixed:{phase}}}});
           const receipt=result.probe.workbench.mixed;
           if(phase==='offer') {
             source={id:receipt.id,sha:hash(JSON.stringify([native.deployment,external.deployment,receipt.id,summary]))};
             assert.equal(receipt.sha,source.sha);
           } else {
-            assert.equal(receipt.id,source!.id);
+            assert.equal(receipt.id,pin!.id);
             if(phase==='accept') target=receipt.run;
-            else assert.equal(receipt.run,target);
+            else if(phase==='followup') {
+              answer=receipt.run;
+              assert.notEqual(answer,target);
+            } else assert.equal(receipt.run,phase==='trace'?target:answer);
           }
           assert.equal(count('/branches'),1);
-          assert.equal(count('/runs'),phase==='offer'?1:2);
+          assert.equal(count('/runs'),phase==='offer'?1:ref?3:2);
           phases.push(phase);
         }
-      },summary);
+      },summary,followUp);
       assert.notEqual(native.b.workspaceId,external.b.workspaceId);
       const {rows}=await sql`SELECT r.id,r.session_id,r.prompt,r.output_text,r.state FROM harniqo.runs r
         WHERE r.project_id=${project} ORDER BY r.accepted_at`.execute(owner);
       assert.deepEqual(rows,[
         {id:source!.id,session_id:native.sid,prompt,output_text:'24',state:'succeeded'},
-        {id:target,session_id:external.sid,prompt:summary,output_text:'25',state:'succeeded'}]);
+        {id:target,session_id:external.sid,prompt:summary,output_text:'25',state:'succeeded'},
+        {id:answer,session_id:external.sid,prompt:followUp,output_text:'50',state:'succeeded'}]);
       const history=await sql`SELECT session_id,source_run_id,summary,include_prompt,transfer_snapshot_id
         FROM harniqo.session_branches WHERE project_id=${project}`.execute(owner);
       assert.deepEqual(history.rows,[{session_id:external.sid,source_run_id:source!.id,summary,include_prompt:false,transfer_snapshot_id:null}]);
       assert.equal(count('/execution'),0);
       await writeFile(process.env.HARNIQO_TEST_MIXED_RESULT!,JSON.stringify({revision,...evidence,phases,
         confirmedConnections:admissions.length,commands:count('/runs'),reservations:count('/branches'),recovery,programs:['openclaw','plugin-langgraph'],
-        model:'scripted-local',matched:[1,1],replies:['24','25'],reopened:true})+'\n',{mode:0o600,flag:'wx'});
+        model:'scripted-local',matched:[1,2],replies:['24','25','50'],reopened:true})+'\n',{mode:0o600,flag:'wx'});
       return;
     }
     await verifyPluginTrials(owner,env,runnerUrl,{

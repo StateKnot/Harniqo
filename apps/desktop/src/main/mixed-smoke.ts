@@ -14,6 +14,8 @@ export function localSite(env: NodeJS.ProcessEnv) {
 }
 
 const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
+const question='Double the quoted number. Reply with digits only.';
+const quotedInstruction='【引用的回复】\n25\n\n【本次指令】\n'+question;
 function offerHash(from:string,to:string,id:string) {
   return createHash('sha256').update(JSON.stringify([from,to,id,summary])).digest('hex');
 }
@@ -29,13 +31,16 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
   const [phase,native,plugin,pluginId,...ref]=value.split(':');
   const nativeId=env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
   const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
-  const handoff=phase==='connect' || phase==='offer' || phase==='accept' || phase==='trace';
+  const quotation=phase==='followup'||phase==='reopen';
+  const handoff=phase==='connect' || phase==='offer' || phase==='accept' || phase==='trace'||quotation;
   if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
     (!handoff && phase!=='save' && phase!=='start' && phase!=='read' && phase!=='audit') || (phase==='save'||phase==='offer'?ref.length!==0:!source) ||
     !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
     !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
     ((handoff||phase==='audit') && (!localSite(env) || native!=='openclaw' || plugin!=='plugin-langgraph')) ||
-    (handoff && source && source.sha!==(phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id)) ||
+    (handoff && source && source.sha!==(quotation
+      ? createHash('sha256').update(JSON.stringify([phase,nativeId,pluginId,source.id,quotedInstruction])).digest('hex')
+      : (phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id))) ||
     Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
       (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_MIXED_DRILL' ||
        k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
@@ -263,8 +268,9 @@ export function checkedResults(rows:Row[],rates:string[][]) {
 
 // Each step runs in the installed window. Only the two send steps may
 // submit, and neither follows a Run from a different deployment.
-type HandoffStep='REVIEW'|'CONNECT'|'OPEN'|'SOURCE'|'QUOTE'|'RECEIVE'|'TRACE';
-async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffStep,id:string,prompt:string,summary:string) {
+type HandoffStep='REVIEW'|'CONNECT'|'OPEN'|'SOURCE'|'QUOTE'|'RECEIVE'|'TRACE'|'FOLLOWUP'|'REOPEN';
+async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffStep,id:string,prompt:string,summary:string,
+  question:string,quotedInstruction:string) {
   const wait=async<T>(read:()=>T,ms=12000)=>{
     const until=performance.now()+ms;
     do {
@@ -290,9 +296,11 @@ async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffSt
   const ready=async(run:string)=>wait(()=>selected()===pluginId && editor()?.value===summary &&
     section()?.textContent?.includes(run) && section().textContent?.includes('OpenClaw → 插件 · langgraph') &&
     !document.querySelector('.command-form input:checked') && document.querySelector('#harness-submit:enabled'));
-  const result=async(input:string,reply:string)=>{
-    const view=await wait(()=>document.querySelector<HTMLElement>(
-      '.workbench-run[data-run-state="succeeded"][data-run-read-state="loaded"]'),65000);
+  const result=async(input:string,reply:string,previous?:string)=>{
+    const view=await wait(()=>{
+      const current=document.querySelector<HTMLElement>('.workbench-run[data-run-state="succeeded"][data-run-read-state="loaded"]');
+      return current && current.dataset.runId!==previous ? current : undefined;
+    },65000);
     if(!view.dataset.runId || view.querySelector('.workbench-turn p')?.textContent!==input ||
       view.querySelector('.workbench-reply p')?.textContent!==reply) throw Error();
     return view;
@@ -324,6 +332,21 @@ async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffSt
     return id;
   }
   if(selected()!==(!source?nativeId:pluginId) || editor()?.value!=='') throw Error();
+  if(step==='FOLLOWUP'||step==='REOPEN') {
+    if(step==='FOLLOWUP') {
+      const first=await result(summary,'25');
+      if(first.dataset.runId!==id) throw Error();
+      await click(first,'引用这条回复');
+      const quote=await wait(()=>document.querySelector<HTMLTextAreaElement>('#reply-quote'));
+      if(quote.value!=='25'||editor().value||document.querySelector('#harness-submit:enabled')) throw Error();
+      change(editor(),question);
+      await wait(()=>document.querySelector('.reply-quote pre')?.textContent===quotedInstruction);
+      await click(editor().form!,'下发指令');
+    }
+    const last=await result(quotedInstruction,'50',step==='FOLLOWUP'?id:undefined);
+    if((step==='REOPEN' && last.dataset.runId!==id) || editor().value || document.querySelector('#reply-quote')) throw Error();
+    return last.dataset.runId!;
+  }
   if(step==='QUOTE') {
     const view=await result(prompt,'24');
     if(view.dataset.runId!==id) throw Error();
@@ -365,11 +388,12 @@ async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffSt
 }
 
 export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
-  if(fixture.phase==='connect'||fixture.phase==='offer'||fixture.phase==='accept'||fixture.phase==='trace') {
+  if(fixture.phase==='connect'||fixture.phase==='offer'||fixture.phase==='accept'||fixture.phase==='trace'||
+    fixture.phase==='followup'||fixture.phase==='reopen') {
     const phase=fixture.phase;
     const check=async(step:HandoffStep,id=''):Promise<string>=>{
       try {
-        const args=JSON.stringify([fixture,step,id,prompt,summary]);
+        const args=JSON.stringify([fixture,step,id,prompt,summary,question,quotedInstruction]);
         const run=await window.webContents.executeJavaScript('('+exerciseHandoff.toString()+')(...'+args+')',true);
         if(!uuid.test(run)) throw Error();
         return run;
@@ -385,7 +409,8 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
       return {phase,id,sha:offerHash(fixture.nativeId,fixture.pluginId,id)};
     }
     const id=fixture.source!.id;
-    return {phase,id,run:await check(phase==='accept'?'RECEIVE':'TRACE',id)};
+    const steps={accept:'RECEIVE',trace:'TRACE',followup:'FOLLOWUP',reopen:'REOPEN'} as const;
+    return {phase,id,run:await check(steps[phase],id)};
   }
   const step=async(action:Step,index=0)=>{
     try {
