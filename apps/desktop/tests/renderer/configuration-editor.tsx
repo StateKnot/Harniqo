@@ -1679,6 +1679,10 @@ async function quotePluginReply() {
     if(enabled('下发指令')||sent.length||input().value) throw Error('quotation alone can be submitted');
     type(input(),'请核对');
     await until('quote plus question ready',()=>enabled('下发指令'));
+    const send=root.querySelector<HTMLButtonElement>('#harness-submit')!;
+    if(document.activeElement!==input() || quote()!.getBoundingClientRect().top<0 ||
+      send.getBoundingClientRect().bottom>window.innerHeight)
+      throw Error('quoted reply, focused instruction and submit button must fit the viewport');
     click('移除引用');
     await until('question preserved',()=>!quote()&&input().value==='请核对');
     click('引用这条回复');

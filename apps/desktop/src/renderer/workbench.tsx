@@ -336,6 +336,13 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
   const readyToSend = canSubmit && !submitting && !fileBusy && !!draft.trim() && instruction.length<=maxInputLength &&
     (!quote || (readableQuote && !!quote.text.trim()));
 
+  // Position the form after the quote has mounted. Editing it must not steal focus.
+  useLayoutEffect(() => {
+    if (!quote?.runId) return;
+    const input=document.getElementById('harness-input');
+    input?.focus({preventScroll:true});
+    input?.closest('form')?.scrollIntoView({block:'center'});
+  }, [quote?.runId]);
 
   // Disabling the active button during a native file operation blurs it.
   useLayoutEffect(() => {
@@ -1123,7 +1130,6 @@ export function Workbench({subject, platform}:{subject?:string; platform?:string
               onClick={()=>{
                 setDraftSession(deployment.sessionId);
                 setQuote({runId:run.id,sessionId:deployment.sessionId,text:pluginReply});
-                goTo('harness-input');
               }}>引用这条回复</button>}
           {run && (refused || handoffReply) && root && !quote && !run.historyRemoved && !detail?.issue && !reviewing && !changedSession && !pendingHandoff &&
             <button type="button" className="continue-conversation" disabled={submitting || switching || fileBusy}
