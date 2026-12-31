@@ -102,7 +102,15 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       const reads=[...archiveReads.values()].reduce((sum,n)=>sum+n,0);
       console.info('HARNESS_MIXED_DIRECTORIES_'+files+'_READS_'+reads+'_USAGE_'+usageReads);
     }
-    assert.equal(code,0,'packaged '+phase+' failed '+(/^[A-Z_0-9]+$/.test(result.error)?result.error:''));
+    if(code!==0) {
+      // The CI filter drops unprefixed login and startup failures. Report
+      // only a known smoke code and write counts, never the child output.
+      const failure=typeof result.error==='string' &&
+        /^(?:HARNESS_[A-Z_0-9]+|LOGIN_(?:DISCOVERY_SMOKE_FAILED|SMOKE_FAILED|CONFIRMATION_BYPASSED)|LOCAL_SIGN_OUT_SMOKE_FAILED|RENDERER_GONE|STARTUP_FAILED|NATIVE_SMOKE_FAILED)$/.test(result.error)
+        ? result.error : 'UNKNOWN';
+      assert.fail('HARNESS_MIXED_'+step.toUpperCase()+'_FAILED_'+failure+
+        '_DATASETS_'+count('/datasets')+'_PLANS_'+count('/experiments')+'_STARTS_'+count('/execution'));
+    }
     assert.partialDeepStrictEqual(result,{status:'passed',sourceCommit:revision,sourceDirty:false,
       runtime:{isPackaged:true},rendered:true,probe:{browserLogin:true,signedOutLocally:true,workbench:{
         deploymentId:native.deployment,directSubmissions:0,mixed:{phase}}}});
