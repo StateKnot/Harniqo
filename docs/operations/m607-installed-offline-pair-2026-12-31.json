@@ -1,0 +1,90 @@
+{
+  "date_utc": "2026-12-31",
+  "tasks": [
+    "M6-07",
+    "M6-06"
+  ],
+  "status": "IMPLEMENTED",
+  "qualificationPassed": false,
+  "scope": "macOS arm64 工程包离线对比一组直接重跑。读取既有探索实验，无新执行、评分、基线或插件准入。未更新日常应用与常驻服务。",
+  "previous": "m607-installed-fixed-rerun-2026-12-29.json",
+  "artifacts_checked_against_previous": 8,
+  "initial": {
+    "sourceCommit": "2b8da8e81797cbca0250568868759a8b6f8930cf",
+    "asarHash": "cae2c8872b8986d9491660ef1bb7408f1de820b2ec8929cc7b1e518ffbb0a0b3",
+    "cpu": "arm64",
+    "packageFormat": "pkg",
+    "sourceInputHash": "5b79b1aafa1c6d9c7dc348c9538f3de5bc7dc95d15edaf4be9feeea07d93b777",
+    "signing": "ad hoc internal QA"
+  },
+  "layout": {
+    "sourceCommit": "d1bf96adaf2027cb6a9d4305fca0540e8d174709",
+    "asarHash": "7c71558b1c1a64ab7b9167bdf4ebf7e98fc3d8439610c8cccb6675aedeb5dec5",
+    "cpu": "arm64",
+    "packageFormat": "pkg",
+    "sourceInputHash": "eb4fe08259e2f2f9c634f3da2fd8bb9db8d6e518791e548b08b231e5c0e97e87",
+    "signing": "ad hoc internal QA"
+  },
+  "installation": "从本机构建的两个 PKG 分别提取应用到独立目录，使用本地工程签名，核对签名、ASAR、SBOM 和许可。系统文件选择器多选，未登录，未执行系统级安装或 Developer ID 公证。",
+  "candidates": [
+    "hermes",
+    "openclaw",
+    "opencode"
+  ],
+  "observed": [
+    {
+      "side": "source",
+      "audit_sha256": "2bf93cec1651591280c6f8e877c24b647e8d47cb3e4b9a7a35d1f6db1a7ef954",
+      "trace_counts": [
+        14,
+        13,
+        12
+      ],
+      "token_total": 29528,
+      "openclaw": {
+        "input_tokens": 10697,
+        "output_tokens": 284,
+        "environment_ms": 30243,
+        "execution": "unpriced",
+        "grading": "unpriced"
+      },
+      "passed": 3,
+      "delivery_verified": 3,
+      "private_layout_screenshot_sha256": "f002989610bafa830889457db81a5e0508292502414c7e9e09092a94f1379679"
+    },
+    {
+      "side": "rerun",
+      "audit_sha256": "9f1a01ec5850f441bc8b908da687492d8bd40a8e95cee9c5f91407c7fb246be1",
+      "trace_counts": [
+        14,
+        15,
+        12
+      ],
+      "token_total": 34037,
+      "openclaw": {
+        "input_tokens": 14950,
+        "output_tokens": 362,
+        "environment_ms": 29227,
+        "execution": "unpriced",
+        "grading": "unpriced"
+      },
+      "passed": 3,
+      "delivery_verified": 3,
+      "private_layout_screenshot_sha256": "7f2fc9120cd49dbcd473453f294028007cdea65bfccc7cff9c67b94c20af1184"
+    }
+  ],
+  "changed_trials": 0,
+  "checks": [
+    "原版本可分开读两份对账报告，同时选择失败。修复后逆序选取与单独读取的投影一致。",
+    "初版工程包通过系统多选两份对账报告和六份轨迹。逐一打开两轮三项试验的事件，展开第二项账单及尝试。切换后清除旧轨迹与账单，重开该项核对两轮用量。未设置金额策略，实付金额未知。",
+    "17 项评测读取回归通过。覆盖非直接来源、重复、循环、摘要与固定条件变化、执行记录复用、外来附件和同号轨迹。桌面主进程、渲染与测试类型检查、实验工作台定向用例和隔离 Electron 回归通过。",
+    "合成 180 项验证附加评审差异筛选、末项原序号账单、切换报告后保留页码。实际六项判定全都通过，变化分支仅在合成数据验证。",
+    "初版默认窗口下「试验」表头拆行。新增布局用例先失败再通过。",
+    "修正布局的工程包再次通过系统多选同八个文件。核对第二项的 15 和 13 条事件、两侧用量、判定变化数和键盘访问末列。1100 × 760 窗口可见三项判定与各自行的轨迹和账单按钮。"
+  ],
+  "limitations": [
+    "脱敏导出无法验证签发者。两轮未附另存的独立评分原件，判定来自已导出的对账报告。",
+    "指定环境直连、备用 SSH 及工作台未连接。混合实验的资源状态、真实上游与独立评分仍待现场核对。",
+    "本轮未做三端正式发布验收、180 项真实执行或生产隔离验收。"
+  ]
+}
