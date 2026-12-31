@@ -14,7 +14,9 @@
 ./node/bin/node deploy/workbench/bootstrap.mjs /etc/harniqo-private schema-plan
 ```
 
-命令用迁移账号开启只读事务。它不创建账号、不写入项目配置，也不执行迁移。输出包含候选清单摘要 `fingerprint`、已应用数量 `applied`、按序待执行的文件名 `pending` 和按运行账号汇总的当前连接 `active`。连接数是即时观测，不能证明在途工作已结束。
+命令用迁移账号开启只读事务。它不创建账号、不写入项目配置，也不执行迁移。输出包含当前账本摘要 `currentFingerprint`、候选清单摘要 `fingerprint`、已应用数量 `applied`、按序待执行的文件名 `pending` 和按运行账号汇总的当前连接 `active`。连接数是即时观测，不能证明在途工作已结束。
+
+升级前保存这份计划。以[旧工作台升级演练](../../docs/operations/m704-legacy-workbench-2026-12-31.json)为例，旧库最后一项为 `005`，从 `000` 算起已有 6 项。候选版本列出 146 项待执行迁移。初始化成功后返回的 `migrations` 包含全部 152 项。再次运行 `schema-plan`，确认 `pending` 为空、`currentFingerprint` 与升级前保存的候选 `fingerprint` 一致，再检查原项目、历史任务和权限。
 
 - 出现 `UNKNOWN_OR_MISSING_MIGRATION` 或 `APPLIED_MIGRATION_CHANGED` 时停止。检查目标库、候选版本和迁移历史。不要编辑历史记录或补写摘要。
 - 存在待执行迁移，或首次从缺少迁移表读取权限的旧版升级时，先停接任务、完成排空、禁用自动重启并断开旧进程。保留经验证的[配套备份](../private/recovery.md)。旧版可能没有连接保护，必须阻止旧实例重新连接。
