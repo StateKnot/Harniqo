@@ -53,8 +53,8 @@ const prompt='Return the sum of 17 and 8 as digits.';
 // Serialized into the installed renderer. Exercise the visible controls and
 // their normal IPC handlers. Do not call a second API to fill missing results.
 async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:string) {
-  const wait=async<T>(read:()=>T)=>{
-    const until=performance.now()+15000;
+  const wait=async<T>(read:()=>T,timeout=15000)=>{
+    const until=performance.now()+timeout;
     do {
       const value=read();
       if(value) return value;
@@ -159,7 +159,9 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
     await click('启动实验');
     await wait(()=>progress()?.includes('将按清单派发 2 项试验'));
     await click('确认启动实验');
-    await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''));
+    // A lost command reply and a failed immediate read put the first
+    // automatic read 15s away. Allow for all three requests, never reclick.
+    await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''),45000);
     return {id,sha,availability,graders};
   }
   if(step==='REPORT') {
