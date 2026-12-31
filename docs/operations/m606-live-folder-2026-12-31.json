@@ -1,0 +1,145 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-06": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "scope": "One private-site exploratory text experiment for the export and offline reader check. Previous temporary experiment kept digests but not its two original archives. New experiment and results recorded separately.",
+  "desktop": {
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "arch": "arm64",
+    "sourceCommit": "48e1b45f61f0cba4fa2d2236b43bf9f8406f41df",
+    "sourceDirty": false,
+    "signingMode": "ad-hoc-local",
+    "notarized": false,
+    "installedAsarSha256": "caff00c3e9c566736d85158afe687b0a011b9b4232cb1bb48c11418a167ea6fc"
+  },
+  "serverSource": "0669096babc58cb284b728b39ad562ed0b8de6e4",
+  "online": {
+    "modelRoute": "qwen3.8-flash",
+    "question": "Return the sum of 17 and 8 as digits.",
+    "commands": 1,
+    "workspaces": 2,
+    "trials": 2,
+    "attempts": 2,
+    "retries": 0,
+    "modelRequests": 3,
+    "readToolCalls": 1,
+    "verifier": "exact_text",
+    "isolatedGradeVMs": 2,
+    "networkInterfacesPerVM": 0,
+    "stopReceiptsVerified": 2,
+    "first": {
+      "planned": 2,
+      "valid": 2,
+      "passed": 2,
+      "delivered": 2,
+      "repeated": 0,
+      "mixed": 0
+    },
+    "final": {
+      "planned": 2,
+      "valid": 2,
+      "passed": 2,
+      "delivered": 2,
+      "repeated": 0,
+      "mixed": 0
+    },
+    "records": [
+      {
+        "ordinal": 1,
+        "harness": "openclaw",
+        "version": "2026.10.8",
+        "displayedReply": "25",
+        "score": 1,
+        "passed": true,
+        "archiveSha256": "ad096359302f3ab57ba03c33c1e7e56f1a3efe9f262abf25b5ee7f6d671f0514",
+        "replySha256": "b7a56873cd771f2c446d369b649430b65a756ba278ff97ec81bb6f55b2e73569",
+        "billing": "unpriced",
+        "usage": {
+          "input_tokens": 6632,
+          "output_tokens": 229,
+          "total_tokens": 6861
+        }
+      },
+      {
+        "ordinal": 2,
+        "harness": "plugin-langgraph",
+        "version": "1.3.6",
+        "displayedReply": "25",
+        "score": 1,
+        "passed": true,
+        "archiveSha256": "37a91436b72d07eaf2d7d6b897933f40e8a98cea6496b7f44b6ecc2b6057beae",
+        "replySha256": "b7a56873cd771f2c446d369b649430b65a756ba278ff97ec81bb6f55b2e73569",
+        "billing": "unpriced",
+        "usage": {
+          "input_tokens": null,
+          "output_tokens": null,
+          "total_tokens": null
+        }
+      }
+    ]
+  },
+  "export": {
+    "format": "harniqo.exchange.v1",
+    "files": 3,
+    "manifestSha256": "55eada4de4e1e78a4541b6b4ccad2150c18735123194cf7b5d12652178697de6",
+    "reportSha256": "f23532472cb82db28171266164177f10fecf53f1eca857204c565a0c0bc09383",
+    "archivesMatched": 2,
+    "verifiedFields": [
+      "manifest",
+      "ordinal",
+      "trial",
+      "attempt",
+      "run",
+      "grade",
+      "archive SHA-256",
+      "reply SHA-256",
+      "verdict",
+      "ledger attribution"
+    ],
+    "postExportCountsUnchanged": true,
+    "earlierPickerAttempts": {
+      "failed": 3,
+      "error": "HARNESS_MIXED_EXPORT_0",
+      "publishedFolders": 0,
+      "privateLogSha256": [
+        "be6756d7509f489961465e5720c94c9e9ffffe319b431336ab4f472a546bb623",
+        "be6756d7509f489961465e5720c94c9e9ffffe319b431336ab4f472a546bb623",
+        "be6756d7509f489961465e5720c94c9e9ffffe319b431336ab4f472a546bb623"
+      ],
+      "disposition": "Background input did not close the native macOS sheet in time. Confirmed the verified destination with the foreground system sheet. Opened only the completed experiment."
+    }
+  },
+  "offline": {
+    "freshProfile": true,
+    "siteStopped": true,
+    "forwardClosed": true,
+    "authenticated": false,
+    "displayedManifestMatched": true,
+    "matchedPrimaryGrades": 2,
+    "pinAlgorithm": "site-folder-v1",
+    "pin": "8abd75b60ed29af2fdfefb55fff6c2ecae3f323b923a8da786db65bb9dea3979"
+  },
+  "privateEvidenceSha256": {
+    "save": "cedab74f5dae21e1e19ba58c5302639ea51740c3e90b4494253bcb069554e293",
+    "start": "e8c7f465789cf36bc5a020172a8f6ba64cb2d7352a5a453605c261f228b5fe4c",
+    "audit": "2f587f010b418147b2bfdf490585ccf36543e76b981ba3735ac8142a2a6649b0",
+    "offline": "46d25ae2fe7c3877b025b715047d0c46e28dfa9af6be322f9545521e7a573fcf",
+    "site-result": "843078eba2cca449b55c2b3ff684d722285b6d75e84f22009ac9f2bbae7a72f6"
+  },
+  "checks": {
+    "types": [
+      "main",
+      "renderer",
+      "test"
+    ],
+    "desktopTests": 259
+  },
+  "limits": [
+    "Both execution and grading charges are unpriced. Only OpenClaw reports model tokens. No total cost inferred.",
+    "This pair does not qualify file trials, 180-trial capacity, releases, managed sandboxing or other platforms.",
+    "The daily installation and persistent services were not changed."
+  ]
+}
