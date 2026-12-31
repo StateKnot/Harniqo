@@ -582,6 +582,22 @@ test('structured CLI results exclude thoughts and incomplete or failed responses
   assert.throws(()=>finalReply(cline,stream({type:'run_result',finishReason:'cancelled',text:'discard'})));
 });
 
+test('TrueForge main-thread reasoning and metadata frames never become text or interrupt the reply',async()=>{
+  const manifest=parseManifest(JSON.parse((await readFile(new URL('./plugins/trueforge.json',import.meta.url),'utf8')).replace('REPLACE','agent')));
+  const seen=[];
+  const stream=answerStream(manifest,'r','s',delta=>seen.push(delta));
+  const frame={type:'model.message.delta',thread_id:'main'};
+  stream.push(sse({type:'turn.created'},{type:'model.message',thread_id:'main'},
+    {...frame,reasoning_content:'unpublished'},{...frame,reasoning_content:'internal'}));
+  assert.deepEqual(seen,[]);
+  stream.push(sse({...frame,content:'sum '},{...frame,thread_id:'other',content:'ignored'},
+    {...frame,content:'25'},frame));
+  assert.deepEqual(seen,['sum ','25']);
+  stream.push(sse({type:'turn.done',state:{status:'done'}}));
+  assert.equal(stream.finish(),'sum 25');
+  assert.throws(()=>decode(manifest,sse({type:'turn.created'},{...frame,content:'partial'},frame),'r','s'));
+});
+
 test('Dify Chatflow requires both message end and success of the same workflow',async()=>{
   const manifest=JSON.parse(await readFile(new URL('./plugins/dify.json',import.meta.url)));
   const start={event:'workflow_started',workflow_run_id:'w'};

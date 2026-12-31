@@ -117,8 +117,13 @@ export function answerStream(m:Manifest,run:string,session:string,onText?:(delta
         if (started) malformed();
         started=true;
       } else if (e.type==='model.message.delta' && e.thread_id==='main') {
-        if (!started || typeof e.content!=='string') malformed();
-        append(e.content);
+        if (!started) malformed();
+        // TrueForge also sends reasoning-only and metadata-only deltas.
+        // Only the explicit content field can contribute to the answer.
+        if (e.content != null) {
+          if (typeof e.content!=='string') malformed();
+          append(e.content);
+        }
       } else if (e.type==='turn.done') {
         if (!started || e.state?.status!=='done') malformed();
         done=true;
