@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { gradeReasons, GradeChecks, stopMethods } from './verification-file';
 import type { LocalEvidence, LocalReport, LocalTrace } from '@harniqo/client/experiment-reader';
 import { CandidateConditions, conditionName, ResultRates, delivery, grades, labels, primaryGrade } from './result-tables';
@@ -64,8 +64,29 @@ function Evidence({file,label}:{file:LocalEvidence;label:string}) {
   </section>;
 }
 
-function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
+type Trial=LocalReport['rows'][number];
+function changes(before:Trial,after:Trial) {
+  const main=(row:Trial)=>row.grade?primaryGrade(row.grade,row.archived):'无';
+  const judge=(row:Trial)=>row.judge?grades[row.judge]:'无';
+  return [
+    ['首次',labels[before.first],labels[after.first]],
+    ['最终',labels[before.final],labels[after.final]],
+    ['主评分',main(before),main(after)],
+    ['附加评审',judge(before),judge(after)],
+    ['交付',delivery[before.delivery],delivery[after.delivery]],
+  ].filter(([,a,b])=>a!==b).map(([label,a,b])=>label+' · '+a+' → '+b);
+}
+
+function Snapshot({report:rerun,close}:{report:LocalReport;close:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
+  const [showSource,switchSide]=useState(false);
+  const [onlyChanges,filterChanges]=useState(false);
+  const source=rerun.source;
+  const report=showSource&&source?source:rerun;
+  // The reader checked both trial matrices before exposing a source. Keep
+  // the direction and the original ordinal even when changing sides.
+  const differences=useMemo(()=>source?.rows.map((row,i)=>changes(row,rerun.rows[i]!)),[source,rerun]);
+  const changed=differences?.filter(lines=>lines.length).length??0;
   const [candidate,choose]=useState(0);
   const [offset,page]=useState(0);
   const [expanded,expand]=useState<number|null>(null);
@@ -78,8 +99,9 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   const traceCount=rows.filter(row=>row.trace).length;
   const primaryCount=rows.filter(row=>row.evidence).length;
   const judgeCount=rows.filter(row=>row.judgeEvidence).length;
-  const columns=6+Number(!!traceCount)+Number(!!accounting);
+  const columns=6+Number(!!traceCount)+Number(!!accounting)+Number(!!source);
   const filtered=rows.filter(row=>(!candidate||row.candidate===candidate)&&(!onlyTraces||row.trace)
+    &&(!onlyChanges||differences?.[row.ordinal-1]?.length)
     &&(!onlyEvidence||row.evidence||row.judgeEvidence));
   const name=(n:number)=>{
     const pin=candidates[n-1];
@@ -88,9 +110,25 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog className="local-report experiment-usage" ref={dialog} aria-labelledby="local-title" onClose={close}>
     <div className="section-heading">
-      <h2 id="local-title">{purposes[report.purpose]} · 本地只读报告</h2>
+      <h2 id="local-title">{purposes[report.purpose]} · {source?'固定版本重跑对比':'本地只读报告'}</h2>
+      {source&&<>
+        <span role="status">当前查看{showSource?'来源':'重跑'}报告</span>
+        <button type="button" className="secondary" onClick={()=>{
+          switchSide(!showSource);filterTraces(false);filterEvidence(false);
+          move(onlyEvidence||onlyTraces?0:offset);
+        }}>{showSource?'查看重跑报告':'查看来源报告'}</button>
+      </>}
       <button type="button" onClick={()=>dialog.current?.close()}>关闭报告</button>
     </div>
+    {source?<section className="rerun-pair" aria-label="重跑关联">
+      <p><strong>{changed} / {rows.length} 项试验的判定有变化</strong></p>
+      <details><summary>已核对直接来源及导出的固定条件，查看两份清单摘要</summary>
+        <p>来源 SHA-256 · <code>{source.manifest}</code></p>
+        <p>重跑 SHA-256 · <code>{rerun.manifest}</code></p>
+      </details>
+      <p>按任务、候选和重复序号对比首次结果、最终结果、主评分、附加评审和交付状态。耗时与费用不计入变化。</p>
+    </section>:report.sourceManifest&&<p>直接来源清单 SHA-256 · <code>{report.sourceManifest}</code><br/>
+      同时选中来源报告与这份重跑报告，即可逐项对比。</p>}
     <p>{new Date(report.asOf).toLocaleString()} · {report.tasks} 项任务 × {candidates.length} 个候选 × {report.repetitions} 次重复 · 重试 {summary.retries} 次</p>
     <p>已核对文件内的清单、执行、评分和汇总{report.hasLedger?'，含逐项账单':'，未附逐项账单'}。文件来源和最新状态需另行核实。</p>
     {candidates.some(p=>p?.stage==='preview')&&<p>包含目录预览版，不能据此认定正式集成已通过验收。</p>}
@@ -100,7 +138,7 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
     <CandidateConditions pins={candidates} redacted/>
     <ResultRates summary={summary} name={name}/>
     <p>执行用量 · {usage.total_tokens??'未知'} token（{usage.tokens_known}/{usage.attempts} 次有记录） · 人工协助 {summary.assisted} 项 · 人审 {summary.reviewed} 项 · 评分冲突 {summary.conflicts} 项</p>
-    {accounting?<details>
+    {accounting?<details key={report.manifest}>
       <summary>全部试验的费用与用量 · {accounting.totals.grading.combined_amount===null?'暂无结算':'含已结算账单'}</summary>
       <Summary page={accounting.totals} maxSpend={accounting.maxSpend}/>
     </details>:<p>查看每次执行和独立评分的费用，请打开实验结束后导出的对账报告。</p>}
@@ -109,12 +147,14 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
         <option value={0}>全部候选</option>
         {candidates.map((_,i)=><option key={i} value={i+1}>{name(i+1)}</option>)}
       </select></label>
+      {source&&<label><input type="checkbox" checked={onlyChanges} disabled={!changed}
+        onChange={e=>{filterChanges(e.currentTarget.checked);move(0);}}/>只看判定变化（{changed}）</label>}
       {traceCount>0&&<label><input type="checkbox" checked={onlyTraces}
         onChange={e=>{filterTraces(e.currentTarget.checked);move(0);}}/>只看已选轨迹（{traceCount} 份）</label>}
       {primaryCount+judgeCount>0&&<label><input type="checkbox" checked={onlyEvidence}
         onChange={e=>{filterEvidence(e.currentTarget.checked);move(0);}}/>只看已选评分证据</label>}
       {filtered.length?<span role="status">第 {offset+1}–{Math.min(offset+20,filtered.length)} 项，共 {filtered.length} 项</span>:
-        <span role="status">{onlyEvidence?'没有符合当前筛选的评分证据':'未选择此候选的轨迹文件'}</span>}
+        <span role="status">{onlyChanges?'当前筛选下没有判定变化':onlyEvidence?'没有符合当前筛选的评分证据':'未选择此候选的轨迹文件'}</span>}
       {filtered.length>20&&<>
         <button type="button" disabled={!offset} onClick={()=>move(offset-20)}>上一页</button>
         <button type="button" disabled={offset+20>=filtered.length} onClick={()=>move(offset+20)}>下一页</button>
@@ -122,8 +162,9 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
     </div>
     <table aria-label="本地试验明细">
       <thead><tr><th>试验</th><th>候选</th><th>任务 / 重复</th><th>首次 / 最终</th><th>独立评分</th><th>交付</th>
+        {source&&<th>判定变化（来源 → 重跑）</th>}
         {traceCount>0&&<th>轨迹</th>}{accounting&&<th>账单</th>}</tr></thead>
-      <tbody>{filtered.slice(offset,offset+20).map(row=><Fragment key={row.ordinal}><tr>
+      <tbody key={report.manifest}>{filtered.slice(offset,offset+20).map(row=><Fragment key={row.ordinal}><tr>
         <td>{row.ordinal}</td><td>{name(row.candidate)}</td><td>{row.task} / {row.repetition}</td>
         <td>{labels[row.first]} / {labels[row.final]}</td>
         <td><details><summary>{methods[row.verifier]} · {row.grade?primaryGrade(row.grade,row.archived):'无评分记录'}</summary>
@@ -139,6 +180,8 @@ function Snapshot({report,close}:{report:LocalReport;close:()=>void}) {
             {activeEvidence===row.ordinal?'收起证据':'查看评分证据'}</button>}
         </td>
         <td>{delivery[row.delivery]}</td>
+        {differences&&<td>{differences[row.ordinal-1]!.length?
+          differences[row.ordinal-1]!.map(line=><div key={line}>{line}</div>):'一致'}</td>}
         {traceCount>0&&<td>{row.trace?<button type="button" className="secondary" aria-expanded={activeTrace===row.ordinal}
           aria-label={'试验 '+row.ordinal+' 的脱敏轨迹'} onClick={()=>openTrace(activeTrace===row.ordinal?null:row.ordinal)}>
           {activeTrace===row.ordinal?'收起轨迹':row.trace.events.length+' 条事件'}</button>:'未选择'}</td>}
@@ -193,10 +236,10 @@ export function LocalReportReader() {
     <button type="button" disabled={state==='reading'} onClick={()=>open()}>打开本地实验报告</button>
     <button type="button" disabled={state==='reading'} onClick={()=>open('folder')}>打开对账文件夹</button>
     <span role="status">{state==='reading'?'正在读取并核对报告…':
-      state==='cancelled'?'已取消选择，未打开报告。':'可选一份报告和相关证据、轨迹，或选择完整的对账文件夹。无需登录，文件仅在本机读取。'}</span>
+      state==='cancelled'?'已取消选择，未打开报告。':'可单选报告，或同时选中来源报告与固定版本重跑报告。可附带评分证据与轨迹。无需登录，文件仅在本机读取。'}</span>
     {state==='folderFailed'&&<p role="alert">无法核对完整文件夹。请选择导出时生成的子文件夹，保留一份对账报告和全部评分原件的原始文件名。若只查看部分文件，请用「打开本地实验报告」。</p>}
     {typeof state==='object'&&<p role="alert">{state.issue}。请在原实验中核对该项的执行与评分账单，重新导出对账报告。</p>}
-    {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，每项试验的轨迹、主评分和附加评审证据各限一份。报告、轨迹、评分证据每类最多 64 MiB，轨迹合计最多 25 万条事件。</p>}
+    {state==='failed'&&<p role="alert">无法核对所选文件。请选择一份完整的 Harniqo 报告 JSON，或一对固定条件一致的直接来源与重跑报告。每项试验的轨迹、主评分和附加评审证据各限一份。报告、轨迹、评分证据每类最多 64 MiB，轨迹合计最多 25 万条事件。</p>}
     {snapshot&&<Snapshot report={snapshot} close={()=>show(null)}/>}
   </section>;
 }

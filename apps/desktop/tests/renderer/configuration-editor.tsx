@@ -621,6 +621,45 @@ async function localLedger() {
     &&!!root.querySelector('[aria-label="模型评审结果"]'));
   await until('plain file has no stale or inferred charges',()=>textIncludes('未附逐项账单')&&
     !textIncludes('执行及评分已结算合计')&&!root.querySelector('[aria-label="试验 1 的费用明细"]'));
+  click('关闭报告');
+  await until('closed plain file',()=>!root.querySelector('dialog'));
+  const rerun=structuredClone(snapshot);
+  rerun.sourceManifest=snapshot.manifest;
+  rerun.manifest='9'.repeat(64);
+  delete rerun.rows[0]!.trace;
+  delete rerun.rows[0]!.evidence;
+  rerun.rows[0]!.execution_ms=123;
+  rerun.rows[179]!.judge='failed';
+  Object.assign(api,{readLocalReport:async()=>({ok:true,snapshot:rerun})});
+  click('打开本地实验报告');
+  await until('single rerun identifies its source without inferring a comparison',()=>
+    textIncludes('直接来源清单')&&textIncludes(snapshot.manifest)&&!enabled('查看来源报告'));
+  click('关闭报告');
+  await until('closed unpaired file',()=>!root.querySelector('dialog'));
+  rerun.source=snapshot;
+  click('打开本地实验报告');
+  await until('only outcomes affect the difference count',()=>textIncludes('1 / 180 项试验的判定有变化')&&
+    textIncludes('当前查看重跑报告')&&!textIncludes('21 条事件'));
+  root.querySelector<HTMLInputElement>('dialog .actions input[type=checkbox]')!.click();
+  await until('last changed trial keeps its ordinal',()=>textIncludes('共 1 项')&&
+    textIncludes('附加评审 · 无 → 未通过')&&!!root.querySelector('[aria-label="试验 180 的费用明细"]'));
+  click('明细');
+  await until('last changed bill',()=>!!root.querySelector('[aria-label="试验 180 的执行与评分账单"]'));
+  click('查看来源报告');
+  await until('fixed comparison direction, no stale bill',()=>textIncludes('当前查看来源报告')&&
+    textIncludes('附加评审 · 无 → 未通过')&&!root.querySelector('[aria-label="试验 180 的执行与评分账单"]'));
+  root.querySelector<HTMLInputElement>('dialog .actions input[type=checkbox]')!.click();
+  await until('source traces and grades',()=>enabled('21 条事件')&&enabled('查看评分证据'));
+  click('21 条事件');
+  click('查看评分证据');
+  await until('source details visible',()=>textIncludes('前 2 条事件已裁剪')&&textIncludes(file.sha256));
+  click('查看重跑报告');
+  await until('source details cleared',()=>textIncludes('当前查看重跑报告')&&
+    !textIncludes('前 2 条事件已裁剪')&&!textIncludes(file.sha256)&&textIncludes('共 180 项'));
+  click('下一页');
+  await until('second rerun page',()=>textIncludes('第 21–40 项'));
+  click('查看来源报告');
+  await until('same source page',()=>textIncludes('当前查看来源报告')&&textIncludes('第 21–40 项'));
   view.unmount();
 }
 

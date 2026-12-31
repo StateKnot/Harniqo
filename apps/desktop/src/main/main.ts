@@ -631,7 +631,7 @@ async function configureAssets(): Promise<void> {
         if(result.filePaths.length!==1) throw Error();
         return {ok:true,snapshot:await readAuditFolder(result.filePaths[0]!)};
       }
-      const result=await dialog.showOpenDialog(owner,{title:'打开一份实验报告，可同时选择评分证据与脱敏轨迹',properties:['openFile','multiSelections'],
+      const result=await dialog.showOpenDialog(owner,{title:'打开一份实验报告或一对来源与重跑报告，可附带评分证据与轨迹',properties:['openFile','multiSelections'],
         filters:[{name:'Harniqo 实验报告、评分证据与轨迹',extensions:['json']}]});
       if(smoke) observeReportSelection(result);
       if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};

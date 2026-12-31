@@ -17,6 +17,7 @@ export type LocalEvidence=Pick<VerificationEvidence,'verification'|'score'|'prog
   sha256:string;stop:VerificationEvidence['stop']['method'];model_sha256?:string;
 };
 export type LocalReport={
+  sourceManifest?:string;source?:LocalReport;
   purpose:ExperimentManifest['draft']['purpose'];asOf:string;manifest:string;hasLedger:boolean;
   summary:ExperimentReport['summary'];usage:ExperimentUsage['usage'];tasks:number;repetitions:number;
   accounting:{

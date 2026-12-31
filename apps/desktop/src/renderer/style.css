@@ -310,7 +310,8 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .local-reader > [role=alert] {margin:0;color:#952f20;}
 .local-report {width:min(1000px,95vw);max-height:92vh;border:1px solid #dce1e6;border-radius:14px;padding:0 24px 12px;color:#192431;}
 .local-report::backdrop {background:rgb(19 36 41 / .44);}
-.local-report .section-heading {position:sticky;top:0;background:white;border-bottom:1px solid #dce1e6;padding:14px 0;}
+.local-report .section-heading {position:sticky;top:0;background:white;border-bottom:1px solid #dce1e6;padding:14px 0;flex-wrap:wrap;gap:10px;}
+.local-report .section-heading [role=status] {margin-left:auto;}
 .local-report h2 {font-size:19px;}
 .local-report td button, .local-report .actions button {margin:0;white-space:nowrap;}
 .local-report .actions input[type=checkbox] {width:auto;margin:0 5px 0 0;}
@@ -322,6 +323,7 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .local-report td .local-evidence details {max-width:none;}
 .local-trace strong {color:#1f5149;}
 .local-report .actions {margin:12px 0;}
+.local-report .rerun-pair {padding:1px 14px;background:#f5f8f7;border-left:3px solid #2f665b;}
 .local-report summary,.candidate-conditions summary {cursor:pointer;color:#1f5149;}
 .candidate-conditions {background:#eef3f2;border-radius:8px;padding:10px 14px;margin:12px 0;}
 .candidate-conditions details {margin:0;overflow-x:auto;}

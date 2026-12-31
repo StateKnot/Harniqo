@@ -155,34 +155,76 @@ export async function inspectGradeFiles(doc,paths) {
   return matchEvidence(doc,batch.files).size;
 }
 
-// The picker may return files in any order. Each trial admits one trace,
-// one primary archive and (when planned) one additional Judge archive.
+// An exchange is redacted. Compare the exported conditions in addition to
+// the declared parent ID and digest. Neither establishes file provenance.
+function fixedPair(a,b) {
+  const [source,rerun]=a.manifest.draft.rerun_of?.experiment_id===b.manifest.draft.experiment_id?[b,a]:[a,b];
+  const parent=source.manifest.draft,child=rerun.manifest.draft;
+  if(child.experiment_id===parent.experiment_id||source.manifest_sha256===rerun.manifest_sha256||
+    child.rerun_of?.experiment_id!==parent.experiment_id||child.rerun_of.sha256!==source.manifest_sha256||
+    [child.experiment_id,parent.experiment_id].includes(parent.rerun_of?.experiment_id)||
+    [rerun.manifest_sha256,source.manifest_sha256].includes(parent.rerun_of?.sha256)||
+    !isDeepStrictEqual(rerun.manifest,{...source.manifest,draft:{
+      ...parent,experiment_id:child.experiment_id,rerun_of:child.rerun_of,
+    }})) throw Error();
+
+  // A new experiment must not reuse execution, grading or billing records.
+  const identities=({report:r})=>[
+    ...r.items.flatMap(t=>[t.trial_id,t.first_attempt_id]),
+    ...r.execution.flatMap(v=>[v.run_id,v.attempt_id,v.verification?.id,v.judge?.id]),
+    ...(r.ledger??[]).flatMap(p=>[...p.items,...p.grading.items].map(f=>f.settlement_id)),
+  ].filter(Boolean);
+  const used=new Set(identities(source));
+  if(identities(rerun).some(id=>used.has(id))) throw Error();
+  return [rerun,source];
+}
+
+// The picker may return files in any order. Group by experiment before
+// checking trial ordinals, which start at one in both reports.
 async function selection(paths,folder=false) {
   if(!paths.length||paths.length>1+3*4096) throw Error();
-  let doc,events=0,bytes=0;
-  const traces=new Map(),batch={bytes:0,files:[]};
+  let events=0,bytes=0,reportBytes=0;
+  const reports=[],traces=[],batch={bytes:0,files:[]};
   for(const path of paths) {
     const name=folder?basename(path):'';
     const {value,size,raw}=await readFile(path,name.startsWith('harniqo-verification-')?maxGradeBytes:maxBytes,folder);
     if(value?.format==='harniqo.exchange.v1') {
-      if(doc) throw Error();
+      reportBytes+=size;
+      if(reports.length>=(folder?1:2)||reportBytes>maxBytes) throw Error();
       inspect(value);
       if(folder&&name!=='harniqo-audit-'+value.manifest.draft.experiment_id+'.json') throw Error();
-      doc=value;
+      reports.push(value);
     } else if(value?.format==='harniqo.verification.v1') {
       if(folder&&name!=='harniqo-verification-'+value.verification?.id+'.json') throw Error();
       addGrade(batch,raw);
     } else {
-      if(folder||value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)||traces.has(value.ordinal)) throw Error();
+      if(folder||value?.format!=='harniqo.trace.v1'||!Array.isArray(value.events)) throw Error();
       events+=value.events.length;
       bytes+=size;
       if(events>250000||bytes>maxBytes) throw Error();
-      traces.set(value.ordinal,value);
+      traces.push(value);
     }
   }
-  if(!doc) throw Error();
-  for(const trace of traces.values()) checkTrace(doc,trace);
-  return {doc,traces,grades:matchEvidence(doc,batch.files)};
+  if(!reports.length) throw Error();
+  const [doc,source]=reports.length===2?fixedPair(...reports):reports;
+  const groups=new Map(reports.map(report=>[report.manifest.draft.experiment_id,{doc:report,traces:new Map(),files:[]}]));
+  for(const trace of traces) {
+    const group=groups.get(trace.experiment_id);
+    if(!group||group.traces.has(trace.ordinal)) throw Error();
+    checkTrace(group.doc,trace);
+    group.traces.set(trace.ordinal,trace);
+  }
+  const scope=batch.files[0]?.e;
+  for(const file of batch.files) {
+    const group=groups.get(file.e.experiment_id);
+    if(!group||file.e.organization_id!==scope.organization_id||file.e.project_id!==scope.project_id) throw Error();
+    group.files.push(file);
+  }
+  const bundle=report=>{
+    const {traces,files}=groups.get(report.manifest.draft.experiment_id);
+    return {doc:report,traces,grades:matchEvidence(report,files)};
+  };
+  return {...bundle(doc),...(source&&{source:bundle(source)})};
 }
 
 function timeline(trace) {
@@ -220,10 +262,12 @@ export async function readAuditFolder(directory) {
   return result;
 }
 
-function snapshot({doc,traces,grades}) {
+function snapshot({doc,traces,grades,source}) {
   const {manifest:m,report:r}=doc;
   return {
     purpose:m.draft.purpose,asOf:r.as_of,manifest:doc.manifest_sha256,
+    ...(m.draft.rerun_of&&{sourceManifest:m.draft.rerun_of.sha256}),
+    ...(source&&{source:snapshot(source)}),
     hasLedger:!!r.ledger,summary:r.summary,usage:r.totals.usage,
     // inspect() reconciles every page, attempt, grading ID and amount first.
     // Join within the original ledger page before the UI filters or paginates.

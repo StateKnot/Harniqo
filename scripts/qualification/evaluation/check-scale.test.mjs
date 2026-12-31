@@ -368,6 +368,56 @@ test('the scale audit accounts for exported grading samples across all reports',
   await assert.rejects(checkScale(dir),/unmatched scoring file/);
 });
 
+test('local comparison follows the direct fixed rerun and binds overlapping ordinals to their own files',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'harniqo-pair-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const path=name=>join(dir,name+'.json');
+  const plan=matrix('exploratory',{tasks:1,candidates:2,repetitions:1});
+  plan.candidates[1].pin.harness='plugin-langgraph';
+  const first=await generate(dir,'first.json',plan);
+  const next=await generate(dir,'next.json',plan,first);
+  const last=await generate(dir,'last.json',plan,next);
+  const trace=doc=>path('harniqo-trace-'+doc.manifest.draft.experiment_id+'-1');
+  const grade=async(name,doc)=>{
+    await writeFile(path(name),JSON.stringify(receipt(doc,1)));
+    return path(name);
+  };
+  const files=[trace(next),await grade('a',first),path('next'),trace(first),path('first'),await grade('b',next)];
+  const pair=await readLocalReport(files);
+  assert.deepEqual(pair,await readLocalReport(files.reverse()));
+  assert.equal(pair.sourceManifest,first.manifest_sha256);
+  assert.equal((await readLocalReport(path('next'))).sourceManifest,first.manifest_sha256);
+  for(const [snapshot,doc] of [[pair,next],[pair.source,first]]) {
+    assert.equal(snapshot.manifest,doc.manifest_sha256);
+    assert.equal(snapshot.rows[0].trace.events.length,2);
+    assert.equal(snapshot.rows[1].evidence.verification.id,doc.report.execution[1].verification.id);
+    assert.ok(!JSON.stringify(snapshot).includes(doc.manifest.draft.experiment_id));
+  }
+  assert.equal((await readLocalReport([path('last'),path('next')])).source.manifest,next.manifest_sha256);
+  for(const extra of [path('last'),trace(first),trace(last),path('a'),await grade('foreign',last)])
+    await assert.rejects(readLocalReport([...files,extra]));
+  for(const other of ['first','last']) await assert.rejects(readLocalReport([path('first'),path(other)]));
+
+  for(const mutate of [
+    d=>delete d.manifest.draft.rerun_of,
+    d=>d.manifest.draft.rerun_of.sha256='e'.repeat(64),
+    d=>d.manifest.draft.rerun_of.experiment_id=uuid(),
+    d=>d.manifest.candidates[1].pin.model_sha256='d'.repeat(64),
+    d=>d.manifest.draft.session_ids.reverse(),
+    d=>d.report.items[0].trial_id=first.report.items[1].trial_id,
+    d=>d.report.ledger[0].items[0].settlement_id=first.report.ledger[0].items[1].settlement_id,
+  ]) {
+    const altered=structuredClone(next);
+    mutate(altered);
+    inspect(altered);
+    await writeFile(path('altered'),JSON.stringify(altered));
+    await assert.rejects(readLocalReport([path('first'),path('altered')]));
+  }
+  first.manifest.draft.rerun_of={experiment_id:next.manifest.draft.experiment_id,sha256:next.manifest_sha256};
+  await writeFile(path('cycle'),JSON.stringify(first));
+  await assert.rejects(readLocalReport([path('next'),path('cycle')]));
+});
+
 test('the last of 32 candidates reopens with its own grade and ledger across pages',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'harniqo-candidates-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
