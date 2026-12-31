@@ -126,8 +126,89 @@
     }
   },
   "limits": [
-    "The Linux installed handoff used a controlled model. The subsequent viewport change was checked separately on macOS.",
+    "The Linux and macOS installations used real OpenClaw and LangGraph programs with controlled model replies. The macOS engineering build also contains the viewport fix.",
     "The designated site could not be reached. No new live-model experiment or change to the standing deployment. The site comparison, grading VM and full release matrix remain open.",
     "A user-edited quotation is an independent instruction. No native session resume claim. The prior 24 single-turn plugin checks do not qualify follow-up for all deployments."
-  ]
+  ],
+  "macOS": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "sourceInputHash": "518305bc7a790281c1c999f9f9e1f0eb7e99cf05f5d195212b64708188074b18",
+    "signingMode": "ad-hoc-local",
+    "hardenedRuntime": false,
+    "notarized": false,
+    "developerIdSigned": false,
+    "firstLaunch": {
+      "scope": "Extracted ad hoc packaging check only",
+      "reason": "macOS rejected the framework signing identity before the app launched. No inference. The separate internal build below uses the repository development installation policy.",
+      "releaseAccepted": false
+    },
+    "installation": "Private directory using the internal installer with isolated input, output and smoke paths. Verified committed inputs, native signature, inventory, installed app archive and render. The QA entry point checks the internal receipt and archive before running the same installed handoff scenario. No distribution receipt.",
+    "installationReceiptSha256": "5602784c2150e1e55ea164db6b16630cc29e1ffec5359fd4caf850ded1862d72",
+    "langgraph": "1.3.6",
+    "openclaw": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+    "scenario": {
+      "revision": "1c7a31f49eaf97d7977bb3f0c8a9b01c27eecc44",
+      "scope": "macOS arm64 engineering .app, private install",
+      "asarSha256": "d49ba0e1f31e272eb14bc5af776047e8599f9e19cdf64d99ede6339494f41e67",
+      "releaseAccepted": false,
+      "phases": [
+        "connect",
+        "offer",
+        "accept",
+        "trace",
+        "followup",
+        "reopen"
+      ],
+      "confirmedConnections": 1,
+      "commands": 3,
+      "reservations": 1,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 2
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        2
+      ],
+      "replies": [
+        "24",
+        "25",
+        "50"
+      ],
+      "reopened": true
+    },
+    "runs": [
+      {
+        "api5xx": {
+          "503": 1,
+          "500": 1
+        },
+        "trialQueueRetries": 5,
+        "readinessRenewalErrors": 2,
+        "privateLogSha256": "781c011c24ea6ed066750281741d00ca33f679f9bd061a8e2e502bd9a4885e63",
+        "gatewayLogSha256": "06ed05da901e397b06e4f8b67c032408ea76dc1d8a702ed7bf6bde7ea45e90f8"
+      },
+      {
+        "api5xx": {},
+        "trialQueueRetries": 0,
+        "readinessRenewalErrors": 0,
+        "privateLogSha256": "421cf7d4c67952ec6ccb712f8d7211e8ddc05a5ad683af8e9f2ba47d4a008db3",
+        "gatewayLogSha256": "3c65c5ff413c837eebd7255c24e5c71d618819f3e7d5859f3ba87712e79873a4"
+      }
+    ],
+    "assessment": "Both isolated runs produced identical results. The first logged transient API and worker errors during the OpenClaw step. The diagnostic rerun did not reproduce them. The cause remains unconfirmed."
+  }
 }
