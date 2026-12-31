@@ -1,0 +1,173 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M4-01": "IMPLEMENTED",
+    "M5-02": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "scope": "Exploratory text experiment from the installed macOS engineering build on the designated private Linux site. A native OpenClaw Run and a LangGraph SDK Run through the process plugin used the same authorized model route. Dedicated temporary project with isolated workspaces and real browser sign-in.",
+  "desktop": {
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "arch": "arm64",
+    "sourceCommit": "67b8d739e3c007df705405d0653eac82b9f7a1ab",
+    "sourceDirty": false,
+    "signingMode": "ad-hoc-local",
+    "notarized": false,
+    "installedAsarSha256": "922dde1259bdfa5b1751245e78c91c0486e828956c71743039bdbec09aae7b5c"
+  },
+  "serverSource": "0669096babc58cb284b728b39ad562ed0b8de6e4",
+  "earlierAttempts": [
+    {
+      "source": "4b09c66a8bb8531a315a05b0f4290c85d10b80aa",
+      "phase": "save",
+      "error": "HARNESS_MIXED_SAVE_0",
+      "privateLogSha256": "8b6c982b5064740b185b65ff0606eb3e49885c2e9d3e84bd56960a0754c7d52d",
+      "experimentsSaved": 0,
+      "runs": 0,
+      "fix": "Compare the displayed approval requirement for each deployment against its own pin. No tool is approved by the check."
+    },
+    {
+      "experiment": 1,
+      "privateReceiptsSha256": {
+        "saved": "8b35c0d646e432711f8dce905e92b521cadaf2c79ede25aaffe2dadf789dde00",
+        "started": "866bfd7d0ff7630f421615cefb1df41282abd6530afc1c771cc8628056a22a9e"
+      },
+      "commands": 1,
+      "runs": 2,
+      "attempts": 2,
+      "openclaw": "failed before final answer, no grade",
+      "langgraph": "passed, score 1",
+      "reason": "The private evaluator rejected a second inference after a completed read tool call."
+    },
+    {
+      "experiment": 2,
+      "privateReceiptsSha256": {
+        "saved": "0d32e4b10c84c6db197f802819c9e5db8f10f403b76c53a2b9df4026c25903a6",
+        "started": "5c9e99b0c0ddd78b3828c43e4e6b6d803ca80135b27fe385e4caf72439d0feb0"
+      },
+      "commands": 1,
+      "runs": 2,
+      "attempts": 2,
+      "openclaw": "failed before final answer, no grade",
+      "langgraph": "passed, score 1",
+      "reason": "The private evaluator compared raw tool identifiers. OpenClaw replay uses normalized identifiers."
+    }
+  ],
+  "verifiedExperiment": {
+    "purpose": "exploratory",
+    "modelRoute": "qwen3.8-flash",
+    "task": "Return the sum of 17 and 8 as digits.",
+    "repetitions": 1,
+    "concurrency": 1,
+    "eligible": 2,
+    "requiredApprovalCapabilities": 1,
+    "automaticToolApprovals": 0,
+    "workspaces": {
+      "interactive": 2,
+      "execution": 2,
+      "distinctSessions": 4,
+      "distinctRuntimeInstances": 4
+    },
+    "installedLaunches": [
+      "save",
+      "start",
+      "read"
+    ],
+    "browserSignIns": 3,
+    "applicationSignOuts": 3,
+    "commands": 1,
+    "runs": 2,
+    "attempts": 2,
+    "retries": 0,
+    "gatewayCalls": 3,
+    "toolContinuations": [
+      {
+        "tool": "read",
+        "completed": true,
+        "mapping": "OpenClaw strict",
+        "modelIdLength": 29,
+        "replayedIdLength": 28
+      }
+    ],
+    "candidates": [
+      {
+        "harness": "openclaw",
+        "version": "2026.10.8",
+        "runs": 1,
+        "attempts": 1,
+        "gatewayCalls": 2,
+        "reply": "25",
+        "outputSha256": "b7a56873cd771f2c446d369b649430b65a756ba278ff97ec81bb6f55b2e73569",
+        "grade": "exact_text",
+        "outcome": "passed",
+        "score": 1,
+        "archiveSha256": "07c92f9deca5ad6fb9e5b4ca517aaa0c9de4b0943a078659a2b253cd4a6318ae"
+      },
+      {
+        "harness": "plugin-langgraph",
+        "version": "1.3.6",
+        "runs": 1,
+        "attempts": 1,
+        "gatewayCalls": 1,
+        "reply": "25",
+        "outputSha256": "b7a56873cd771f2c446d369b649430b65a756ba278ff97ec81bb6f55b2e73569",
+        "grade": "exact_text",
+        "outcome": "passed",
+        "score": 1,
+        "archiveSha256": "dc3aab3ad348f1dc76aa897da2739505301f6632fe6c4da8cc532fa833f4835d"
+      }
+    ],
+    "verification": {
+      "separateKvmGuests": 2,
+      "networkInterfacesPerGuest": 0,
+      "stopProofsChecked": 2,
+      "stopMethod": "libvirt_destroy_then_absent",
+      "absentAfterGrading": 2,
+      "archivesVerified": 2
+    },
+    "display": {
+      "sameManifest": true,
+      "comparedSideBySide": true,
+      "matchedIndividualDetails": 2,
+      "matchedToServer": [
+        "harness",
+        "trial",
+        "attempt",
+        "run",
+        "grade",
+        "archive",
+        "output"
+      ],
+      "passedFirst": 2,
+      "passedFinal": 2,
+      "delivered": 2,
+      "additionalRunsOnRead": 0
+    },
+    "accounting": {
+      "knownTokenTotals": 1,
+      "openclawInput": 6648,
+      "openclawOutput": 196,
+      "langgraphTokens": null,
+      "unpricedRuns": 2,
+      "unpricedGrades": 2,
+      "amount": null
+    },
+    "privateEvidenceSha256": {
+      "save": "d877c4445a33180daa17f041e67f17ddecd165bcf23ae457109c8c8a6c999269",
+      "start": "11fb07cabc316182d15202a816cee58cafb76b296d58661c6dc7a9a387ceb70f",
+      "read": "90bd4d90a3c636a00478131f77e57573d6f96aacd73473a246811a34268226dd",
+      "site": "66462f545181e5f63c31f1a16cd331952480b5130e323d2b1899785b2b6a12c3",
+      "siteIndex": "1d8a426e8b95045fbaea6014ac227b7984992a9b871779dadbb939e104b065ad"
+    }
+  },
+  "cleanup": "Temporary project, transport, containers, grading guests and task disk copies retired. Evidence retained privately. No new permanent deployments.",
+  "remaining": [
+    "On-site cross-Harness handoff, quoted follow-up and exported folder reopen.",
+    "Provider metering and settlement where unavailable. Unpriced amounts remain unknown.",
+    "Three formally qualified Harnesses, real file, code and human approval comparisons, 180-Trial baseline and separate reliability run.",
+    "External plugin catalog remains 24 of 26 for one installed text turn. Tencent and OAO are deferred."
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-06": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "source": "4b09c66a8bb8531a315a05b0f4290c85d10b80aa",
+  "scope": "Desktop trial detail and side-by-side report. The executed Run must match the frozen instruction and the ordered attachment list before replies and grade matches are shown.",
+  "checks": [
+    "Reproduced a reversed attachment list being accepted. Verify Run input snapshot identity, file count and the ordered filename, size and SHA-256 list against the task digest. No file content download.",
+    "Check stale scope, inaccessible input, removed history and mismatches. Do not expose that column on failure. A restricted reader can inspect status and charges without receiving the confidential input.",
+    "Controlled Electron renderer and desktop-process integration with PostgreSQL, HTTPS and scoped JWTs. The file Run was cancelled before the model ran."
+  ],
+  "controlled": {
+    "databaseSuitePassed": 5,
+    "taskFile": "orders.txt",
+    "inputChecks": [
+      {
+        "scope": "M6-06 trial input",
+        "reader": false,
+        "checked": 1
+      },
+      {
+        "scope": "M6-06 trial input",
+        "reader": true,
+        "checked": "restricted"
+      }
+    ],
+    "ledgerPagesPerRole": 6,
+    "planned": 180,
+    "cancelled": 120,
+    "incompatible": 60,
+    "modelCalls": 0,
+    "layout": [
+      {
+        "width": 640,
+        "height": 520,
+        "pageWidth": 640,
+        "clipped": false,
+        "shown": true,
+        "rows": 2
+      },
+      {
+        "width": 1100,
+        "height": 940,
+        "pageWidth": 1100,
+        "clipped": false,
+        "shown": true,
+        "rows": 2
+      }
+    ]
+  },
+  "combinedDesktopRegression": {
+    "source": "67b8d739e3c007df705405d0653eac82b9f7a1ab",
+    "testsPassed": 255,
+    "typeChecks": [
+      "main",
+      "renderer",
+      "test"
+    ]
+  },
+  "privateEvidenceSha256": {
+    "file-red.log": "a29aa0e3ecf076a02187fbeb2513d47cda99d24e7367b8eedac5faf6dfb2d06f",
+    "file-reader-red.log": "8738dd1403c1b759556ef5a5d5bfd4770c5592ea430115f97c2109f7d508c5b8",
+    "file-reader-green.log": "cb5a1eec9e1117e1bad405ca51194366d549fbf2ae84c248ee3c147519eaf844",
+    "file-db.log": "f897af5bd0a2995d492d41c08f728e1f5ca287f1dcc96f12dfcbacd0fb0c8d68",
+    "file-ui-detail.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "layout.log": "fb1657e018f03dc856d6ca4dbb2af34d199875bc206df0fe44d068ac3bf070a7",
+    "files-640.png": "3e2f4006a5d1ba4b1f42d1229f1aa044a37b92bf8a1b113bf16a51ebf51ca88b",
+    "files-1100.png": "d8181399557a722e6ce91bc100be235eb78f4c28b1db557cf0d3d86e84d1bc53",
+    "tests-final.log": "6492d2d7a9c1e522407e51cef9e421ceaf703b20ba1bf4b113c7b6d1a0cabd88",
+    "types-final.log": "076175bf601058bbcefc4aeea73c300ea2aa16c39d7ec481386f72a2f9faa075"
+  },
+  "remaining": [
+    "Real file execution and installed application review of file-backed grades at the designated site.",
+    "Complete 180-Trial baseline and separate reliability experiment."
+  ]
+}

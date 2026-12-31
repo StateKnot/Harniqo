@@ -294,7 +294,10 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
 1. `save:<native-harness>:<plugin-id>:<plugin-deployment-uuid>` selects the
    built-in **载入单题纯文本示例**, publishes it in an empty dataset catalog
    or reopens an identical v1, checks both pinned deployments and saves the
-   plan. Keep the returned `probe.workbench.mixed.id` and `sha`.
+   plan. Keep the returned `probe.workbench.mixed.id`, `sha` and
+   `approvalCount`. A text task can still require a deployment with tool
+   approval enabled. The count must match the two preflight rows and the
+   pinned capabilities. This check grants no tool approvals.
 2. `start:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`
    first checks both entries in the visible **独立工作区** panel. The plugin
    needs at least one ready instance. The native side can also be provisioned
@@ -303,7 +306,10 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
    if either candidate lacks a workspace or the estimate is missing or too
    low (`HARNESS_MIXED_GRADING_UNAVAILABLE`). Otherwise it starts exactly
    that saved plan once and records both workspace readings and `graders`.
-   This authorizes two model runs. The preview does not reserve any resources.
+   This authorizes one Run per candidate. A Harness may need another model
+   request inside the same Run after a tool returns. Count dispatches by
+   Run and Attempt, and account for every model call separately.
+   The preview does not reserve any resources.
    If the receipt is lost, inspect execution state before doing anything else.
 3. After both primary archives are available, use
    `read:<native-harness>:<plugin-id>:<plugin-deployment-uuid>:<id>:<sha>`.
@@ -710,7 +716,11 @@ TAR 中的 manifest.json 按时间列出任务。各任务的 record.json 保存
 
 每列给出部署、Harness、计划模型、任务结果、主评分和交付状态。附加评审单列，重试会注明首次结果。点「查看实际指令」可核对该次运行保存的输入。点「查看试验 … 的明细」可定位到对应试验，核对评分证据、产物与费用。取消、失败和不兼容的候选保留在原位置。
 
-**「指令与冻结任务一致」表示该次运行保存的指令与实验清单的纯文本题目完全一致。** 客户端先核对输入摘要，连空格和换行也会保留。指令缺失或不匹配时，这一列会隐藏指令和回复，其他候选仍可查看。含文件的题目因运行快照缺少文件清单，会提示无法核对完整输入。历史已清理时不再读取回复。
+纯文本题目显示 **「指令与冻结任务一致」** 时，客户端已核对实际指令和实验清单的输入摘要，包括空格和换行。
+
+带文件的题目可展开 **「指令和附件清单与冻结任务一致」**，按提交顺序查看每个文件的名称、字节数和 SHA-256。客户端读取该次运行绑定的输入快照，核对指令和附件数量、顺序及每项摘要，全程无需下载文件正文。
+
+如果快照不可读，或指令、附件与清单不符，这一列会隐藏指令和回复。仍可查看有权读取的其他候选。历史已清理时不再读取回复。
 
 **「回复与主评分原件一致」表示评分使用了屏幕上的这份回复。** 答错的候选也可能显示一致，此时仍计 0 分。已完成的附加评审会单独核对。等待出分、主评分未归档或没有自动评分的项目不会提前显示相应的核对结果。在试验明细的「指令与回复」里可以看到相同的核对信息。
 
