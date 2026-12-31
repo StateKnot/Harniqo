@@ -35,6 +35,13 @@ Harniqo 在预览分支提供四个原生驱动和两类外部插件。服务端
 
 2026-12-30 的 [安装版单轮验收记录](../../docs/operations/m401-installed-plugins-2026-12-30.json) 覆盖 **24/26** 个插件。macOS arm64 独立安装的工程包经浏览器登录，在指令页选择部署，发送包含随机标记的文本。每条通过记录都核对了客户端提交次数、服务端 Run 与部署、持久化答案、真实模型网关响应及界面回复。验收使用临时 Linux 部署和受限的提供方桥接服务，结束后关停。默认工作台不会自动获得这些部署。
 
+2026-12-31 在指定站点[逐个复验这 24 个插件](../../docs/operations/m401-installed-recheck-2026-12-31.json)，其中 12 个使用 `process-v1`。DSH、tRPC-Agent、Dify 和 TrueForge 在新配置中重开原任务，均显示原回复且未再次下发。复验使用受限的随机短指令。
+
+服务探测成功后，若任务仍在等待，可根据上游状态排查。
+
+- **Dify Chatflow** 已入队却未执行时，核对 API 和 Worker 是否连接同一个消息队列，检查 `workflow_based_app_execution` 是否有活动消费者。本次使用 Dify 1.21.1。先确认旧任务处置情况，避免重复执行。
+- **TrueForge** 的 `model.message.delta` 也用于传递推理及元数据。更新至 `82f12529` 或后续版本的连接器并核对部署摘要，只将主线程 `content` 计入回复。结束仍需 `turn.done` 确认。
+
 | 实际执行路径 | 已核对的上游 | 范围 |
 | --- | --- | --- |
 | 服务 API | Dify、SOAT、TrueForge | Dify 1.21.1 发布的 Chatflow 通过 HTTP 节点访问模型，再由 Answer 节点回复。SOAT 使用 Naturali Engine 的同步生成。TrueForge 读取主线程。 |

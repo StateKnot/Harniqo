@@ -1,0 +1,297 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M4-01": "IMPLEMENTED",
+    "M3-01": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "controlPlaneSource": "9ffb2ae54193e6ff1b109fead7724164357c6bd9",
+  "repairedSource": "82f12529928780002c3d081835e849fc7ae404f1",
+  "desktop": {
+    "os": "macOS arm64",
+    "source": "e6b6fd42c9c7bfec8d2e6cddbda2cc1a2d9d6486",
+    "installedAsarSha256": "66f7f4f9db77ffe63abfd0b5dddbab449cd4630b7334b4eb9098bc19bdd339ad"
+  },
+  "scope": "Four sequential, isolated batches on the designated Linux host. Each used fresh state, the same existing native macOS QA bundle with a temporary client profile, browser sign-in and a private transport. The shared service was not replaced.",
+  "runtime": "Node 24.22.1. Existing real programs, SDKs and services in provider-controlled containers. Test bridges accept only a generated short turn. An SDK bridge is not an upstream HTTP distribution. The process cases use the current process-v1 provider with fixed foreground sandbox launchers.",
+  "model": "qwen3.8-flash",
+  "gateway": "Authorized AgentOS route. Gateway response digests and routing checks matched. No client-side model key.",
+  "catalog": 26,
+  "matched": 24,
+  "successfulDesktopSubmissions": 24,
+  "gatewayResponsesInSuccessfulTurns": 25,
+  "checks": [
+    "A single submit in the installed instruction view matched the selected deployment, persisted Run, exact random challenge, released attempt, gateway request and response, and rendered final reply.",
+    "The process bridge records its verified result and checks the same session, run and prompt digest. Gateway responses include all calls during that single desktop turn.",
+    "Reopened receipts use a fresh profile and the same stored Run. They require automatic restoration of the expected answer with zero submissions.",
+    "For Dify and TrueForge, preserved provider frames were relayed after native execution. Ordered text event payloads matched the stored answer. No time-to-first-token or live paint claim is made here."
+  ],
+  "reopenedWithoutSubmission": [
+    "dify",
+    "dsh",
+    "trpc-agent",
+    "trueforge"
+  ],
+  "items": [
+    {
+      "plugin": "ag2",
+      "version": "1.4.4",
+      "protocol": "ag-ui",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "2f1073298236449cccad7450df8e4f25eaf8117cca9e4e9c33855268ceaf1d3e",
+      "serverEvidenceSha256": "389365a141a5093ff078b97999fb837bfd0fb523dc240796be381db1e343f9fe",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "agent-framework",
+      "version": "1.19.1",
+      "protocol": "ag-ui",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "cc6d5a21996419eaccf4e9f21ebb59bb0e059d05092cd9f700c779e5e78be158",
+      "serverEvidenceSha256": "bbfd0a705b5660d9faecd9ddb74feaa3594ee6a730fad4708c6ec40d01610c76",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "aider",
+      "version": "0.86.2",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "5a3f427e029e2dd7adc67b0b812789363aef5c5168077fb723cad8218aed2f1b",
+      "serverEvidenceSha256": "846da0b8f8a2b67f8fc48897fc0b9d3cbd295ed17859e649f0e240600e230d5c",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "autogen",
+      "version": "0.7.5",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "7ecb4db3b4f1d6d9a8146e2a1a0e4157375cb3a0f66a2511c25cdb919a73bde4",
+      "serverEvidenceSha256": "2cf8a30bf93f73a6f557e39bbe98ed944610235ffc750d5c8f22a8914afbef0d",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "cline",
+      "version": "3.0.77",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "adf42dc1a8ad7679e0c73f44d50b1eacb0ce7ae74262ef9ed99c4054f21bcc97",
+      "serverEvidenceSha256": "22da9fd34a7a5eb46d6f32ec8b438315dfbafdb6acc4aa4cdc214bf404515b1d",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "copaw",
+      "version": "2.3.1.post1",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "70151447688e4ce649eb30148b48b8cf242c42f156e3af920e6b37956d261eb4",
+      "serverEvidenceSha256": "d5d9f1df42aafef26481346f8ff29e52cbba8afb3ab5a1d68d6c1f94862540be",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "crewai",
+      "version": "1.15.56",
+      "protocol": "ag-ui",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "5c4e60e8e3fa21ac6d829daa048949c6e39452c0543791e5140db97b1d5794d8",
+      "serverEvidenceSha256": "f11509c8260838ae51e914d77b47819af52e3dfd8c47bf8110b01c1c79dd319e",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "dify",
+      "version": "1.21.1",
+      "protocol": "dify-stream",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "ba9ed06a611faa32c64e4f215e5c06e9de0ffa93d65f48711bd614590cef6188",
+      "serverEvidenceSha256": "98789910ca96e75aeb493dd4aa3c219f24c92921b91a3e3765ffc248210a75bb",
+      "source": "82f12529",
+      "reopenedReceiptSha256": "a7169267144326fe1196f14e9d4ede9dd5a2287893d42f7e224b46ce1a320619",
+      "journalDeltas": 1
+    },
+    {
+      "plugin": "dsh",
+      "version": "0.2.2-alpha.2",
+      "protocol": "process",
+      "requests": 2,
+      "readerClosed": 1,
+      "receiptSha256": "04047329094e9a674802a1b434d68ed2cb48ec6d8e37b088d5cd1a8d487bf376",
+      "serverEvidenceSha256": "2aecba4cfab4ec9850d5d990d138612ef42d626c437f4a233e1acd52f50fc669",
+      "source": "9ffb2ae5",
+      "reopenedReceiptSha256": "eb87f06d546445ed53fa295456e8aab684e132e682638869895bed97919f5bbb"
+    },
+    {
+      "plugin": "goose",
+      "version": "1.64.0",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "c27d59a3e8614b0f4b8f19acdbc85b4bbb5bf29a222a5b945d064c61d5aa2f7e",
+      "serverEvidenceSha256": "f54e52cde8514624fbbc46497f246d6f5d58e79ff3bd015d6300a9bbf79363e4",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "haystack",
+      "version": "3.6.0",
+      "protocol": "json",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "553e430450e9de60a66b8d978c7ecdeeb5b9154ac154339f8dbfff98db35e8e9",
+      "serverEvidenceSha256": "648aecaa0569b0065d0594b5573815f2508b0bbe0b808258c080dcac6961505f",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "kilo-code",
+      "version": "7.11.3",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "94ff12d0d74b968f51cd85ef5b06cd39573d7686b2d667a917d2bc5a691e0746",
+      "serverEvidenceSha256": "d88d78ae4229d3e97679c9f7d08fb530c8aeb29777537d6fa38213732af362b3",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "langgraph",
+      "version": "1.3.6",
+      "protocol": "langgraph",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "15961210c62931a2b8f7f0228f29e047e7627ad936a307992620d9ccfce5d63d",
+      "serverEvidenceSha256": "ce721ec910a8869b9cd7dd1b577a87a23f40c681b095375342d0db85eca0d5a6",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "letta",
+      "version": "0.34.130",
+      "protocol": "letta",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "0ebc2527d5166b83f03ac9f513daea7ebadaaeb8ae2b3bfc4786270d04f43101",
+      "serverEvidenceSha256": "859c1b40b56577da8a5bd2d756adbc7f69802b9c5a49cbab1a927be8e94d2432",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "mastra",
+      "version": "1.91.0",
+      "protocol": "json",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "f9605442482aa9bac1900574a9873eebd67c804e8eb8494c4d6150c8575f2e2d",
+      "serverEvidenceSha256": "9bccab74d8032e64ec73bc06efb1bf721b7e65ad021b9a8fdc7486e2620e0bc6",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "openhands",
+      "version": "1.73.1",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "5044cc0dfb2716df7e223dcc6518536264700266bc99f462aa121794c33b2f5b",
+      "serverEvidenceSha256": "e16b1b2e9a51a8cb6c39c07e9e4aa70f58084d516251a15d736ffa9a350809b4",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "openharness",
+      "version": "0.1.9",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "0b936999bad99942bfc2dac640c73516b51c8f6c18a5c4121325f3c4da6125e0",
+      "serverEvidenceSha256": "2ebd7e22f3a02843a27558fc334cf4711a4bae32e8acfaf1a25c5e77e0daca28",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "openworkbuddy",
+      "version": "0.24.1",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "02288127b3934052f2c6c7cfdae174fc576eeb3c8f6799e6086c64609bf2b37f",
+      "serverEvidenceSha256": "b876a7e09aa4ff268774501b8cad275035913cfe46fa4f46ee9d9fc93b4c5c50",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "pi",
+      "version": "1.12.0",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "f14b502a5b296af5418197f2c6b2a4428bd1ec2162c25660a1c0666afd90e8c6",
+      "serverEvidenceSha256": "8ff63a82d3fc1e4196d2e3a4e7d6ae7f39e5bf076ec90796401318107cb3c4c7",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "semantic-kernel",
+      "version": "1.48.0",
+      "protocol": "process",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "9f404b5795875a58eb5a84f28edb223fa15a3986bd48578b93e76601f219fa7a",
+      "serverEvidenceSha256": "bc08c3db56d96fcb4182a81daeb17406e44212b3a5de15fbcf7e5f34e304e544",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "soat",
+      "version": "image-f13f26be10cb",
+      "protocol": "json",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "820ea481c372d56e9f2b2a79f85a0674119327fa6c35a7d5141284e3f5f1b549",
+      "serverEvidenceSha256": "e32d91abd2c1a15842141e21d82db59da111a07165cef7caf02f270cddd6652b",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "strands",
+      "version": "1.71.0",
+      "protocol": "ag-ui",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "963e720af97f0aa767bb7e6b0341406f3098cf3585684d376ce72ad9265f3982",
+      "serverEvidenceSha256": "b47876e4349485ba23208740271ca7a3cd3e81e4e1153f380d665b41f8294c4a",
+      "source": "9ffb2ae5"
+    },
+    {
+      "plugin": "trpc-agent",
+      "version": "1.2.5",
+      "protocol": "ag-ui",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "bb0a3bf2a081483c841c2fa75833bfdf9e90800de5aab90be627f169e7bff666",
+      "serverEvidenceSha256": "5e051caa2d332f4c4d133f2ff553e3a2fb3ce4e36727f1135816c381b02c4a59",
+      "source": "9ffb2ae5",
+      "reopenedReceiptSha256": "3105983a53a13bf0755e0855f6e520614764be324f7d96efda7e38ba632c2ee3"
+    },
+    {
+      "plugin": "trueforge",
+      "version": "0.190.2",
+      "protocol": "trueforge",
+      "requests": 1,
+      "readerClosed": 0,
+      "receiptSha256": "fffc20ce3b2d4f373ad8bd7332980363b3c81bebc9e726a04610904cf3f7df0e",
+      "serverEvidenceSha256": "84cf338210ad1fedffb4e99a74450fbe5e907eb604bf7b2ca4a8b745f77e6f39",
+      "source": "82f12529",
+      "reopenedReceiptSha256": "f0e0ce2d7432584d2d5a5a7bc53a8ca6d4a1e98703983dea94653b322d4f5720",
+      "journalDeltas": 5
+    }
+  ],
+  "deferred": [
+    "tencent-harness: no authorized upstream login",
+    "oao: no instance configured for this model route"
+  ],
+  "excludedAttempts": [
+    "Two additional desktop turns timed out and are excluded from matched counts. Neither unconfirmed native turn was retransmitted. Both temporary stacks were retired.",
+    "TrueForge returned 56 reasoning-only events and one metadata-only delta. The parser rejected the first non-content delta. The fix passed captured-frame replay and a fresh installed turn.",
+    "Dify initially had no workflow queue consumer. A new isolated deployment with an active workflow_based_app_execution worker completed a new instruction."
+  ],
+  "limitations": [
+    "No persistent publication. No cross-platform, production isolation, native multi-turn, arbitrary instruction, grading or billing qualification. The real mixed experiment with independent grading remains separate.",
+    "One DSH desktop turn had two gateway responses. One reader closed before delivery.",
+    "The initial setup lacked model-egress dependencies and exited before submission. The isolated install was completed offline with the same frozen lockfile."
+  ]
+}
