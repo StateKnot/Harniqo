@@ -25,11 +25,10 @@ function connectionHash(from:string,to:string,id:string) {
   return createHash('sha256').update(JSON.stringify(['connect',from,to,id])).digest('hex');
 }
 
-// A live handoff always starts with the ID of an already accepted Run.
-// Pin a different operator confirmation to each action and site. The login
-// and normal project permissions still authorize every request.
-function siteHandoff(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,source:{id:string;sha:string}) {
-  if(!['offer','accept','trace','followup','reopen'].includes(phase)) return false;
+// Pin each action to its site. Audit needs the original manifest digest as
+// well as a separate confirmation. Normal project permissions still apply.
+function confirmedSiteAction(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,source:{id:string;sha:string},confirmation?:string) {
+  if(!['offer','accept','trace','followup','reopen','audit'].includes(phase)) return false;
   const {HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,
     HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,HARNIQO_SMOKE_API_ORIGIN:api}=env;
   const platform=URL.parse(login??''),identity=URL.parse(issuer??''),endpoint=URL.parse(api??'');
@@ -38,8 +37,10 @@ function siteHandoff(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,so
      endpoint.protocol!=='https:' || endpoint.origin!==api || identity.protocol!=='https:' ||
      identity.username || identity.password || identity.search || identity.hash ||
      identity.hostname!==platform.hostname || endpoint.hostname!==platform.hostname) return false;
-  const pin=['site-handoff-v1',phase,login,issuer,client,api,from,to,source.id,sitePrompt,siteSummary,quotedInstruction];
-  return createHash('sha256').update(JSON.stringify(pin)).digest('hex')===source.sha;
+  const binding=[login,issuer,client,api,from,to,source.id];
+  const pin=phase==='audit' ? ['site-audit-v1',...binding,source.sha]
+    : ['site-handoff-v1',phase,...binding,sitePrompt,siteSummary,quotedInstruction];
+  return createHash('sha256').update(JSON.stringify(pin)).digest('hex')===(phase==='audit'?confirmation:source.sha);
 }
 
 // Each invocation has one privilege. Only a separately confirmed, pinned
@@ -51,7 +52,8 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
   const site=mode?.startsWith('site-')===true;
   const phase=site?mode.slice(5):mode;
   const nativeId=env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
-  const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
+  const arity=site&&phase==='audit'?3:2;
+  const source=ref.length===arity && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
   const quotation=phase==='followup'||phase==='reopen';
   const handoff=phase==='connect' || phase==='offer' || phase==='accept' || phase==='trace'||quotation;
   if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
@@ -60,7 +62,7 @@ export function mixedDrill(env:NodeJS.ProcessEnv) {
     !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
     !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
     ((handoff||phase==='audit') && (native!=='openclaw' || plugin!=='plugin-langgraph' || (!site&&!localSite(env)))) ||
-    (site && (!source || !siteHandoff(env,phase,nativeId,pluginId,source))) ||
+    (site && (!source || !confirmedSiteAction(env,phase,nativeId,pluginId,source,ref[2]))) ||
     (!site && handoff && source && source.sha!==(quotation
       ? createHash('sha256').update(JSON.stringify([phase,nativeId,pluginId,source.id,quotedInstruction])).digest('hex')
       : (phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id))) ||
@@ -96,7 +98,7 @@ export function mixedApprovals(pins:{required_capabilities:string[];capabilities
 
 // Serialized into the installed renderer. Exercise the visible controls and
 // their normal IPC handlers. Do not call a second API to fill missing results.
-async function exercise(checkApprovals:typeof mixedApprovals,{targets,source}:Fixture,step:Step,index:number,prompt:string) {
+async function exercise(checkApprovals:typeof mixedApprovals,{targets,source,site}:Fixture,step:Step,index:number,prompt:string) {
   const wait=async<T>(read:()=>T,timeout=15000)=>{
     const until=performance.now()+timeout;
     do {
@@ -251,7 +253,7 @@ async function exercise(checkApprovals:typeof mixedApprovals,{targets,source}:Fi
       if(error?.startsWith('未能核对全部评分原件')) return 'mismatch';
       if(error?.startsWith('无法保存文件夹')) return 'filesystem';
       return error?'failed':undefined;
-    });
+    },site?60000:15000);
   }
   const rows=all(panel,'table[aria-label="报告试验明细"] > tbody');
   if(rows.length!==2) throw Error();
@@ -488,14 +490,41 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
   return {phase:fixture.phase,...fixture.source,compared:true,rows};
 }
 
+export function localPicker(env:NodeJS.ProcessEnv,platform:NodeJS.Platform,packaged:boolean) {
+  const value=env.HARNIQO_SMOKE_LOCAL_PICKER;
+  if(value===undefined) return;
+  if(packaged && !Object.keys(env).some(name=>name.startsWith('HARNIQO_SMOKE_') &&
+    !['HARNIQO_SMOKE_PROFILE','HARNIQO_SMOKE_EXPECT_PACKAGED','HARNIQO_SMOKE_LOCAL_PICKER'].includes(name))) {
+    if(platform==='linux' && value==='1') return {type:'file'} as const;
+    if(platform==='linux' && value==='folder') return {type:'folder'} as const;
+    const pin=/^folder:([a-f0-9]{64})$/u.exec(value)?.[1];
+    if(pin && (platform==='darwin'||platform==='linux')) return {type:'folder',pin} as const;
+  }
+  throw new SmokeFailure('REPORT_PICKER_CONFIGURATION_INVALID');
+}
+
+type FolderRow=Pick<Row,'grade'|'archive'|'output'|'passed'>;
+
+export function validateFolderReceipt({sha,rows}:{sha:string;rows:FolderRow[]},pin?:string) {
+  if(!digest.test(sha)||rows.length!==2||rows[0]!.grade===rows[1]!.grade||rows[0]!.archive===rows[1]!.archive||
+     rows.some(r=>!uuid.test(r.grade)||!digest.test(r.archive)||!digest.test(r.output)||typeof r.passed!=='boolean')) throw Error();
+  if(pin===undefined) {
+    // The existing Linux fixture deliberately fails the first candidate.
+    if(rows[0]!.passed||!rows[1]!.passed) throw Error();
+    return;
+  }
+  const input=['site-folder-v1',sha,rows.map(r=>[r.grade,r.archive,r.output,r.passed])];
+  if(createHash('sha256').update(JSON.stringify(input)).digest('hex')!==pin) throw Error();
+}
+
 // Launched with an empty profile and no workbench or model credentials.
 // Only report the visible manifest, score identities and digests.
-export async function inspectAuditFolder(window:BrowserWindow) {
+export async function inspectAuditFolder(window:BrowserWindow,pin?:string) {
   window.show();
-  async function inspect() {
+  async function inspect(pickerTimeout:number) {
     const reader=document.querySelector('.local-reader')!;
-    const wait=async<T>(get:()=>T)=>{
-      const until=performance.now()+18000;
+    const wait=async<T>(get:()=>T,timeout=18000)=>{
+      const until=performance.now()+timeout;
       do {
         const value=get();
         if(value) return value;
@@ -507,7 +536,7 @@ export async function inspectAuditFolder(window:BrowserWindow) {
     const button=Array.from(reader.querySelectorAll('button')).find(b=>b.textContent==='打开对账文件夹');
     if(!button||button.disabled||!navigator.userActivation.isActive) throw Error();
     button.click();
-    const report=await wait(()=>reader.querySelector('dialog.local-report[open]'));
+    const report=await wait(()=>reader.querySelector('dialog.local-report[open]'),pickerTimeout);
     if(!report.textContent?.includes('已配对主评分证据 2 份，附加评审证据 0 份')||
        !report.textContent.includes('含逐项账单')) throw Error();
     const rows=[];
@@ -515,16 +544,17 @@ export async function inspectAuditFolder(window:BrowserWindow) {
       const toggle=report.querySelector<HTMLButtonElement>('button[aria-label="试验 '+number+' 的评分证据"]')!;
       toggle.click();
       const section=await wait(()=>toggle.ariaExpanded==='true'?report.querySelector('.local-evidence'):null);
-      const get=(label:string)=>Array.from(section.querySelectorAll('p')).find(p=>p.textContent?.startsWith(label))?.querySelector('code')?.textContent;
-      const passed=number===2;
-      if(section.querySelector('strong')?.textContent!=='主评分证据 · '+(passed?'通过 · 1 分':'未通过 · 0 分')) throw Error();
+      const get=(label:string)=>Array.from(section.querySelectorAll('p')).find(p=>p.textContent?.startsWith(label))?.querySelector('code')?.textContent??'';
+      const verdict=section.querySelector('strong')?.textContent;
+      const passed=verdict==='主评分证据 · 通过 · 1 分';
+      if(!passed && verdict!=='主评分证据 · 未通过 · 0 分') throw Error();
       rows.push({grade:get('评分 ID'),archive:get('文件 SHA-256'),output:get('回复 SHA-256'),passed});
     }
-    return {sha:report.textContent.match(/清单 SHA-256 · ([0-9a-f]{64})/u)?.[1],rows};
+    return {sha:report.textContent.match(/清单 SHA-256 · ([0-9a-f]{64})/u)?.[1]??'',rows};
   }
   try {
-    const result:Awaited<ReturnType<typeof inspect>>=await window.webContents.executeJavaScript('('+inspect.toString()+')()',true);
-    if(!digest.test(result.sha!)||result.rows.some(r=>!uuid.test(r.grade!)||!digest.test(r.archive!)||!digest.test(r.output!))) throw Error();
+    const result:Awaited<ReturnType<typeof inspect>>=await window.webContents.executeJavaScript('('+inspect.toString()+')('+(pin?60000:18000)+')',true);
+    validateFolderReceipt(result,pin);
     return result;
   } catch { throw new SmokeFailure('HARNESS_MIXED_OFFLINE_FOLDER'); }
 }

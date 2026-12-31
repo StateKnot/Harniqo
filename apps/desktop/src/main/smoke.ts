@@ -8,7 +8,7 @@ import { APP_URL, SmokeFailure } from './policy';
 import { inspectMatrix } from './matrix-smoke';
 import { inspectOrders } from './orders-smoke';
 import { inspectComparison } from './comparison-smoke';
-import { inspectAuditFolder, inspectMixed, mixedDrill, localSite } from './mixed-smoke';
+import { inspectAuditFolder, inspectMixed, mixedDrill, localPicker, localSite } from './mixed-smoke';
 
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -201,7 +201,7 @@ export function receiptDrill(env: NodeJS.ProcessEnv) {
 
 export function nativeSmokeTimeout(env: NodeJS.ProcessEnv) {
   return env.HARNIQO_SMOKE_COMPARISON_DRILL ? 550_000
-    : env.HARNIQO_SMOKE_MIXED_DRILL ? 100_000
+    : env.HARNIQO_SMOKE_MIXED_DRILL || env.HARNIQO_SMOKE_LOCAL_PICKER?.startsWith('folder:') ? 100_000
     : env['HARNIQO_SMOKE_HERMES_DRILL']?.startsWith('cancel-') ? 550_000
     : env['HARNIQO_SMOKE_HARNESS_INPUT'] ? 310_000
     : env['HARNIQO_SMOKE_HERMES_DRILL'] || env['HARNIQO_SMOKE_STOP_DRILL']
@@ -336,14 +336,9 @@ export async function inspectNativeWindow(window: BrowserWindow, runtime: MainRu
   const { rendererSecurity: _rendererSecurity, ...reportedMain } = renderer.runtime;
   if (JSON.stringify(reportedMain) !== JSON.stringify(runtime) || runtime.appVersion !== runtime.version || runtime.isPackaged !== expectPackaged) throw new SmokeFailure('RUNTIME_IDENTITY_MISMATCH');
   if (!security.sandbox || !security.contextIsolation || security.nodeIntegration || !security.webSecurity || !security.requireUnavailable || !security.processUnavailable) throw new SmokeFailure('RENDERER_SECURITY_MISMATCH');
-  const picker = process.env.HARNIQO_SMOKE_LOCAL_PICKER;
-  if (picker !== undefined && (process.platform !== 'linux' || !runtime.isPackaged ||
-    (picker !== '1' && picker !== 'folder') || Object.keys(process.env).some(name => name.startsWith('HARNIQO_SMOKE_') &&
-      !['HARNIQO_SMOKE_PROFILE','HARNIQO_SMOKE_EXPECT_PACKAGED','HARNIQO_SMOKE_LOCAL_PICKER'].includes(name)))) {
-    throw new SmokeFailure('REPORT_PICKER_CONFIGURATION_INVALID');
-  }
+  const picker = localPicker(process.env,process.platform,runtime.isPackaged);
   const probe = { ...await inspectPlatformProbe(window),
-    ...(picker && {localPicker:picker==='folder'?await inspectAuditFolder(window):await inspectLocalPicker(window)}) };
+    ...(picker && {localPicker:picker.type==='folder'?await inspectAuditFolder(window,picker.pin):await inspectLocalPicker(window)}) };
   submissions.count(); // Include late attempts during local sign-out.
   return { schemaVersion: 1, status: 'passed', sourceCommit: runtime.sourceCommit, sourceDirty: runtime.sourceDirty, sourceInputHash: runtime.sourceInputHash, rendered: true, runtime, security, renderer: { url: renderer.url, connection: renderer.connection }, probe };
 }

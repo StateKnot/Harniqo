@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { checkOrderRates } from '../src/main/orders-smoke';
-import { checkedResults, mixedApprovals, mixedDrill } from '../src/main/mixed-smoke';
+import { checkedResults, mixedApprovals, mixedDrill, validateFolderReceipt, localPicker } from '../src/main/mixed-smoke';
 
 test('independently scored replies require distinct receipts, original output hashes and correct named rates',()=>{
   const rows=['24','25'].map((answer,i)=>({
@@ -141,6 +141,57 @@ test('installed site handoffs require a completed Run and a separate site-bound 
       assert.throws(()=>check(command(phase,endpoint),{HARNIQO_SMOKE_API_ORIGIN:endpoint}));
   }
   for(const phase of ['start','read','connect','audit','save','other']) assert.throws(()=>check(command(phase)));
+});
+
+test('site audit pins existing experiment and manifest separately from handoff and execution',()=>{
+  const native=randomUUID(),plugin=randomUUID(),id=randomUUID(),sha='d'.repeat(64);
+  const login='http://test.example:10050',api='https://test.example:10085',issuer='https://test.example:10055/id',client='desktop';
+  const pin=createHash('sha256').update(JSON.stringify(['site-audit-v1',login,issuer,client,api,native,plugin,id,sha])).digest('hex');
+  const cmd=['site-audit','openclaw','plugin-langgraph',plugin,id,sha,pin].join(':');
+  const check=(value:string,extra={})=>mixedDrill({
+    HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:native,
+    HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,
+    HARNIQO_SMOKE_API_ORIGIN:api,HARNIQO_SMOKE_MIXED_DRILL:value,...extra,
+  });
+  assert.deepEqual(check(cmd)?.source,{id,sha});
+  assert.equal(check(cmd)?.phase,'audit');
+  for(const bad of [cmd.slice(0,-65),cmd+':',cmd.replace(sha,'b'.repeat(64)),cmd.replace(id,randomUUID()),
+    cmd.replace(plugin,randomUUID()),cmd.replace('audit','start'),cmd.replace('audit','accept'),cmd.slice(5)])
+    assert.throws(()=>check(bad));
+  assert.throws(()=>check(cmd,{HARNIQO_SMOKE_LOGIN_CLIENT_ID:'other'}));
+  assert.throws(()=>check(cmd,{HARNIQO_SMOKE_HARNESS_PROMPT:'new run'}));
+});
+
+test('site offline folder checks both real results in order, including equal replies and outcomes',()=>{
+  const sha='1'.repeat(64),output='a'.repeat(64);
+  const row={grade:randomUUID(),archive:'b'.repeat(64),output,passed:true};
+  const other={...row,grade:randomUUID(),archive:'c'.repeat(64)};
+  for(const passed of [true,false]) {
+    const rows=[row,{...other,passed}];
+    const pin=createHash('sha256').update(JSON.stringify(['site-folder-v1',sha,
+      rows.map(r=>[r.grade,r.archive,r.output,r.passed])])).digest('hex');
+    assert.doesNotThrow(()=>validateFolderReceipt({sha,rows},pin));
+    for(const wrong of [[row],[row,row],rows.toReversed(),[row,{...other,passed:!passed}],
+      [row,{...other,archive:row.archive,passed}],[row,{...other,output:'d'.repeat(64),passed}]])
+      assert.throws(()=>validateFolderReceipt({sha,rows:wrong},pin));
+    assert.throws(()=>validateFolderReceipt({sha:'2'.repeat(64),rows},pin));
+    assert.throws(()=>validateFolderReceipt({sha,rows},undefined));
+  }
+  assert.doesNotThrow(()=>validateFolderReceipt({sha,rows:[{...row,passed:false},other]},undefined));
+});
+
+test('offline folder receipt pin cannot enable a login, submission or unpinned macOS picker',()=>{
+  const pin='f'.repeat(64);
+  const check=(value:string,extra={},os:NodeJS.Platform='darwin',packaged=true)=>localPicker({
+    HARNIQO_SMOKE_LOCAL_PICKER:value,HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',...extra},os,packaged);
+  assert.deepEqual(check('folder:'+pin),{type:'folder',pin});
+  for(const value of ['1','folder','folder:', 'folder:'+pin+'a', 'folder:'+pin.toUpperCase()])
+    assert.throws(()=>check(value));
+  for(const key of ['LOGIN_ORIGIN','HARNESS_PROMPT','MIXED_DRILL'])
+    assert.throws(()=>check('folder:'+pin,{['HARNIQO_SMOKE_'+key]:'other'}));
+  assert.throws(()=>check('folder:'+pin,{},'darwin',false));
+  assert.deepEqual(check('folder',{},'linux'),{type:'folder'});
+  assert.deepEqual(check('1',{},'linux'),{type:'file'});
 });
 
 test('only a pinned input submission can suggest a native picker directory', () => {

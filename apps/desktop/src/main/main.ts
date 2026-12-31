@@ -626,7 +626,9 @@ async function configureAssets(): Promise<void> {
     assertDesktopRequest(event,args,owner.webContents,owner.webContents.mainFrame,folder?1:0);
     try {
       if(folder) {
-        const result=await dialog.showOpenDialog(owner,{title:'打开对账文件夹',properties:['openDirectory']});
+        const result=await dialog.showOpenDialog(owner,{title:'打开对账文件夹',properties:['openDirectory'],
+          ...(smoke && process.env.HARNIQO_SMOKE_LOCAL_PICKER?.startsWith('folder:') &&
+            {defaultPath:path.join(app.getPath('userData'),'audit')})});
         if(result.canceled||owner.isDestroyed()) return {ok:true,snapshot:null};
         if(result.filePaths.length!==1) throw Error();
         return {ok:true,snapshot:await readAuditFolder(result.filePaths[0]!)};
@@ -650,6 +652,8 @@ async function configureAssets(): Promise<void> {
       if(directory) {
         const result=await dialog.showOpenDialog(owner,{
           title:'选择对账报告和全部评分原件的保存位置',buttonLabel:'在此新建文件夹',
+          ...(smoke && process.env.HARNIQO_SMOKE_MIXED_DRILL?.startsWith('site-audit:') &&
+            {defaultPath:path.join(app.getPath('userData'),'audit')}),
           properties:['openDirectory','createDirectory']});
         return result.canceled||owner.isDestroyed()?undefined:result.filePaths[0];
       }

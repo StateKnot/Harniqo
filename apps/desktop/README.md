@@ -367,6 +367,36 @@ Run each phase in its own process using `HARNIQO_SMOKE_MIXED_DRILL`.
    include wrong answers when the independent grades correctly reject them.
    Keep the receipts private. Record separately which actual providers ran.
 
+For a completed OpenClaw and LangGraph pair on the designated site, use
+`site-audit:openclaw:plugin-langgraph:<plugin-deployment-uuid>:<id>:<sha>:<pin>`
+in a new login process. Use the same site restrictions as the live handoff.
+The final field binds the export to the saved experiment and its manifest.
+Compute both pins below as lowercase SHA-256 of the UTF-8 JSON string.
+
+```js
+JSON.stringify(['site-audit-v1', loginOrigin, issuer, clientId, apiOrigin,
+  nativeDeployment, pluginDeployment, id, sha])
+```
+
+Confirm the empty destination in the native picker. This reads the comparison
+and both Trial details, then saves one report and the two original grades.
+Check the returned rows against the server records before computing the next pin.
+Use Trial order, including when both replies or verdicts are identical.
+
+```js
+JSON.stringify(['site-folder-v1', sha,
+  rows.map(r => [r.grade, r.archive, r.output, r.passed])])
+```
+
+Launch the installed macOS or Linux client in another empty smoke profile
+with only `HARNIQO_SMOKE=1`, `HARNIQO_SMOKE_EXPECT_PACKAGED=1`,
+`HARNIQO_SMOKE_PROFILE` and `HARNIQO_SMOKE_LOCAL_PICKER=folder:<pin>`.
+Select the exported directory in **打开对账文件夹**. For these two drills
+the initial location is the profile’s `audit` directory if supplied.
+The offline process checks the displayed manifest, grade IDs, file and
+reply hashes, and both verdicts without login. Keep the exported files
+outside the temporary profiles before removing them.
+
 For the M6-06 attachment drill, use a fresh acceptance project with three pinned preview deployments,
 available grading slots and an authorized model budget. Set the Hermes deployment
 in `HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` and set
