@@ -1,9 +1,13 @@
 import { Fragment } from 'react';
 import { isHarness, harnessLabel } from '@harniqo/client/harness-id';
-import type { ComparisonCandidate, ExperimentReport, TrialOutcome } from '@harniqo/client/runtime';
+import type { ComparisonCandidate, ExperimentReport, TrialIssue, TrialOutcome } from '@harniqo/client/runtime';
 import type { LocalReport } from '@harniqo/client/experiment-reader';
 
 type Measure=ExperimentReport['summary']['final'];
+export const trialIssues:Record<TrialIssue,string>={
+  configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'文件读写能力不足',
+  approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',
+};
 export const labels:Record<TrialOutcome,string>={
   passed:'评分通过',task_failed:'任务未通过',verifier_error:'评分异常',infrastructure_error:'启动或基础设施异常',
   execution_error:'运行异常',skipped:'跳过（准入失败）',incompatible:'不兼容',cancelled:'已取消',

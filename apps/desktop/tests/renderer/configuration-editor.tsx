@@ -4961,6 +4961,11 @@ async function configureDatasets() {
   click('对照同题回复');
   await until('report opens the three matching candidates',()=>textIncludes('报告样本回复')&&
     Array.from(root.querySelectorAll<HTMLElement>('.reply-columns article'),node=>node.dataset.ordinal).join()==='1,4,7');
+  const reasons=Array.from(root.querySelectorAll('.reply-columns article'),node=>
+    Array.from(node.querySelectorAll('p'),p=>p.textContent).filter(text=>text.startsWith('未派发 · ')).join());
+  if(reasons.join('|')!=='||未派发 · 执行配置不可用') throw Error('wrong reason for incompatible candidate in reply comparison');
+  if(!root.querySelector('.reply-columns [data-ordinal="4"]')?.textContent?.includes('没有已完成的文本回复。'))
+    throw Error('cancelled trial treated as incompatible');
   click('收起回复对照');
   await until('collapse disposes report text',()=>!textIncludes('报告样本回复'));
   const inView=root.querySelector<HTMLSelectElement>('.experiment-report select')!;

@@ -1,7 +1,7 @@
 import {useEffectEvent,useLayoutEffect,useMemo,useState} from 'react';
 import type {ExperimentManifest,ExperimentReport,ReportTrial} from '@harniqo/client/runtime';
 import type {TrialExecution} from '../shared/interface';
-import {conditionName,delivery,grades,labels,primaryGrade} from './result-tables';
+import {conditionName,delivery,grades,labels,primaryGrade,trialIssues} from './result-tables';
 import {useRunWithdrawal} from './use-run-page';
 
 type PickTrial=Pick<ReportTrial,'task'|'repetition'>;
@@ -93,6 +93,7 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
       <button type="button" onClick={()=>refresh(n=>n+1)}>重新读取本组回复</button>}
     <div className="reply-columns">{rows.map(row=>{
       const status=report.progress.items[row.ordinal-1]!;
+      const issues=plan.trials[row.ordinal-1]!.issues;
       const pin=plan.candidates[row.candidate-1]?.pin;
       const grade=status.verification;
       const answer=answers[row.ordinal];
@@ -106,7 +107,8 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
         {answer&&'checkedGrades' in answer&&<ReplyChecks inputCheck={answer.inputCheck} checkedGrades={answer.checkedGrades}/>}
         {answer&&'prompt' in answer&&answer.prompt&&
           <details><summary>查看实际指令</summary><pre dir="auto">{answer.prompt}</pre></details>}
-        {status.state!=='succeeded'?<p>没有已完成的文本回复。</p>:
+        {status.state==='incompatible'&&issues.length?<p>未派发 · {issues.map(issue=>trialIssues[issue]).join('，')}</p>:
+          status.state!=='succeeded'?<p>没有已完成的文本回复。</p>:
           !answer?<p role="status">正在读取回复…</p>:
           'error' in answer?<p role="alert">{answer.error==='cursor_expired'?'执行记录已变化，请刷新实验报告。':
             answer.error==='history_not_found'?'回复已清理或不可读取。':replyError(answer.error,errorMessage)}</p>:

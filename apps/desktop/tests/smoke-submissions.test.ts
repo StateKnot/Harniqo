@@ -143,6 +143,50 @@ test('installed site handoffs require a completed Run and a separate site-bound 
   for(const phase of ['start','read','connect','audit','save','other']) assert.throws(()=>check(command(phase)));
 });
 
+test('a text-only plugin stays in planned coverage without gaining an attempt, valid score or delivery',()=>{
+  const text={required_capabilities:['new_session'],capabilities:['new_session'],approval_enabled:false};
+  const files={...text,capabilities:['new_session','files']};
+  const preflight=['可执行','文件读写能力不足'],summary='可执行 1 · 不兼容 1 · 要求审批 0';
+  assert.equal(mixedApprovals([files,text],preflight,summary,true),0);
+  for(const pins of [[text,files],[files,files],[text,text]]) assert.throws(()=>mixedApprovals(pins,preflight,summary,true));
+  assert.throws(()=>mixedApprovals([files,text],['可执行','可执行'],summary,true));
+  const answer='East=55,West=60',row={answer,passed:true,trial:randomUUID(),attempt:randomUUID(),grade:randomUUID(),
+    run:randomUUID(),name:'A',harness:'openclaw',archive:'c'.repeat(64),output:createHash('sha256').update(answer).digest('hex')};
+  const full='1 / 1 · 100%',half='1 / 2 · 50%',zero='0 / 1 · 0%';
+  const rates=['全部','A','B'].flatMap((name,i)=>['首次','最终'].map(stage=>[name+' · '+stage,
+    i===2?'无有效样本（0 / 0）':full,...Array(2).fill([half,full,zero][i])]));
+  assert.equal(checkedResults([row],rates,'B').length,1);
+  assert.throws(()=>checkedResults([row],rates));
+  assert.throws(()=>checkedResults([row],rates,'other'));
+  assert.throws(()=>checkedResults([row,{...row,run:randomUUID()}],rates,'B'));
+  assert.throws(()=>checkedResults([row],rates.map(r=>r.map(cell=>cell===half?full:cell)),'B'));
+  assert.throws(()=>checkedResults([row],rates.map(r=>r.map(cell=>cell.includes('无有效样本')?zero:cell)),'B'));
+});
+
+test('file experiment separates publishing, running and reading a single eligible deployment',()=>{
+  const native=randomUUID(),plugin=randomUUID(),id=randomUUID(),sha='c'.repeat(64);
+  const login='http://test.example:10050',api='https://test.example:10085',issuer='https://test.example:10055/id',client='desktop';
+  const check=(value:string,extra={})=>mixedDrill({
+    HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:native,
+    HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,
+    HARNIQO_SMOKE_API_ORIGIN:api,HARNIQO_SMOKE_MIXED_DRILL:value,...extra,
+  });
+  for(const phase of ['save','start','read']) {
+    const refs=phase==='save'?[]:[id,sha];
+    const pin=createHash('sha256').update(JSON.stringify(['orders-v1',phase,login,issuer,client,api,native,plugin,...refs])).digest('hex');
+    const cmd=['orders-'+phase,'openclaw','plugin-langgraph',plugin,...refs,pin].join(':');
+    assert.equal(check(cmd)?.phase,phase);
+    assert.equal(check(cmd)?.site,true);
+    assert.deepEqual(check(cmd)?.source,phase==='save'?undefined:{id,sha});
+    for(const changed of ['audit','accept','start','read','save'].filter(value=>value!==phase))
+      assert.throws(()=>check(cmd.replace('orders-'+phase,'orders-'+changed)));
+    for(const bad of [cmd.slice(0,-1),cmd+':',cmd.replace(plugin,randomUUID()),cmd.replace('openclaw','hermes'),
+      cmd.replace('plugin-langgraph','plugin-other')]) assert.throws(()=>check(bad));
+    if(refs.length) assert.throws(()=>check(cmd.replace(sha,'a'.repeat(64))));
+    assert.throws(()=>check(cmd,{HARNIQO_SMOKE_API_ORIGIN:'https://test.example:10086'}));
+  }
+});
+
 test('site audit pins existing experiment and manifest separately from handoff and execution',()=>{
   const native=randomUUID(),plugin=randomUUID(),id=randomUUID(),sha='d'.repeat(64);
   const login='http://test.example:10050',api='https://test.example:10085',issuer='https://test.example:10055/id',client='desktop';

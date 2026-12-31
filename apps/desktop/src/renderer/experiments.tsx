@@ -10,7 +10,7 @@ import { gradeReasons, GradeChecks, VerificationFile } from './verification-file
 import { TrialReviews,type OpenReview } from './trial-reviews';
 import {faultLabels,parseSamples,sampleIndex,SampleEditor,type SampleText} from './reliability';
 import { harnessLabel, isPluginHarness } from '@harniqo/client/harness-id';
-import { CandidateConditions, conditionName } from './result-tables';
+import { CandidateConditions, conditionName, trialIssues as labels } from './result-tables';
 import { ReportPanel } from './experiment-report';
 import { RerunChanges } from './experiment-history-comparison';
 import { UsagePanel } from './experiment-usage';
@@ -18,10 +18,6 @@ import type { FaultPoint,ExperimentCommand,ExperimentProgress,DatasetVersion,Exp
 import type { ExperimentAction,HarnessDeployment } from '../shared/interface';
 
 type Props={projectId:string;errorMessage:(code:string)=>string;denied:(notice?:string)=>void};
-const labels:Record<TrialIssue,string>={
-  configuration:'执行配置不可用',draining:'暂停接收任务',capability:'缺少必需能力',files:'文件读写能力不足',
-  approval:'不能执行审批',release:'发布阶段不匹配',verifier:'评分版本尚未核验',budget_policy:'预算策略不匹配',
-};
 const blockers:Record<ExperimentManifest['blockers'][number],string>={
   source_platform:'来源平台版本已变化',source_tasks:'任务输入或评分版本已变化',source_candidates:'候选、配置或环境已变化',
   source_matrix:'试验兼容性已变化',source_budget:'预算策略或计价版本已变化',
