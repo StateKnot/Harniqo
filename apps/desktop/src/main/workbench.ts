@@ -431,8 +431,6 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage, ...connectionFlag(raw) };
 }
 
-// A live run can advance after sampling. A terminal result cannot change,
-// and a newly issued Attempt belongs to a newer report.
 function checkTrialInput(task:ExperimentManifest['tasks'][number],run:HarnessRun):TrialExecution['inputCheck'] {
   if(run.historyRemoved) return 'removed';
   if(run.prompt===undefined) throw new WorkbenchError('trial_input_mismatch');
@@ -443,6 +441,8 @@ function checkTrialInput(task:ExperimentManifest['tasks'][number],run:HarnessRun
   return 'matched';
 }
 
+// A live run can advance after sampling. A terminal result cannot change,
+// and a newly issued Attempt belongs to a newer report.
 function matchesTrialRun(report:ExperimentReport,ordinal:number,run:HarnessRun,raw:Record<string,unknown>) {
   const trial=report.progress.items[ordinal-1]!;
   const expected=trial.attempt_id??trial.retry?.attempt_id??report.items[ordinal-1]!.first_attempt_id;

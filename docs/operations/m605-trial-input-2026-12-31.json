@@ -1,0 +1,104 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED"
+  },
+  "source": "075d0d7926de21fa793ef6fab44e6f8f5979ff4f",
+  "qualificationPassed": false,
+  "regression": {
+    "before": "A changed trailing newline on the actual Run prompt was displayed next to a valid primary grade for the same Trial and Attempt.",
+    "after": "Compare the exact text with the input digest in the reviewed manifest before reading reply events. No trimming. Missing or mismatched instructions hide that column. Removed history does not trigger a reply read.",
+    "local": "macOS arm64, Node 24.22.1. Main, renderer and test TypeScript checks, 253 desktop checks, isolated Electron comparison and detail regression, 5 PostgreSQL-backed route checks passed.",
+    "postgresFixture": {
+      "scope": "M4-01 mixed plugin and OpenClaw",
+      "controlled": true,
+      "desktopProcesses": 5,
+      "isolatedSlots": 4,
+      "comparisonResults": 2,
+      "terminal": 2,
+      "scored": 2,
+      "delivered": 1,
+      "interactiveRuns": 0
+    },
+    "privateLogSha256": {
+      "red": "1fa837733d7bef1ddf6b23c6f422533e90a695d9452fe4db5d08ec8f8839baba",
+      "green": "d8614a438723d8308334f847454d4de0b1f6464809cffaa26f7dbe83dcdd850f",
+      "tests": "3aed40360df58dd57008ae501d3eeba0aa368cd0a1abc7f70bfd2b6e55d776c8",
+      "renderer-final": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "types": "076175bf601058bbcefc4aeea73c300ea2aa16c39d7ec481386f72a2f9faa075",
+      "managed-baseline": "b34fb72b1dc49b7dd522bca30c3b3cf00b690f4c09b03cd9c98b997c0a31fb01"
+    }
+  },
+  "limits": [
+    "File-bearing tasks keep separate grading checks. The Run snapshot lacks file descriptors, so the desktop makes no full input-match claim for those tasks.",
+    "The designated site remained unreachable. No mixed experiment command was submitted there. Real gateway, isolated scoring VMs, the 180-trial run and release qualification remain separate."
+  ],
+  "ci": {
+    "run": 52899808232,
+    "job": 163771584482,
+    "artifact": 18302464376,
+    "artifactDigest": "sha256:f101903a9b9db28ca2226128e6915b27eae43ca81d87c2c5d76b5960af0ccca7",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "version": "0.1.0-1",
+    "testKey": true,
+    "purged": true,
+    "releaseAccepted": false
+  },
+  "installed": {
+    "revision": "075d0d7926de21fa793ef6fab44e6f8f5979ff4f",
+    "installerSha256": "bc2c9707f51be5f660de2ddc748b55fd9aa79da0cce4058aa0fe51c12d7bd3e8",
+    "asarSha256": "69f1d3aada8e36675cce17dcce61ded8446a694d62f19d208b0091c37aaf425d",
+    "phases": [
+      "save",
+      "shortage",
+      "start",
+      "audit",
+      "offline"
+    ],
+    "commands": 1,
+    "archives": 2,
+    "archiveReadsPerGrade": 4,
+    "recovery": {
+      "connector": "plugin-langgraph",
+      "states": [
+        "unknown",
+        "completed"
+      ],
+      "sameTurn": true,
+      "modelRequests": 1
+    },
+    "offline": {
+      "files": 3,
+      "matched": 2,
+      "freshProfile": true
+    },
+    "programs": [
+      "openclaw",
+      "plugin-langgraph"
+    ],
+    "model": "scripted-local",
+    "matched": [
+      1,
+      1
+    ],
+    "passed": [
+      false,
+      true
+    ],
+    "compared": true
+  },
+  "observations": [
+    "The installed desktop saved one two-candidate experiment. A single grading slot prevented launch. With two slots the desktop sent exactly one execution command.",
+    "Both real programs used a local scripted model. The deliberate OpenClaw answer 24 failed and the LangGraph answer 25 passed. Both columns and both trial details displayed the exact frozen text and matching primary grade receipts.",
+    "The LangGraph process was reconciled without another model request. A fresh offline profile checked both grade files against the exported report."
+  ],
+  "regressionCI": {
+    "run": 52899779404,
+    "initialJob": 163771479136,
+    "initialResult": "Managed preparation observed running at the 7 s deadline. This happened before the mixed experiment test.",
+    "sameSourceRerunJob": 163774972566,
+    "rerun": "passed",
+    "cause": "Unresolved. The local route suite and a single identical-source CI rerun passed. No timeout or worker behavior changed."
+  }
+}
