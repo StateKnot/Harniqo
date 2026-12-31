@@ -287,7 +287,13 @@ the private evidence. Never use this drill on an existing user project.
 ### Installed handoff on an isolated site (M3-02)
 
 Use an empty acceptance project with exactly two interactive deployments,
-OpenClaw and a single-turn LangGraph plugin. Provision fresh workspaces and
+OpenClaw and a single-turn LangGraph plugin. Reserve three total Run
+admissions in both the organization and the project before starting. The
+source, handoff and quoted follow-up each consume one admission. Releasing a
+concurrency slot does not restore the cumulative count. Check **项目运行额度**
+and have the site operator check the organization balance as well.
+
+Provision fresh workspaces and
 use the normal browser login with an explicit issuer, public client ID and
 HTTPS API on the platform host. The existing loopback fixtures and their
 synthetic answers stay separate.
