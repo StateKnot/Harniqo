@@ -702,3 +702,73 @@ serve(lambda: turn)
   });
   assert.equal(stdout,'/hello');
 });
+
+test('SDK token counts survive a connector restart and never come from text or a partial turn',async t=>{
+  const root=await fixture(t),token=randomUUID(),{manifest,profile}=sdkDeployment('langgraph');
+  const wrapper=join(root,'entry.py');
+  await writeFile(wrapper,`import os,runpy,sys,types
+entry=${JSON.stringify(profile.argv[1])}
+sys.path.insert(0,os.path.dirname(entry))
+os.environ.update(OPENAI_MODEL_NAME="test",OPENAI_BASE_URL="http://localhost",OPENAI_API_KEY="test-only")
+class Agent:
+ def invoke(self,data):
+  prompt=data['messages'][0][1]
+  usage=dict(input_tokens=9,output_tokens=4,total_tokens=13,input_token_details={'cache_read':3})
+  if prompt=='inconsistent': usage['total_tokens']=10
+  if prompt=='absent': usage=None
+  reply=types.SimpleNamespace(content=prompt,usage_metadata=usage)
+  return {'messages': [object()] + ([reply] if prompt=='multiple' else []) + [reply]}
+sys.modules['langgraph.prebuilt']=types.SimpleNamespace(create_react_agent=lambda model,tools: Agent())
+sys.modules['langchain_openai']=types.SimpleNamespace(ChatOpenAI=lambda **kw: None)
+runpy.run_path(entry)
+`);
+  assert.equal(execFileSync('python3',['-B',wrapper],{input:'legacy',encoding:'utf8'}),'legacy');
+  const service=provider({...profile,argv:['python3',wrapper]},token);
+  await new Promise((resolve,reject)=>service.once('error',reject).listen(10082,'127.0.0.1',resolve));
+  t.after(()=>service.close());
+  const opts={manifest,token,origin:'http://127.0.0.1:10082',stateDirectory:root,sessionId:randomUUID(),sensitive:s=>s.includes(token)};
+  let a=new PluginAdapter(opts);
+  const nativeSessionId=a.nativeSessionId;
+  try {
+    const text='{"tokens":{"input":99,"output":1,"total":100}}';
+    const {nativeRunId}=await a.start({nativeSessionId,idempotencyKey:randomUUID(),text});
+    const turn=await inspect(a,nativeRunId,nativeSessionId);
+    assert.equal(turn.output,text);
+    assert.deepEqual(turn.tokens,{input:9,output:4,total:13});
+    await a.close();
+    a=new PluginAdapter(opts);
+    for (const prompt of ['absent','inconsistent','multiple']) {
+      const next=await a.start({nativeSessionId,idempotencyKey:randomUUID(),text:prompt});
+      const run=await inspect(a,next.nativeRunId,nativeSessionId);
+      assert.equal(run.output,prompt);
+      assert.equal(run.tokens,undefined);
+    }
+    assert.deepEqual(await a.inspect(nativeRunId,nativeSessionId),turn);
+  } finally {await a.close();}
+});
+
+test('process usage is bound to the recovered receipt and invalid counters stay unknown',async t=>{
+  const sessionId=randomUUID(),token=randomUUID(),{manifest}=sdkDeployment('langgraph');
+  let posts=0,tokens={input:8,output:2,total:10};
+  const origin=await serve(t,(req,res)=>{
+    if(req.url==='/health') return res.end(JSON.stringify({protocol:'process-v1',driver:'langgraph'}));
+    if(req.method==='POST') {posts++;res.writeHead(202);res.end();return;}
+    res.end(JSON.stringify({driver:'langgraph',run:req.headers['idempotency-key'],session:sessionId,
+      digest:req.headers['x-harniqo-digest'],status:'completed',output:'ok',tokens}));
+  },10082);
+  const a=new PluginAdapter({manifest,origin,token,sessionId,stateDirectory:await fixture(t),sensitive:()=>false});
+  const nativeSessionId=a.nativeSessionId;
+  try {
+    const submit=async()=>{
+      const {nativeRunId}=await a.start({nativeSessionId,idempotencyKey:randomUUID(),text:'example'});
+      const turn=await inspect(a,nativeRunId,nativeSessionId);
+      assert.equal(turn.output,'ok');
+      return turn.tokens;
+    };
+    assert.deepEqual(await submit(),tokens);
+    const malformed=[null,{},'12',{input:10},{...tokens,input:0},{...tokens,input:1.5},{...tokens,total:'10'},
+      {...tokens,total:9},{...tokens,output:-1},{...tokens,total:2**53},{...tokens,other:true}];
+    for(tokens of malformed) assert.equal(await submit(),undefined);
+    assert.equal(posts,malformed.length+1);
+  } finally {await a.close();}
+});

@@ -71,13 +71,29 @@ export function turnDigest(session:string,text:string) {
   return createHash('sha256').update(JSON.stringify(['plugin:'+session,text])).digest('hex');
 }
 
-export function processReceipt(m:Manifest,body:string,run:string,session:string,digest:string):string|null {
+// Usage is optional. Never derive counts from reply text, or treat a
+// missing component of a provider receipt as zero.
+export function processTokens(value:unknown) {
+  if(!record(value)||Object.keys(value).length!==3) return;
+  const {input,output,total}=value;
+  const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
+  if(positive(input)&&positive(output)&&positive(total)&&input+output===total) return {input,output,total};
+}
+
+export type ProcessResult={output:string|null;tokens?:NonNullable<ReturnType<typeof processTokens>>};
+
+export function processResult(m:Manifest,body:string,run:string,session:string,digest:string):ProcessResult {
   const v:unknown=JSON.parse(body);
   if (m.protocol!=='process' || !record(v) || v.driver!==m.id.slice('plugin-'.length)
     || v.run!==run || v.session!==session || v.digest!==digest) return malformed();
-  if (v.status==='failed' && !Object.hasOwn(v,'output')) return null;
+  if (v.status==='failed' && !Object.hasOwn(v,'output')) return {output:null};
   if (v.status!=='completed' || typeof v.output!=='string' || !v.output.trim()) return malformed();
-  return v.output;
+  const tokens=processTokens(v.tokens);
+  return {output:v.output,...(tokens && {tokens})};
+}
+
+export function processReceipt(m:Manifest,body:string,run:string,session:string,digest:string):string|null {
+  return processResult(m,body,run,session,digest).output;
 }
 
 export function streamsText(m:Manifest) {

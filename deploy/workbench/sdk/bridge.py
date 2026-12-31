@@ -1,8 +1,15 @@
 """Run one provider-owned SDK in its own sandbox. Reserve stdout for the reply."""
 import asyncio
 import inspect
+import json
 import os
 import sys
+from typing import NamedTuple
+
+
+class TurnReply(NamedTuple):
+    text: str
+    usage: object
 
 
 def serve(load_turn):
@@ -16,6 +23,10 @@ def serve(load_turn):
     # through shutdown, including after the returned coroutine has completed.
     reply = sys.stdout
     sys.stdout = sys.stderr
+    receipt = sys.argv[1:] == ["--receipt-v1"]
+    if receipt:
+        # Frameworks that inspect argv must see the same arguments as before.
+        sys.argv.pop()
     turn = load_turn()
     if not callable(turn):
         raise ValueError("invalid_provider_entrypoint")
@@ -27,7 +38,20 @@ def serve(load_turn):
     text = turn(prompt, model, base, key)
     if inspect.isawaitable(text):
         text = asyncio.run(text)
+    usage = None
+    if isinstance(text, TurnReply):
+        text, usage = text
     if not isinstance(text, str) or not text.strip() or key in text:
         raise ValueError("invalid_provider_reply")
-    reply.write(text)
+    if receipt:
+        result = {"output": text}
+        if isinstance(usage, dict):
+            counts = {k: usage.get(k + "_tokens") for k in ("input", "output", "total")}
+            if all(type(v) is int and 0 < v <= 2**53 - 1 for v in counts.values()) and (
+                counts["input"] + counts["output"] == counts["total"]
+            ):
+                result["tokens"] = counts
+        reply.write(json.dumps(result, ensure_ascii=False))
+    else:
+        reply.write(text)
     reply.flush()

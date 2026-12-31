@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {HermesAdapterError,type HermesAdapter,type HermesNativeEvent,type HermesStartInput,type HermesRun,type HermesCompletedRun} from '../hermes/adapter.ts';
-import {answerStream,decode,parseManifest,payload,processReceipt,streamsText,turnDigest,type Manifest} from './protocol.ts';
+import {answerStream,decode,parseManifest,payload,processResult,processTokens,streamsText,turnDigest,type Manifest,type ProcessResult} from './protocol.ts';
 
 type Options={
   manifest:unknown; origin:string; sessionId:string; token:string; stateDirectory:string;
@@ -65,7 +65,9 @@ export class PluginAdapter {
     this.#db=new DatabaseSync(join(options.stateDirectory,'plugin.sqlite'));
     this.#db.exec(`PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS binding (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY,digest TEXT NOT NULL,status TEXT NOT NULL,output TEXT);`);
+      CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY,digest TEXT NOT NULL,status TEXT NOT NULL,output TEXT);
+      CREATE TABLE IF NOT EXISTS turn_usage (
+        turn TEXT PRIMARY KEY REFERENCES turns(id),input INTEGER NOT NULL,output INTEGER NOT NULL,total INTEGER NOT NULL);`);
     const fp=digest([this.manifest,options.origin,options.sessionId]);
     this.#db.prepare('INSERT OR IGNORE INTO binding VALUES (1,?)').run(fp);
     if (this.#db.prepare('SELECT fingerprint FROM binding WHERE id=1').get()?.fingerprint!==fp) {
@@ -216,10 +218,21 @@ export class PluginAdapter {
       await delay(50,undefined,{signal:active});
     }
   }
-  #finish(id:string,answer:string|null) {
+  #finish(id:string,{output:answer,tokens}:ProcessResult) {
     const valid=answer!==null && Buffer.byteLength(answer)<=maxAnswerBytes && !this.#opts.sensitive(answer);
-    this.#db.prepare("UPDATE turns SET status=?,output=? WHERE id=? AND status IN ('running','unknown')")
-      .run(valid?'completed':'failed',valid?answer:null,id);
+    // Keep older turns readable and publish the first valid reply and its
+    // counters atomically, including when two recovery reads race.
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed=this.#db.prepare("UPDATE turns SET status=?,output=? WHERE id=? AND status IN ('running','unknown')")
+        .run(valid?'completed':'failed',valid?answer:null,id).changes;
+      if(changed && valid && tokens) this.#db.prepare('INSERT INTO turn_usage VALUES (?,?,?,?)')
+        .run(id,tokens.input,tokens.output,tokens.total);
+      this.#db.exec('COMMIT');
+    } catch(error) {
+      this.#db.exec('ROLLBACK');
+      throw error;
+    }
   }
   async #submit(id:string,body:string,hash:string) {
     let status='unknown';
@@ -228,7 +241,7 @@ export class PluginAdapter {
       const processTurn=this.manifest.protocol==='process';
       // A changed port binding must not receive this deployment's prompt.
       if (processTurn && !await this.#probe(AbortSignal.any([signal,AbortSignal.timeout(5000)]))) {
-        return this.#finish(id,null);
+        return this.#finish(id,{output:null});
       }
       const r=await fetch(this.#opts.origin+this.manifest.path+(this.manifest.wait?'?wait=true':''),{
         method:'POST',body,redirect:'error',signal,
@@ -236,7 +249,7 @@ export class PluginAdapter {
           accept:streamsText(this.manifest)?'text/event-stream':'application/json'},
       });
       if (processTurn) {
-        if (r.status===200) return this.#finish(id,processReceipt(this.manifest,await boundedBody(r),id,this.#opts.sessionId,hash));
+        if (r.status===200) return this.#finish(id,processResult(this.manifest,await boundedBody(r),id,this.#opts.sessionId,hash));
         await r.body?.cancel();
       } else if (!r.ok || (r.status===202 && this.manifest.protocol!=='oao')) {
         await r.body?.cancel();
@@ -244,7 +257,7 @@ export class PluginAdapter {
       } else {
         const answer=streamsText(this.manifest)?await this.#stream(r,id):
           this.manifest.protocol==='oao'?await this.#oao(r,signal):decode(this.manifest,await boundedBody(r),id,this.#opts.sessionId);
-        return this.#finish(id,answer);
+        return this.#finish(id,{output:answer});
       }
     } catch(error) { if ((error as Error).message==='oao_terminal_failure') status='failed'; }
     this.#db.prepare("UPDATE turns SET status=? WHERE id=? AND status='running'").run(status,id);
@@ -252,12 +265,12 @@ export class PluginAdapter {
   async #recover(row:Row,signal?:AbortSignal) {
     const {sessionId,origin}=this.#opts;
     const deadline=AbortSignal.any([this.#shutdown.signal,AbortSignal.timeout(3000),...(signal?[signal]:[])]);
-    let answer:string|null;
+    let answer:ProcessResult;
     try {
       const r=await fetch(origin+this.manifest.path,{redirect:'error',signal:deadline,cache:'no-store',
         headers:{...this.#headers(),'idempotency-key':row.id,'x-harniqo-session':sessionId,'x-harniqo-digest':row.digest}});
       if (r.status!==200) {await r.body?.cancel();return;}
-      answer=processReceipt(this.manifest,await boundedBody(r),row.id,sessionId,row.digest);
+      answer=processResult(this.manifest,await boundedBody(r),row.id,sessionId,row.digest);
     } catch { return; } // A failed lookup proves neither failure nor termination.
     deadline.throwIfAborted();
     this.#finish(row.id,answer);
@@ -276,8 +289,9 @@ export class PluginAdapter {
       signal?.throwIfAborted();
       row=this.#row(nativeRunId,nativeSessionId)!;
     }
-    return row.status==='completed'?{nativeSessionId,nativeRunId,status:'completed',output:row.output!}
-      :{nativeSessionId,nativeRunId,status:row.status};
+    if(row.status!=='completed') return {nativeSessionId,nativeRunId,status:row.status};
+    const tokens=processTokens(this.#db.prepare('SELECT input,output,total FROM turn_usage WHERE turn=?').get(nativeRunId));
+    return {nativeSessionId,nativeRunId,status:'completed',output:row.output!,...(tokens && {tokens})};
   }
   async readReply(run:HermesCompletedRun,signal?:AbortSignal) {
     const stored=await this.inspect(run.nativeRunId,run.nativeSessionId,signal);

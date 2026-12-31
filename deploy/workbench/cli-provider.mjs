@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {accessSync,constants,readFileSync,statSync} from 'node:fs';
 import {delimiter,join} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
-import {turnDigest} from '../../packages/adapters/plugin/protocol.ts';
+import {processTokens,turnDigest} from '../../packages/adapters/plugin/protocol.ts';
 import {privateFile} from '../qualification/openclaw/entrypoint.mjs';
 
 // Check the sandbox's installed command without starting a turn. Never run
@@ -68,10 +68,14 @@ class ClosedTurnError extends Error {}
 
 export async function execute(profile,prompt) {
   const {file,args,stdin}=invocation(profile,prompt);
+  // Only a provider-controlled Python bridge can opt in to this envelope.
+  // A plain CLI answer that happens to be JSON is still plain text.
+  const receipt=profile.sdkReceipt===true && file==='python3' && profile.stdin===true;
+  if (receipt) args.push('--receipt-v1');
   return new Promise((resolve,reject)=>{
     const child=spawn(file,args,{shell:false,env:{...process.env,NO_COLOR:'1'},stdio:['pipe','pipe','ignore'],
       timeout:110000,killSignal:'SIGKILL'});
-    const limit=profile.format?1024*1024:65536;
+    const limit=profile.format||receipt?1024*1024:65536;
     const chunks=[];
     let size=0;
     child.stdin.on('error',()=>{});child.stdin.end(stdin);
@@ -84,9 +88,12 @@ export async function execute(profile,prompt) {
     child.once('close',(code,signal)=>{
       try {
         if (code!==0 || size>limit) throw Error('invalid_cli_result');
-        const output=finalReply(profile,new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+        const raw=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
+        const result=receipt?JSON.parse(raw):{output:raw};
+        if (typeof result.output!=='string' || (!profile.format && Buffer.byteLength(result.output)>65536)) throw Error('invalid_cli_result');
+        const output=finalReply(profile,result.output);
         if (Buffer.byteLength(output)>65536 || output.includes('\x1b')) throw Error('invalid_cli_result');
-        resolve(output);
+        resolve(receipt?{output,tokens:processTokens(result.tokens)}:output);
       } catch {
         // A daemon client can disconnect while the agent is still running.
         // Only a foreground owner with a normal exit can attest to failure.
@@ -143,11 +150,13 @@ export function provider(profile,token,dispatch=execute) {
     if (unresolved()) return send(429);
     last={driver,run,session,digest,status:'running'};
     try {
-      const output=await dispatch(profile,body.prompt);
+      const reply=await dispatch(profile,body.prompt);
+      const output=typeof reply==='string'?reply:reply.output;
+      const tokens=processTokens(reply.tokens);
       if (output.includes(token) || (process.env.OPENAI_API_KEY && output.includes(process.env.OPENAI_API_KEY))) {
         throw new ClosedTurnError('sensitive');
       }
-      last={...last,status:'completed',output};
+      last={...last,status:'completed',output,...(tokens && {tokens})};
     } catch (e) {
       if (!(e instanceof ClosedTurnError)) {
         last.status='unknown';

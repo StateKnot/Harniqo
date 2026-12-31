@@ -16,7 +16,7 @@ export function sdkDeployment(id) {
     [runtime,fileURLToPath(new URL('./sdk/run-'+id+'.'+extension,import.meta.url))]
   ).filter(([,file])=>existsSync(file));
   if (entries.length!==1) throw Error('missing_or_ambiguous_sdk');
-  return {manifest,profile:{id,argv:entries[0],stdin:true,foreground:true}};
+  return {manifest,profile:{id,argv:entries[0],stdin:true,foreground:true,sdkReceipt:entries[0][0]==='python3'}};
 }
 
 // Run once before listening. A heartbeat must not repeatedly import an SDK,
