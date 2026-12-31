@@ -1,0 +1,92 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M4-01": "IMPLEMENTED",
+    "M6-03": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "qualificationPassed": false,
+  "installedMixedPassed": true,
+  "firstAttempt": {
+    "source": "3538361d2b0c7f01c4140113a4520b32026d5429",
+    "run": 52885305303,
+    "job": 163723838757,
+    "phase": "save",
+    "reason": "Non-zero desktop exit before the start phase. The filtered log lacked the client error code. Unknown whether the plan had been saved. No diagnosis of the original exit from a passing rerun."
+  },
+  "change": "Emit the phase, a restricted error code and request counts on failure. The UI, success criteria and request limits are unchanged between these attempts.",
+  "ci": {
+    "run": 52886280629,
+    "job": 163727155983,
+    "artifact": 18297748574,
+    "artifactDigest": "sha256:e5ce073508e5fcee9f0414f9bfae6ead5c3371f8ba2d36e9b1654c881682e6cf",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "version": "0.1.0-1",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "installed": {
+    "revision": "72436a8eda581e121c2ade6c891dcf6ea59aaf01",
+    "installerSha256": "705f72d38203b569b3fef89027031b53383b9ea06ba4116962159765d1d8f299",
+    "asarSha256": "863a18862e14049136e881bf36bd51a6849257563fc8872f3c6572c7e1df013a",
+    "phases": [
+      "save",
+      "shortage",
+      "start",
+      "audit",
+      "offline"
+    ],
+    "commands": 1,
+    "archives": 2,
+    "archiveReadsPerGrade": 4,
+    "recovery": {
+      "connector": "plugin-langgraph",
+      "states": [
+        "unknown",
+        "completed"
+      ],
+      "sameTurn": true,
+      "modelRequests": 1
+    },
+    "offline": {
+      "files": 3,
+      "matched": 2,
+      "freshProfile": true
+    },
+    "programs": [
+      "openclaw",
+      "plugin-langgraph"
+    ],
+    "model": "scripted-local",
+    "matched": [
+      1,
+      1
+    ],
+    "passed": [
+      false,
+      true
+    ],
+    "compared": true
+  },
+  "checks": [
+    "Five packaged client invocations. Saving did not start work. With one grading slot available the installed client returned HARNESS_MIXED_GRADING_UNAVAILABLE and sent no execution request.",
+    "After a second slot was prepared, one start produced two runs on independent targets. Each program made one inference against a local scripted model. The controlled answers 24 and 25 intentionally produce one failed and one passed grade.",
+    "The LangGraph connector recovered the original unknown turn without a second model call. Both displayed replies matched the trial details and archives. The exported report and two grade files were verified again in a fresh offline profile."
+  ],
+  "additionalChecks": {
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "planPositions": 180,
+    "planStarts": 0
+  },
+  "limits": [
+    "Isolated Ubuntu 24.04 x64 test-signed DEB under Xvfb. No changes to the designated server or daily desktop installation.",
+    "Real OpenClaw and LangGraph programs, scripted model, controlled grading environment. No live gateway, production grading VM, 180-Trial execution or release qualification."
+  ]
+}

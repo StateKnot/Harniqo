@@ -61,6 +61,8 @@
 
 2026-12-31 M6-03 [安装包在启动回执和进度查询均失败后自动恢复](../operations/m603-installed-reconciliation-2026-12-31.json)。本机隔离测试只提交一次，恢复查询后能重开两份结果并核对评分。M7-04 [旧库迁移与独立恢复](../operations/m704-legacy-workbench-2026-12-31.json)使用合成记录。两项均保留指定环境验收条件。
 
+2026-12-31 [Ubuntu 安装版双 Harness 复验](../operations/m802-installed-mixed-2026-12-31.json)通过。真实 OpenClaw 和 LangGraph 在受控模型下各执行一次，客户端恢复同一轮任务并核对两份评分及离线导出。首次保存阶段的失败尚未确认原因。该结果与指定站点的真实模型、独立评分 VM 分开计数。
+
 下一个退出项仍为指定环境安装版混合验收。先核对迁移 151、[项目维护者接入](../../deploy/workbench/plugins.md#在桌面端确认接入)、控制面 Worker、插件流式连接器与 OpenClaw 连接器版本、[进程协议与新清单摘要](../../deploy/workbench/plugins.md#连接器中断后查看原结果)、[插件独立实例](../../deploy/workbench/plugins.md#插件参与对比与实验)与评分资源。交接使用未运行过的交互部署，[复核来源与下发](../../deploy/workbench/plugins.md#把已完成的回复交给另一个-harness)。同题实验使用另行分配的试验工作区，按[安装版三次启动流程](../../apps/desktop/README.md)核对真实上游调用、两侧回复、评分原件、报告归属与导出文件夹回读。对照真实授权时间与绑定记录，核对每项只执行一次。指定环境的真实模型、评分 VM 隔离与 180 项批测分别验收。
 
 **安装版首条 Hermes 对话已开发完成并实测通过。** 对应 M2-03/04/05/06 的纵向子项：macOS arm64 安装版通过现有 HTTP 平台连接及真实浏览器登录，选中常驻 Hermes 部署，实际提交两条指令，看到各自真实回复与 succeeded 状态。API、数据库、Worker 和 mTLS 连接器常驻于指定服务器；原生会话、Run 及停止证明按本次用例封存。无权账号的实际安装版界面和对真实结果的越权 API 请求分别验收。父任务与 M2 整体保持 IN_PROGRESS。[本次验收](../operations/m206-installed-hermes-2026-11-25.json)。
