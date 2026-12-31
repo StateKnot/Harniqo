@@ -8,7 +8,7 @@ import { APP_URL, SmokeFailure } from './policy';
 import { inspectMatrix } from './matrix-smoke';
 import { inspectOrders } from './orders-smoke';
 import { inspectComparison } from './comparison-smoke';
-import { inspectAuditFolder, inspectMixed, mixedDrill, localPicker, localSite } from './mixed-smoke';
+import { inspectAuditFolder, inspectMixed, mixedDrill, localPicker, localSite, siteBinding } from './mixed-smoke';
 
 let smokeSession: Session | undefined;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -17,17 +17,25 @@ export function comparisonDrill(env: NodeJS.ProcessEnv) {
   const value = env.HARNIQO_SMOKE_COMPARISON_DRILL;
   if (value === undefined) return;
   const [tag, openclaw, opencode, ...ref] = value.split(':');
-  const linked = tag === 'orders-rerun' || tag === 'orders-pair' || tag === 'orders-export' || tag === 'orders-withdraw' || tag === 'orders-reassign';
+  const code = tag === 'code-save' || tag === 'code-start' || tag === 'code-read';
+  const confirmation = code ? ref.pop() : undefined;
+  const linked = tag === 'code-start' || tag === 'code-read' || tag === 'orders-rerun' || tag === 'orders-pair' || tag === 'orders-export' || tag === 'orders-withdraw' || tag === 'orders-reassign';
   const source = linked && ref.length === 2 && uuid.test(ref[0]!) && /^[0-9a-f]{64}$/u.test(ref[1]!)
     ? { id: ref[0]!, sha256: ref[1]! } : undefined;
   const hermes = env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
-  if (!tag || (linked ? !source : ref.length !== 0 || !/^(?:[a-f0-9]{8}|starter20|orders-submit|orders-read)$/u.test(tag))
+  if (!tag || (linked ? !source : ref.length !== 0 || !code && !/^(?:[a-f0-9]{8}|starter20|orders-submit|orders-read)$/u.test(tag))
     || !hermes || !openclaw || !opencode
     || ![hermes, openclaw, opencode].every(id => uuid.test(id)) || new Set([hermes, openclaw, opencode]).size !== 3
     || env.HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED !== undefined
     || Object.keys(env).some(k => (k.startsWith('HARNIQO_SMOKE_HARNESS_') && k !== 'HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID')
       || (k.startsWith('HARNIQO_SMOKE_') && k.endsWith('_DRILL') && k !== 'HARNIQO_SMOKE_COMPARISON_DRILL'))) {
     throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
+  }
+  if (code) {
+    const site = siteBinding(env);
+    const pin = ['compact-v1',tag,...(site ?? []),hermes,openclaw,opencode,...ref];
+    if (!site || createHash('sha256').update(JSON.stringify(pin)).digest('hex') !== confirmation)
+      throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
   }
   return { tag, targets: { hermes, openclaw, opencode }, ...(source && { source }) };
 }

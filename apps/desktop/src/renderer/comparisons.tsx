@@ -1,6 +1,7 @@
 import { isPluginHarness } from '@harniqo/client/harness-id';
 import { WorkspaceReadiness } from './workspace-availability';
 import { executionRequirements } from '@harniqo/client/execution-requirements';
+import { CandidateConditions } from './result-tables';
 import { CandidateVersion } from './runtime-catalog';
 import { PendingLink } from './pending-navigation';
 import { DelegatedStop } from './delegated-stop';
@@ -43,6 +44,8 @@ function Snapshot({plan}:{plan:ComparisonPlan}) {
     <p>计划运行 {budget.planned_runs} 次，项目上限 {budget.run_limit} 次 · 计划并发 {draft.concurrency}，项目并发上限 {budget.concurrent_limit}
       {budget.spend ? ` · 计划预留 ${budget.spend.planned_hold}，金额上限 ${budget.spend.amount_limit} ${budget.spend.currency}` : ' · 未设置金额预算'}</p>
     {plan.differences.length>0 && <p>条件差异 · {plan.differences.map(k=>labels[k]??k).join('、')}</p>}
+    <CandidateConditions pins={plan.candidates}/>
+    <p>模型名称可能是网关路由。实际使用的模型和生效参数需逐次核对上游调用记录。</p>
     {plan.blockers.map(k=><p key={k} role="alert">{reasons[k]??'该配置无法保存。'}</p>)}
     <div className="comparison-grid">{plan.candidates.map((c,i)=><article key={c.session_id}>
       <strong><bdi>{c.name}</bdi></strong>

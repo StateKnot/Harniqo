@@ -3516,6 +3516,10 @@ async function configureComparison() {
         pinned=action.presetId===runtimeId;
         plan=comparisonPlan(action.draft,member,projectId,runtimeId,[deploymentId,other.id]);
         if(action.draft.mode==='harness'&&!action.draft.require_approval) {
+          plan.candidates[1]!.model=plan.candidates[0]!.model;
+          plan.candidates[1]!.endpoint_ref=other.id;
+          plan.candidates[1]!.parameters_sha256='a'.repeat(63)+'b';
+          plan.differences=['endpoint_ref','parameters_sha256','integration_mode'];
           plan.candidates[0]!.required_capabilities=['tool_approval'];
           plan.candidates[1]!.required_capabilities=['files'];
           plan.blockers.push('approval','files');
@@ -3585,9 +3589,15 @@ async function configureComparison() {
     throw Error('deployment-specific approval and file restrictions are not attributed to their candidate');
   if(!textIncludes('目录预览版') || !textIncludes('委派组合不计入原生支持') || !textIncludes('停止保证 · 无'))
     throw Error('comparison release scope');
+  const conditions=()=>root.querySelector('[aria-label="对比快照"] .candidate-conditions');
+  const groups=()=>Array.from(conditions()?.querySelectorAll('tbody tr')??[],r=>
+    Array.from(r.querySelectorAll('td'),cell=>cell.textContent).join('/'));
+  if(!conditions()?.textContent?.includes('同名模型使用了不同的端点引用') ||
+    groups().join(',')!=='第 1 组/第 1 组/第 1 组/第 1 组/第 1 组,第 1 组/第 2 组/第 2 组/第 1 组/第 1 组' ||
+    !textIncludes('模型名称可能是网关路由')) throw Error('comparison plan hides candidate-specific differences');
   const approval=root.querySelectorAll<HTMLInputElement>('input')[2]!;
   approval.click();
-  await until('approval invalidates preview',()=>!button('保存对比'));
+  await until('approval invalidates preview',()=>!button('保存对比') && !conditions());
   click('预览条件与预算');
   await until('approval blocker names only affected peer',()=>textIncludes('Service B 不满足工具审批要求')
     && !textIncludes('Service A 不满足工具审批要求') && button('保存对比')?.disabled===true);
@@ -3741,6 +3751,9 @@ async function configureComparison() {
   render('edited');
   await until('restore open deployment comparison after directory reload',()=>textIncludes(run)
     && textIncludes('正在停止') && textIncludes('等待调度') && !!root.querySelector('details.comparison[open]'));
+  if(!conditions()?.textContent?.includes('计划模型 2 组') ||
+    !conditions()?.textContent?.includes('端点引用 1 组') || textIncludes('同名模型使用了不同的端点引用'))
+    throw Error('restored comparison must use its own frozen conditions');
   if(reads.join()!==current.id+'/'+id || commands.join()!=='start,start,cancel') throw Error('deployment comparison replay');
   const firstMetric=()=>root.querySelector('.comparison-grid .comparison-metrics')?.textContent;
   await until('executing metrics before confirmation',()=>!!firstMetric()?.includes('2.345 秒 · 进行中'));

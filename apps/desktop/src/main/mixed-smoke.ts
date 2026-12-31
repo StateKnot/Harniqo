@@ -25,10 +25,7 @@ function connectionHash(from:string,to:string,id:string) {
   return createHash('sha256').update(JSON.stringify(['connect',from,to,id])).digest('hex');
 }
 
-// Pin each action to its site. Audit needs the original manifest digest as
-// well as a separate confirmation. Normal project permissions still apply.
-function confirmedSiteAction(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,source:{id:string;sha:string}|undefined,
-  orders:boolean,confirmation?:string) {
+export function siteBinding(env:NodeJS.ProcessEnv) {
   const {HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,
     HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,HARNIQO_SMOKE_API_ORIGIN:api}=env;
   const platform=URL.parse(login??''),identity=URL.parse(issuer??''),endpoint=URL.parse(api??'');
@@ -36,8 +33,17 @@ function confirmedSiteAction(env:NodeJS.ProcessEnv,phase:string,from:string,to:s
      !['http:','https:'].includes(platform.protocol) || platform.origin!==login ||
      endpoint.protocol!=='https:' || endpoint.origin!==api || identity.protocol!=='https:' ||
      identity.username || identity.password || identity.search || identity.hash ||
-     identity.hostname!==platform.hostname || endpoint.hostname!==platform.hostname) return false;
-  const binding=[login,issuer,client,api,from,to];
+     identity.hostname!==platform.hostname || endpoint.hostname!==platform.hostname) return;
+  return [login,issuer,client,api];
+}
+
+// Pin each action to its site. Audit needs the original manifest digest as
+// well as a separate confirmation. Normal project permissions still apply.
+function confirmedSiteAction(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,source:{id:string;sha:string}|undefined,
+  orders:boolean,confirmation?:string) {
+  const site=siteBinding(env);
+  if(!site) return false;
+  const binding=[...site,from,to];
   if(orders) {
     if(!['save','start','read'].includes(phase) || (phase==='save')!==!source) return false;
     const pin=['orders-v1',phase,...binding,...(source?[source.id,source.sha]:[])];

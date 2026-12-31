@@ -274,8 +274,8 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .experiment-editor .comparison-grid input {display:block;width:100%;box-sizing:border-box;margin-top:6px;}
 .experiment-usage {overflow-x:auto;overflow-wrap:anywhere;}
 .experiment-usage .actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
-.experiment-usage table, .experiment-matrix table {width:100%;border-collapse:collapse;text-align:left;font-size:.9rem;}
-.experiment-usage th,.experiment-usage td,.experiment-matrix th,.experiment-matrix td {padding:7px;border-bottom:1px solid #dce1e6;vertical-align:top;}
+.experiment-usage table, .experiment-matrix table, .candidate-conditions table {width:100%;border-collapse:collapse;text-align:left;font-size:.9rem;}
+.experiment-usage th,.experiment-usage td,.experiment-matrix th,.experiment-matrix td,.candidate-conditions th,.candidate-conditions td {padding:7px;border-bottom:1px solid #dce1e6;vertical-align:top;}
 .experiment-usage th,.experiment-matrix th {background:#eef3f2;}
 .matrix-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;}
 .matrix-filters label {display:grid;gap:5px;min-width:0;}

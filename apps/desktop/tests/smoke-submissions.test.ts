@@ -650,6 +650,32 @@ test('no submission or rerun reaches the network on reopen even if renderer catc
   }
 });
 
+test('installed compact comparison separates saving, starting and reopening one site-bound snapshot', () => {
+  const targets = { hermes: randomUUID(), openclaw: randomUUID(), opencode: randomUUID() };
+  const source = { id: randomUUID(), sha256: 'd'.repeat(64) };
+  const site = { HARNIQO_SMOKE_LOGIN_ORIGIN: 'http://lab.test:10050',
+    HARNIQO_SMOKE_LOGIN_ISSUER: 'https://lab.test:10055/realms/example',
+    HARNIQO_SMOKE_LOGIN_CLIENT_ID: 'desktop', HARNIQO_SMOKE_API_ORIGIN: 'https://lab.test:10085' };
+  const parse = (value:string, changes={}) => comparisonDrill({ ...site, HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:targets.hermes,
+    HARNIQO_SMOKE_COMPARISON_DRILL:value,...changes });
+  const drill = (tag:string, ref:string[], origin=site.HARNIQO_SMOKE_API_ORIGIN) => {
+    const pin = ['compact-v1',tag,...Object.values(site).slice(0,3),origin,...Object.values(targets),...ref];
+    return [tag,targets.openclaw,targets.opencode,...ref,createHash('sha256').update(JSON.stringify(pin)).digest('hex')].join(':');
+  };
+  for (const tag of ['code-save','code-start','code-read']) {
+    const ref=tag==='code-save'?[]:Object.values(source);
+    const value=drill(tag,ref);
+    assert.deepEqual(parse(value),{tag,targets,...(ref.length && {source})});
+    for(const changed of [value+':x',value.slice(0,-1),value.replace(targets.opencode,randomUUID()),
+      drill(tag,ref.length?[]:Object.values(source)),value.replace(tag,tag==='code-read'?'code-start':'code-read')])
+      assert.throws(()=>parse(changed),/CONFIGURATION_INVALID/);
+    if(ref.length) assert.throws(()=>parse(value.replace(source.id,randomUUID())),/CONFIGURATION_INVALID/);
+    for(const api of ['https://another.test','http://lab.test:10085'])
+      assert.throws(()=>parse(drill(tag,ref,api),{HARNIQO_SMOKE_API_ORIGIN:api}),/CONFIGURATION_INVALID/);
+    assert.throws(()=>parse(value,{HARNIQO_SMOKE_LOGIN_CLIENT_ID:'different'}),/CONFIGURATION_INVALID/);
+  }
+});
+
 test('installed fixed rerun, comparison and native saves require an exact source receipt', () => {
   const targets = { hermes: randomUUID(), openclaw: randomUUID(), opencode: randomUUID() };
   const source = { id: randomUUID(), sha256: 'c'.repeat(64) };
