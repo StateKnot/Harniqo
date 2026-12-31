@@ -433,6 +433,16 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
 
 // A live run can advance after sampling. A terminal result cannot change,
 // and a newly issued Attempt belongs to a newer report.
+function checkTrialInput(task:ExperimentManifest['tasks'][number],run:HarnessRun):TrialExecution['inputCheck'] {
+  if(run.historyRemoved) return 'removed';
+  if(run.prompt===undefined) throw new WorkbenchError('trial_input_mismatch');
+  // Run snapshots contain the prompt but no file descriptors. Never
+  // substitute an empty file list for a file-bearing task.
+  if(task.files) return 'files_unavailable';
+  if(manifestHash([run.prompt,[]])!==task.input_sha256) throw new WorkbenchError('trial_input_mismatch');
+  return 'matched';
+}
+
 function matchesTrialRun(report:ExperimentReport,ordinal:number,run:HarnessRun,raw:Record<string,unknown>) {
   const trial=report.progress.items[ordinal-1]!;
   const expected=trial.attempt_id??trial.retry?.attempt_id??report.items[ordinal-1]!.first_attempt_id;
@@ -2715,8 +2725,9 @@ export class DesktopWorkbench {
           const location={target,deploymentRevisionId:pin.deployment_revision_id};
           const run=this.snapshotRun(runId,location,snapshot);
           if(!matchesTrialRun(sampled,ordinal,run,raw)) throw new WorkbenchError('cursor_expired');
+          const inputCheck=checkTrialInput(plan.tasks[Math.floor((ordinal-1)/plan.width)]!,run);
           const checkedGrades:TrialExecution['checkedGrades']=[];
-          if(run.state==='succeeded') {
+          if(run.state==='succeeded'&&!run.historyRemoved) {
             const last=configurationNumber(snapshot.last_seq,1);
             const reply=await this.readReply(url,runId,last,run.revision!,location);
             // Bind the reconstructed event stream to the exact bytes graded for
@@ -2737,7 +2748,7 @@ export class DesktopWorkbench {
           if(this.exportableReports.get(request.id)!==sampled||this.reviewedExperiments.get(request.id)!==plan)
             throw new WorkbenchError('cursor_expired');
           this.rememberRun(runId,target,pin.deployment_revision_id);
-          return {run,checkedGrades};
+          return {run,inputCheck,checkedGrades};
         }
         if(request.action==='evidence'||request.action==='exportEvidence') {
           const {ordinal,verificationId}=request;

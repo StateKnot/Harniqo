@@ -121,7 +121,7 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
       <p>当前运行 · {states[run.state]} {run.recovery?.category} {run.message}</p>
       <details><summary>指令与回复</summary>
         <pre>{run.prompt??'未记录指令'}</pre>
-        <ReplyChecks grades={execution.checkedGrades}/>
+        <ReplyChecks inputCheck={execution.inputCheck} checkedGrades={execution.checkedGrades}/>
         <pre>{(run.reply??run.preview)||'暂无文本回复'}</pre>
       </details>
       <RunTimeline run={run} labels={states}/>

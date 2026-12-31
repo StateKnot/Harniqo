@@ -488,6 +488,7 @@ async function main() {
         const detail=await client.experiment({...query,runId:trial.run_id});
         assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);
         assert.equal(detail.run.prompt,question);
+        assert.equal(detail.inputCheck,'matched');
         assert.equal(detail.run.reply,['24','25'][i]);
         assert.deepEqual(detail.checkedGrades,['verification']);
         assert.equal(detail.run.deploymentId,opened.experiment.manifest.candidates[i]!.deployment_id);

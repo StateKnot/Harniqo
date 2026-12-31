@@ -9,15 +9,21 @@ type Props={
   plan:ExperimentManifest;report:ExperimentReport;projectId:string;
   denied:(notice?:string)=>void;errorMessage:(code:string)=>string;openTrial:(ordinal:number)=>void;
 };
-type Reply={text:string;prompt:string;checkedGrades:TrialExecution['checkedGrades']}|{error:string};
+type Checks=Pick<TrialExecution,'inputCheck'|'checkedGrades'>;
+type Reply=({text:string;prompt:string}&Checks)|{error:string};
 
-export function ReplyChecks({grades}:{grades:TrialExecution['checkedGrades']}) {
-  return <>{grades.map(role=><p key={role}>
-    {role==='verification'?'回复与主评分原件一致':'回复与附加评审原件一致'}
-  </p>)}</>;
+export function ReplyChecks({inputCheck,checkedGrades}:Checks) {
+  return <>
+    {inputCheck==='matched'&&<p>指令与冻结任务一致</p>}
+    {inputCheck==='files_unavailable'&&<p>运行快照未包含文件清单，无法核对完整输入。</p>}
+    {checkedGrades.map(role=><p key={role}>
+      {role==='verification'?'回复与主评分原件一致':'回复与附加评审原件一致'}
+    </p>)}
+  </>;
 }
 
 export function replyError(code:string,fallback:Props['errorMessage']) {
+  if(code==='trial_input_mismatch') return '无法确认实际指令与冻结任务一致，已隐藏指令和回复。请刷新实验报告。';
   if(code==='verification_reply_mismatch') return '回复与主评分原件不一致，已隐藏该回复。请刷新实验报告。';
   if(code==='judge_reply_mismatch') return '回复与附加评审原件不一致，已隐藏该回复。请刷新实验报告。';
   return fallback(code);
@@ -61,7 +67,7 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
             } else if('run' in result&&result.run.id===runId&&result.run.deploymentId===pin.deployment_id&&
                 result.run.state==='succeeded') {
               reply=result.run.historyRemoved?{error:'history_not_found'}:
-                {text:result.run.reply??'',prompt:result.run.prompt??'',checkedGrades:result.checkedGrades};
+                {text:result.run.reply??'',prompt:result.run.prompt??'',inputCheck:result.inputCheck,checkedGrades:result.checkedGrades};
             }
           } catch {reply={error:'business_unavailable'};}
         }
@@ -88,7 +94,7 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
         {grade&&<p>主评分 · {primaryGrade(grade.state,row.archived)}</p>}
         {status.judge&&<p>附加评审 · {grades[status.judge.state]}（不改变主评分）</p>}
         {status.retry&&<p>已重试 · 首次{labels[row.first]}</p>}
-        {answer&&'checkedGrades' in answer&&<ReplyChecks grades={answer.checkedGrades}/>}
+        {answer&&'checkedGrades' in answer&&<ReplyChecks inputCheck={answer.inputCheck} checkedGrades={answer.checkedGrades}/>}
         {answer&&'prompt' in answer&&answer.prompt&&
           <details><summary>查看实际指令</summary><pre dir="auto">{answer.prompt}</pre></details>}
         {status.state!=='succeeded'?<p>没有已完成的文本回复。</p>:

@@ -453,7 +453,7 @@ async function compareExperimentReplies() {
   }
   report.progress.items[3]!.judge={id:crypto.randomUUID(),state:'passed'};
   let release:(()=>void)|undefined;
-  let failure:'stale'|'wrong'|'offline'|'denied'|'removed'|'unmatched'|undefined;
+  let failure:'stale'|'wrong'|'offline'|'denied'|'removed'|'unmatched'|'input'|undefined;
   let revoked=false,opened=0;
   const reader:DesktopInterface['experiment']=async req=>{
     if(req.action!=='trialRun'||req.projectId!==projectId||req.id!==report.progress.experiment_id||
@@ -465,10 +465,12 @@ async function compareExperimentReplies() {
       if(failure==='denied') return {ok:false,error:'access_denied'};
       if(failure==='stale') return {ok:false,error:'cursor_expired'};
       if(failure==='unmatched') return {ok:false,error:'judge_reply_mismatch'};
+      if(failure==='input') return {ok:false,error:'trial_input_mismatch'};
       if(failure==='offline') throw Error('offline');
     }
     const candidate=report.items[req.ordinal-1]!.candidate;
-    return {ok:true,checkedGrades:req.ordinal===4?['verification','judge']:req.ordinal===1?['verification']:[],
+    return {ok:true,inputCheck:req.ordinal===11?'files_unavailable':'matched',
+      checkedGrades:req.ordinal===4?['verification','judge']:req.ordinal===1?['verification']:[],
       run:{id:req.runId,deploymentId:failure==='wrong'&&candidate===2?wrong:plan.candidates[candidate-1]!.deployment_id,
       state:'succeeded',reply:'回复正文-'+req.ordinal+'!',prompt:'原始指令-'+req.ordinal+'!',
       ...(failure==='removed'&&candidate===2?{historyRemoved:true as const}:{})}};
@@ -493,6 +495,8 @@ async function compareExperimentReplies() {
     if(calls.join()!=='1,4'||cards.length!==3||!cards[0]?.includes('已重试')||!cards[0].includes('主评分 · 通过 · 1 分')||
        !cards[1]?.includes('插件 · pi')||!cards[1].includes('主评分 · 未通过 · 0 分')||!cards[1].includes('附加评审 · 通过')||
        !cards[2]?.includes('不兼容')||!textIncludes('保密任务 1')) throw Error('lost pinned identity, grade, retry or non-running candidate');
+    if(!cards[0].includes('指令与冻结任务一致')||!cards[1].includes('指令与冻结任务一致')||
+       cards[2]?.includes('指令与冻结任务一致')) throw Error('misattributed input check');
     if(!cards[0].includes('回复与主评分原件一致')||cards[0].includes('附加评审原件')||
        !cards[1].includes('回复与主评分原件一致')||!cards[1].includes('回复与附加评审原件一致')||
        cards[2]?.includes('原件一致')) throw Error('grade attribution differs from the displayed reply');
@@ -500,6 +504,7 @@ async function compareExperimentReplies() {
     await until('repetition changes without retaining replies',()=>!!release&&!textIncludes('回复正文-'));
     change(0,'2');
     await until('other task same repetition',()=>textIncludes('回复正文-11!')&&textIncludes('等待评分'));
+    if(textIncludes('指令与冻结任务一致')||!textIncludes('无法核对完整输入')) throw Error('file input was not checked');
     release!();
     await new Promise(resolve=>setTimeout(resolve,30));
     if(textIncludes('回复正文-2!')||textIncludes('原始指令-2!')||textIncludes('原件一致')||calls.join()!=='1,4,2,11')
@@ -519,7 +524,10 @@ async function compareExperimentReplies() {
     failure='unmatched';render(5);
     await until('mismatched judge archive hides only its own reply',()=>textIncludes('回复与附加评审原件不一致')&&
       !textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!')&&textIncludes('回复正文-1!'));
-    failure='denied';render(6);
+    failure='input';render(6);
+    await until('input mismatch hides only its own instruction and reply',()=>textIncludes('已隐藏指令和回复')&&
+      !textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!')&&textIncludes('回复正文-1!'));
+    failure='denied';render(7);
     await until('no answer after losing access',()=>revoked&&!textIncludes('回复正文-')&&!textIncludes('原始指令-'));
   } finally {view.unmount();Object.assign(api,{experiment:saved});}
 }
@@ -4181,7 +4189,7 @@ async function configureDatasets() {
       }
       if(action.action==='trialRun'&&(staleRun||action.reportAsOf!==reportFixture(experiment.manifest).usage.as_of))
         return {ok:false,error:'cursor_expired'};
-      if(action.action==='trialRun') return {ok:true,checkedGrades:['verification'],run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
+      if(action.action==='trialRun') return {ok:true,inputCheck:'matched',checkedGrades:['verification'],run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') {
         if(invalidUsagePage&&action.after===30) return {ok:false,error:'invalid_workbench_response'};
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
@@ -5017,6 +5025,7 @@ async function configureDatasets() {
   click('查看试验 1');
   await until('drift hides the bill without hiding the original run',()=>textIncludes('已隐藏费用明细')
     && textIncludes('报告样本回复') && !root.querySelector('.report-detail table') &&
+    !!root.querySelector('.report-detail')?.textContent?.includes('指令与冻结任务一致') &&
     !!root.querySelector('.report-detail')?.textContent?.includes('回复与主评分原件一致'));
   staleBill=false;
   staleRun=true;

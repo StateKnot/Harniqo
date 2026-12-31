@@ -1957,6 +1957,8 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   };
   const earlier=()=>seal({...manifest,draft:{...manifest.draft,experiment_id:earlierId}});
   manifest.dataset.name='private-dataset';
+  manifest.tasks[0]!.input_sha256=fixtureDigest(['original request',[]]);
+  let replyReads=0;
   manifest.candidates[0]!.pin!.model='private-model';
   manifest.draft.retry_undispatched=true;
   manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
@@ -2141,12 +2143,16 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
       if(wrongGrade==='ledgerTotal') data.usage.usage.environment_ms='902';
       return Response.json(data);
     }
-    if(p===resultPath) return Response.json({prompt:'original request',last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
+    if(p===resultPath) return Response.json({
+      ...(wrongGrade==='cleared'?{history_removed:true}:wrongGrade==='missingPrompt'?{}:
+        {prompt:wrongGrade==='wrongPrompt'?'original request\n':'original request'}),
+      last_seq:tracing?19:1,events_pruned_through:tracing?2:0,run:{
       id:manifest.draft.experiment_id,scope:{organization_id:org,project_id:project},session_id:otherSession,
       revision:3,deployment_revision_id:revision,configuration_revision_id:revision,input_snapshot_id:key,
       configuration_sha256:wrongGrade==='pin'?'0'.repeat(64):manifest.candidates[0]!.pin!.configuration_sha256,
       workspace_id:key,active_attempt_id:wrongGrade==='differentAttempt'?org:firstSession,
       state:wrongGrade==='differentTerminal'?'cancelled':'succeeded'}});
+    if(p===resultPath+'/events') replyReads++;
     if(tracing && p===resultPath+'/events') {
       const query=new URL(String(url)).searchParams;
       const after=Number(query.get('after')),limit=Number(query.get('limit'));
@@ -2472,6 +2478,17 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   download={...download,output_sha256:hash('original reply\n')};
   assert.deepEqual(await client.experiment(drill),{ok:false,error:'verification_reply_mismatch'});
   download={...download,output_sha256:hash('original reply')};
+  const before=replyReads;
+  for(wrongGrade of ['wrongPrompt','missingPrompt']) {
+    assert.deepEqual(await client.experiment(drill),{ok:false,error:'trial_input_mismatch'},wrongGrade);
+  }
+  wrongGrade='cleared';
+  const cleared=await client.experiment(drill);
+  assert.ok(cleared.ok&&'run' in cleared&&cleared.run.historyRemoved&&!cleared.run.reply);
+  assert.equal(cleared.inputCheck,'removed');
+  assert.deepEqual(cleared.checkedGrades,[]);
+  assert.equal(replyReads,before,'unverified or removed input must not trigger a reply read');
+  wrongGrade='';
   broken=true;
   assert.deepEqual(await client.experiment(drill),{ok:false,error:'invalid_workbench_response'});
   broken=false;
@@ -2483,6 +2500,7 @@ test('experiment creation requires an intact reviewed matrix and retries the ori
   refuse=false;
   const opened=await client.experiment(drill);
   assert.ok(opened.ok && 'run' in opened && opened.run.reply==='original reply' && opened.run.prompt==='original request');
+  assert.equal(opened.inputCheck,'matched');
   assert.deepEqual('checkedGrades' in opened&&opened.checkedGrades,['verification']);
   const reference={action:'reference',projectId:project,id:earlierId,sha256:earlier().sha256,currentId:read.id};
   assert.equal((await client.experiment({...reference,currentId:earlierId})).ok,false);
