@@ -78,6 +78,8 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [readFailures,setReadFailures]=useState(0);
+  // Keep the revision to check, never a command to replay.
+  const pendingCheck=useRef<Pick<ExperimentCommand,'action'|'revision'>|null>(null);
   const seq=useRef(0);
   const id=plan.draft.experiment_id;
   async function load(command?:ExperimentCommand) {
@@ -87,22 +89,25 @@ function SavedExperiment({plan,projectId,errorMessage,denied}:Props & {plan:Expe
       const {result,checked}=await experimentProgress(window.harniqo.experiment,
         command?{action:'control',command,projectId,id}:{action:'progress',projectId,id});
       if(ticket!==seq.current) return;
+      if(checked && command) pendingCheck.current={action:command.action,revision:command.revision};
       // A platform outage need not produce a browser offline/online event.
       // Retry only unavailable reads, never commands or protocol failures.
-      setReadFailures(n=>!command && !result.ok && result.error==='business_unavailable' ? n+1 : 0);
+      setReadFailures(n=>(!command || checked) && !result.ok && result.error==='business_unavailable' ? n+1 : 0);
       if(!result.ok) {
         if(result.error==='access_denied'||result.error==='sign_in_required') {denied();return;}
-        setError(checked?'未能核对最新进度，未自动重发指令。请刷新进度。':errorMessage(result.error));
+        setError(pendingCheck.current?'未能核对最新进度，未自动重发指令。':errorMessage(result.error));
       } else if('progress' in result) {
         const next=result.progress;
         if(progress && next.revision<progress.revision) {
           setError('收到旧的实验进度，请刷新后核对。');return;
         }
         setProgress(next);
-        if(checked && command && next.revision<=command.revision && !['finished','cancelled'].includes(next.state)) {
-          setError('尚未确认'+actions[command.action]+'，未自动重发指令。请刷新进度后再决定是否重试。');return;
+        const pending=pendingCheck.current;
+        pendingCheck.current=null;
+        if(pending && next.revision<=pending.revision && !['finished','cancelled'].includes(next.state)) {
+          setError('尚未确认'+actions[pending.action]+'，未自动重发指令。请刷新进度后再决定是否重试。');return;
         }
-        setNotice(checked?'已重新读取进度，当前状态为「'+stages[next.state]+'」。未自动重发指令。':'');
+        setNotice(pending?'已重新读取进度，当前状态为「'+stages[next.state]+'」。未自动重发指令。':'');
         setError('');
       } else setError('未收到实验进度。');
     } catch {

@@ -4532,15 +4532,37 @@ async function configureDatasets() {
   await until('start available',()=>textIncludes('启动实验'));
   click('启动实验');
   await until('charge confirmation',()=>textIncludes('将按清单派发 120 项试验'));
+  progressError='business_unavailable';
   click('确认启动实验');
+  await until('start receipt and first read lost',()=>textIncludes('15 秒后自动查询')&&!enabled('启动实验'));
+  progressError=undefined;
+  window.dispatchEvent(new Event('online'));
   await until('unconfirmed start',()=>textIncludes('尚未确认启动实验') && !enabled('确认启动实验'));
   if(controlPosts.join()!=='start'||enabled('启动实验')) throw Error('repeated uncertain start');
   click('刷新进度');
   await until('explicit start available again',()=>enabled('启动实验'));
   click('启动实验');
   await until('confirm start again',()=>enabled('确认启动实验'));
-  click('确认启动实验');
+  // The start commits. Its receipt and the first reconciliation read are
+  // both lost while the computer stays online. Only a GET may follow.
+  const originalTimeout=window.setTimeout;
+  const resumeReads:(()=>void)[]=[];
+  window.setTimeout=((fn:TimerHandler,ms?:number,...args:unknown[])=>{
+    if(ms!==15000 || typeof fn!=='function') return originalTimeout(fn,ms,...args);
+    resumeReads.push(()=>fn(...args));
+    return -resumeReads.length;
+  }) as typeof window.setTimeout;
+  try {
+    progressError='business_unavailable';
+    click('确认启动实验');
+    await until('unreachable after committed start schedules a read',()=>
+      textIncludes('15 秒后自动查询') && resumeReads.length===1);
+    if(controlPosts.join()!=='start,start'||enabled('启动实验')) throw Error('outage allowed a repeated start');
+    progressError=undefined;
+    resumeReads.shift()!();
+  } finally {window.setTimeout=originalTimeout;}
   await until('started',()=>textIncludes('暂停派发') && textIncludes('已重新读取进度') && textIncludes('执行中 · 计划 180'));
+  if(controlPosts.join()!=='start,start'||resumeReads.length) throw Error('reconciliation repeated the start');
   await until('pool limits explained',()=>textIncludes('模型服务商并发已满 · 2 项') &&
     textIncludes('模型服务商剩余名额已为交互运行预留 · 1 项'));
   const unresolved=()=>root.querySelector('[aria-label="正在核对的试验"]');
@@ -4590,7 +4612,13 @@ async function configureDatasets() {
   click('刷新人审记录');
   await until('unchanged read preserves pending request',()=>!textIncludes('保留原意见重试')&&comment.value==='需要补充材料'&&!comment.matches(':disabled'));
   click('保存人审意见');
-  await until('review retained',()=>textIncludes('已人审 1 次')&&textIncludes('原评分已保留')&&textIncludes('第 1 条 · 无法判断'));
+  // The random sample can be on another page, including the just-resolved trial 175.
+  const reviewed=experiment.manifest.trials[reviewReads.at(-1)! - 1]!;
+  selectMatrix('筛选任务',String(reviewed.task));
+  await until('review retained',()=>[...trialTable().querySelectorAll('tbody tr')].some(row=>
+    row.firstElementChild?.textContent===String(reviewed.ordinal)&&row.textContent?.includes('已人审 1 次'))&&
+    textIncludes('原评分已保留')&&textIncludes('第 1 条 · 无法判断'));
+  click('清除明细筛选');
   assessment.value='fail';
   assessment.dispatchEvent(new Event('change',{bubbles:true}));
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(comment,'补充材料后仍未通过');

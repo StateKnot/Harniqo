@@ -1890,6 +1890,18 @@ test('experiment control reads once on an ambiguous response and stops immediate
   assert.deepEqual(denied,{checked:true,result:{ok:false,error:'business_unavailable'}});
 });
 
+test('a lost experiment command and lost reconciliation IPC replies leave only a retryable read',async()=>{
+  const request={action:'control' as const,id:run,projectId:project,
+    command:{action:'start' as const,revision:0,sha256:'a'.repeat(64)}};
+  const progress={action:'progress' as const,id:run,projectId:project};
+  const calls:unknown[]=[];
+  const unavailable=async(action:unknown)=>{calls.push(action);throw Error('IPC disconnected');};
+  const result={ok:false,error:'business_unavailable'};
+  assert.deepEqual(await experimentProgress(unavailable,request),{checked:true,result});
+  assert.deepEqual(await experimentProgress(unavailable,progress),{checked:false,result});
+  assert.deepEqual(calls,[request,progress,progress]);
+});
+
 test('experiment receipt recovery reads only the exact preview and respects definitive failures',async()=>{
   const experiment=experimentFixture(org,project,revision,run,[firstSession,otherSession,revision],[deployment,key,org]);
   const {sha256}=experiment.manifest;
