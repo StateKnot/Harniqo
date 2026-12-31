@@ -762,10 +762,11 @@ async function inspectHarnessWorkbench(window: BrowserWindow) {
     return {deploymentId:selected,receipt,observed,submittedRuns:submissions.count()};
   }
   if (mixed) {
-    if (!catalog.deployments.includes(mixed.pluginId)) throw new SmokeFailure('HARNESS_MIXED_CATALOG_MISMATCH');
+    if (!catalog.deployments.includes(mixed.pluginId) || (mixed.site && catalog.deployments.length!==2))
+      throw new SmokeFailure('HARNESS_MIXED_CATALOG_MISMATCH');
     const opened = ['accept','trace','followup','reopen'].includes(mixed.phase) ? mixed.pluginId : selected;
     await openHistory(window, opened);
-    if (mixed.phase === 'offer' || mixed.phase === 'accept' || mixed.phase === 'followup') submissions.allowTurn();
+    if ((!mixed.site && mixed.phase === 'offer') || mixed.phase === 'accept' || mixed.phase === 'followup') submissions.allowTurn();
     const result = await inspectMixed(window, mixed);
     return {deploymentId:opened, directSubmissions:submissions.count(), mixed:result};
   }

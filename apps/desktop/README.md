@@ -284,6 +284,46 @@ returning `East=55,West=60`. Verify three Runs, two native executions, the
 branch source, distinct sessions and workspaces, and the single upload in
 the private evidence. Never use this drill on an existing user project.
 
+### Installed handoff on an isolated site (M3-02)
+
+Use an empty acceptance project with exactly two interactive deployments,
+OpenClaw and a single-turn LangGraph plugin. Provision fresh workspaces and
+use the normal browser login with an explicit issuer, public client ID and
+HTTPS API on the platform host. The existing loopback fixtures and their
+synthetic answers stay separate.
+
+First submit `Return the sum of 17 and 7 as digits.` once to OpenClaw.
+Confirm the saved Run and its displayed reply `24`. Set
+`HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID` to that deployment. For each launch set
+`HARNIQO_SMOKE_MIXED_DRILL` to
+`site-<phase>:openclaw:plugin-langgraph:<pluginDeployment>:<run>:<digest>`.
+
+| Phase | Run to pin | Expected action | New Runs |
+|---|---|---|---:|
+| `offer` | OpenClaw source | Select the unused target and reserve the edited summary | 0 |
+| `accept` | OpenClaw source | Reopen the draft, confirm and send to LangGraph, expect `25` | 1 |
+| `trace` | OpenClaw source | Inspect the sent branch and recover its target Run | 0 |
+| `followup` | First LangGraph Run | Quote the displayed reply in a new text instruction, expect `50` | 1 |
+| `reopen` | Second LangGraph Run | Confirm the rendered question, reply and Run ID | 0 |
+
+Compute the digest as lowercase SHA-256 of the UTF-8 JSON string below.
+Use the phase without the `site-` prefix. This protects against accidentally
+reusing a confirmation on another site, action or Run. Normal project
+permissions apply. After an interrupted submission, reconcile the original
+Run before continuing. Each quoted instruction starts a new plugin turn.
+
+```js
+JSON.stringify([
+  'site-handoff-v1', phase, loginOrigin, issuer, clientId, apiOrigin,
+  nativeDeployment, pluginDeployment, run,
+  'Return the sum of 17 and 7 as digits.',
+  '24\n\nAdd 1 to the number above. Reply with digits only.',
+  '【引用的回复】\n25\n\n【本次指令】\nDouble the quoted number. Reply with digits only.'
+])
+```
+
+### Installed mixed experiment
+
 For an M6-06 text-only experiment, use a dedicated project with a published
 native deployment, an external plugin, one independent execution slot for
 each and two grading slots. Use the installed executable, the smoke login

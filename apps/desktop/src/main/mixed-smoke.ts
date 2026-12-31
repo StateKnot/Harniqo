@@ -14,6 +14,8 @@ export function localSite(env: NodeJS.ProcessEnv) {
 }
 
 const summary='24\n\nRecheck 17 + 8. Reply with digits only.';
+const sitePrompt='Return the sum of 17 and 7 as digits.';
+const siteSummary='24\n\nAdd 1 to the number above. Reply with digits only.';
 const question='Double the quoted number. Reply with digits only.';
 const quotedInstruction='【引用的回复】\n25\n\n【本次指令】\n'+question;
 function offerHash(from:string,to:string,id:string) {
@@ -23,29 +25,50 @@ function connectionHash(from:string,to:string,id:string) {
   return createHash('sha256').update(JSON.stringify(['connect',from,to,id])).digest('hex');
 }
 
+// A live handoff always starts with the ID of an already accepted Run.
+// Pin a different operator confirmation to each action and site. The login
+// and normal project permissions still authorize every request.
+function siteHandoff(env:NodeJS.ProcessEnv,phase:string,from:string,to:string,source:{id:string;sha:string}) {
+  if(!['offer','accept','trace','followup','reopen'].includes(phase)) return false;
+  const {HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,
+    HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,HARNIQO_SMOKE_API_ORIGIN:api}=env;
+  const platform=URL.parse(login??''),identity=URL.parse(issuer??''),endpoint=URL.parse(api??'');
+  if(!platform || !identity || !endpoint || !client?.trim() || localSite(env) ||
+     !['http:','https:'].includes(platform.protocol) || platform.origin!==login ||
+     endpoint.protocol!=='https:' || endpoint.origin!==api || identity.protocol!=='https:' ||
+     identity.username || identity.password || identity.search || identity.hash ||
+     identity.hostname!==platform.hostname || endpoint.hostname!==platform.hostname) return false;
+  const pin=['site-handoff-v1',phase,login,issuer,client,api,from,to,source.id,sitePrompt,siteSummary,quotedInstruction];
+  return createHash('sha256').update(JSON.stringify(pin)).digest('hex')===source.sha;
+}
+
 // Each invocation has one privilege. Only a separately confirmed, pinned
 // experiment may start. Reading a report cannot publish or submit work.
 export function mixedDrill(env:NodeJS.ProcessEnv) {
   const value=env.HARNIQO_SMOKE_MIXED_DRILL;
   if(value===undefined) return;
-  const [phase,native,plugin,pluginId,...ref]=value.split(':');
+  const [mode,native,plugin,pluginId,...ref]=value.split(':');
+  const site=mode?.startsWith('site-')===true;
+  const phase=site?mode.slice(5):mode;
   const nativeId=env.HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID;
   const source=ref.length===2 && uuid.test(ref[0]!) && digest.test(ref[1]!) ? {id:ref[0]!,sha:ref[1]!} : undefined;
   const quotation=phase==='followup'||phase==='reopen';
   const handoff=phase==='connect' || phase==='offer' || phase==='accept' || phase==='trace'||quotation;
   if(env.HARNIQO_SMOKE!=='1' || env.HARNIQO_SMOKE_EXPECT_PACKAGED!=='1' ||
-    (!handoff && phase!=='save' && phase!=='start' && phase!=='read' && phase!=='audit') || (phase==='save'||phase==='offer'?ref.length!==0:!source) ||
+    (!handoff && phase!=='save' && phase!=='start' && phase!=='read' && phase!=='audit') ||
+    (!site && (phase==='save'||phase==='offer') ? ref.length!==0 : !source) ||
     !isHarness(native) || isPluginHarness(native) || !isPluginHarness(plugin) ||
     !nativeId || !uuid.test(nativeId) || !pluginId || !uuid.test(pluginId) || nativeId===pluginId ||
-    ((handoff||phase==='audit') && (!localSite(env) || native!=='openclaw' || plugin!=='plugin-langgraph')) ||
-    (handoff && source && source.sha!==(quotation
+    ((handoff||phase==='audit') && (native!=='openclaw' || plugin!=='plugin-langgraph' || (!site&&!localSite(env)))) ||
+    (site && (!source || !siteHandoff(env,phase,nativeId,pluginId,source))) ||
+    (!site && handoff && source && source.sha!==(quotation
       ? createHash('sha256').update(JSON.stringify([phase,nativeId,pluginId,source.id,quotedInstruction])).digest('hex')
       : (phase==='connect'?connectionHash:offerHash)(nativeId,pluginId,source.id))) ||
     Object.keys(env).some(k=>k.startsWith('HARNIQO_SMOKE_') &&
       (k.endsWith('_DRILL') && k!=='HARNIQO_SMOKE_MIXED_DRILL' ||
        k.startsWith('HARNIQO_SMOKE_HARNESS_') && k!=='HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID' ||
        k==='HARNIQO_SMOKE_WORKBENCH_EXPECT_DENIED'))) throw new SmokeFailure('HARNESS_SMOKE_CONFIGURATION_INVALID');
-  return {phase,nativeId,pluginId,source,targets:[
+  return {phase,site,nativeId,pluginId,source,targets:[
     {id:nativeId,harness:native,label:harnessLabel(native)},
     {id:pluginId,harness:plugin,label:harnessLabel(plugin)},
   ]};
@@ -350,7 +373,7 @@ async function exerciseHandoff({pluginId,nativeId,source}:Fixture,step:HandoffSt
     }
     return id;
   }
-  if(selected()!==(!source?nativeId:pluginId) || editor()?.value!=='') throw Error();
+  if(selected()!==(step==='SOURCE'||step==='QUOTE'?nativeId:pluginId) || editor()?.value!=='') throw Error();
   if(step==='FOLLOWUP'||step==='REOPEN') {
     if(step==='FOLLOWUP') {
       const first=await result(summary,'25');
@@ -412,7 +435,8 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
     const phase=fixture.phase;
     const check=async(step:HandoffStep,id=''):Promise<string>=>{
       try {
-        const args=JSON.stringify([fixture,step,id,prompt,summary,question,quotedInstruction]);
+        const args=JSON.stringify([fixture,step,id,fixture.site?sitePrompt:prompt,
+          fixture.site?siteSummary:summary,question,quotedInstruction]);
         const run=await window.webContents.executeJavaScript('('+exerciseHandoff.toString()+')(...'+args+')',true);
         if(!uuid.test(run)) throw Error();
         return run;
@@ -423,8 +447,9 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
       return {phase,...fixture.source};
     }
     if(phase==='offer') {
-      const id=await check('SOURCE');
+      const id=fixture.site?fixture.source!.id:await check('SOURCE');
       await check('QUOTE',id);
+      if(fixture.site) return {phase,id};
       return {phase,id,sha:offerHash(fixture.nativeId,fixture.pluginId,id)};
     }
     const id=fixture.source!.id;

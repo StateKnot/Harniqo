@@ -109,6 +109,40 @@ test('text handoff requires the disposable site and pins the source Run, draft a
   }
 });
 
+test('installed site handoffs require a completed Run and a separate site-bound confirmation for each phase',()=>{
+  const native=randomUUID(),plugin=randomUUID(),run=randomUUID();
+  const login='http://test.example:10050',issuer='https://test.example:10055/realms/test';
+  const client='test-desktop',api='https://test.example:10085';
+  const prompt='Return the sum of 17 and 7 as digits.';
+  const handoff='24\n\nAdd 1 to the number above. Reply with digits only.';
+  const quote='【引用的回复】\n25\n\n【本次指令】\nDouble the quoted number. Reply with digits only.';
+  const check=(value:string,extra={})=>mixedDrill({
+    HARNIQO_SMOKE:'1',HARNIQO_SMOKE_EXPECT_PACKAGED:'1',HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:native,
+    HARNIQO_SMOKE_LOGIN_ORIGIN:login,HARNIQO_SMOKE_LOGIN_ISSUER:issuer,HARNIQO_SMOKE_LOGIN_CLIENT_ID:client,
+    HARNIQO_SMOKE_API_ORIGIN:api,HARNIQO_SMOKE_MIXED_DRILL:value,...extra,
+  });
+  const command=(phase:string,endpoint=api)=>{
+    const sha=createHash('sha256').update(JSON.stringify(['site-handoff-v1',phase,login,issuer,client,endpoint,
+      native,plugin,run,prompt,handoff,quote])).digest('hex');
+    return ['site-'+phase,'openclaw','plugin-langgraph',plugin,run,sha].join(':');
+  };
+  for(const phase of ['offer','accept','trace','followup','reopen']) {
+    const cmd=command(phase);
+    assert.equal(check(cmd)?.phase,phase);
+    assert.equal(check(cmd)?.source?.id,run);
+    for(const bad of [cmd.replace(run,randomUUID()),cmd.replace(plugin,randomUUID()),cmd.replace('langgraph','unrelated'),
+      cmd.replace('openclaw','hermes'),cmd.replace('site-',''),cmd.split(':').slice(0,4).join(':'),
+      cmd.replace('site-'+phase,phase==='followup'?'site-reopen':'site-followup')]) assert.throws(()=>check(bad));
+    for(const extra of [{HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID:randomUUID()},{HARNIQO_SMOKE_LOGIN_CLIENT_ID:'other'},
+      {HARNIQO_SMOKE_LOGIN_ISSUER:issuer+'/other'},{HARNIQO_SMOKE_LOGIN_ORIGIN:login+'0'},
+      {HARNIQO_SMOKE_API_ORIGIN:'https://test.example:10084'},{HARNIQO_SMOKE_HARNESS_PROMPT:'different'},
+      {HARNIQO_SMOKE_EXPECT_PACKAGED:'0'},{HARNIQO_SMOKE_MODEL_DRILL:'other'}]) assert.throws(()=>check(cmd,extra));
+    for(const endpoint of ['http://test.example:10085',api+'/other','https://other.example:10085'])
+      assert.throws(()=>check(command(phase,endpoint),{HARNIQO_SMOKE_API_ORIGIN:endpoint}));
+  }
+  for(const phase of ['start','read','connect','audit','save','other']) assert.throws(()=>check(command(phase)));
+});
+
 test('only a pinned input submission can suggest a native picker directory', () => {
   const sha256 = 'a'.repeat(64);
   const env = { HARNIQO_SMOKE: '1', HARNIQO_SMOKE_HARNESS_DEPLOYMENT_ID: randomUUID(),
