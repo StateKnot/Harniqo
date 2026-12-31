@@ -1942,6 +1942,113 @@ test('experiment receipt recovery reads only the exact preview and respects defi
   assert.deepEqual(missing,{checked:true,result:{ok:false,error:'history_not_found'}});
 });
 
+test('file-backed trial checks the ordered Run inputs before reading its reply or grade',async()=>{
+  const experiment=experimentFixture(org,project,revision,run,[firstSession,otherSession,revision],[deployment,key,org]);
+  const {manifest}=experiment;
+  const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+  const frozen=[{filename:'题目.txt',size_bytes:3,sha256:hash('abc')},{filename:'notes.csv',size_bytes:4,sha256:hash('a,b\n')}];
+  const prompt='Read both inputs';
+  manifest.dataset.confidential=true;
+  for(const task of manifest.tasks) task.id=null;
+  Object.assign(manifest.tasks[0]!,{files:2,input_sha256:fixtureDigest([prompt,frozen]),version_id:otherSession,version_sha256:hash('program')});
+  for(const c of manifest.candidates) if(c.pin) {
+    c.accepts_files=true;
+    c.pin.capabilities.push('files');
+  }
+  manifest.draft.retry_undispatched=true;
+  manifest.budget.spend={revision_id:revision,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
+  const {sha256:_,...body}=manifest;
+  manifest.sha256=fixtureDigest(body);
+  const report=reportFixture(manifest);
+  const trial=report.progress.items[0]!;
+  const archive=archiveFixture(manifest,trial);
+  const document=JSON.stringify({...archive,trial_id:report.items[0]!.trial_id,output_sha256:hash('answer')});
+  const scope={organization_id:org,project_id:project};
+  const path='/v1/organizations/'+org+'/projects/'+project;
+  const detail=path+'/runs/'+run;
+  const files=frozen.map((file,i)=>({...file,file_object_id:i?key:revision,media_type:'application/octet-stream'}));
+  const listing={scope:{...scope},run_id:run,snapshot:{id:key,files}};
+  let canPublish=false,removed=false,status=200,actual=prompt;
+  const reads:string[]=[];
+  const client=new DesktopWorkbench(origin,'fixture-token',Date.now()+60000,async url=>{
+    const p=new URL(String(url)).pathname;
+    if(p==='/v1/handshakes') return Response.json({platform_id:org,platform_epoch:revision,
+      ...platformBuild,selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0']});
+    if(p==='/v1/workbench/evaluation-projects') return Response.json({items:[{...scope,can_submit:true,can_publish:canPublish}],next_cursor:null});
+    if(p===path+'/experiments/'+run) return Response.json(experiment);
+    if(p===path+'/experiments/'+run+'/report') return Response.json(report);
+    if(p===detail&&!canPublish&&new URL(String(url)).searchParams.has('include_prompt')) reads.push('prompt');
+    if(p===detail) return Response.json({...(removed?{history_removed:true}:{prompt:actual}),last_seq:1,events_pruned_through:0,run:{
+      id:run,scope,session_id:trial.session_id,revision:3,deployment_revision_id:revision,configuration_revision_id:revision,
+      input_snapshot_id:key,workspace_id:key,active_attempt_id:trial.attempt_id,state:'succeeded'}});
+    reads.push(p.split('/').at(-1)!);
+    if(p===detail+'/inputs') return status===200?Response.json(listing):Response.json({code:'NOT_FOUND'},{status});
+    if(p===detail+'/events') return Response.json({run_id:run,events:[
+      {run_id:run,seq:1,source:{run_id:run,type:'text.delta',payload:{text:'answer'}}}],next_after:1,has_more:false});
+    if(p===path+'/experiments/'+run+'/evidence/'+archive.verification.id) return Response.json({document,sha256:hash(document)});
+    throw Error('unexpected trial request');
+  },build);
+  const ref={projectId:project,id:run};
+  const drill={...ref,action:'trialRun',ordinal:1,runId:run,reportAsOf:report.usage.as_of};
+  async function sample() {
+    assert.equal((await client.dataset({action:'projects',cursor:null})).ok,true);
+    assert.deepEqual(await client.experiment({...ref,action:'read'}),{ok:true,experiment});
+    assert.deepEqual(await client.experiment({...ref,action:'report'}),{ok:true,report});
+  }
+  async function reject(error='trial_input_mismatch') {
+    assert.deepEqual(await client.experiment(drill),{ok:false,error});
+    assert.deepEqual(reads.splice(0),['inputs']);
+  }
+  try {
+    await sample();
+    const shared=await client.experiment(drill);
+    assert.ok(shared.ok&&'run' in shared&&shared.run.state==='succeeded');
+    assert.equal(shared.inputCheck,'restricted');
+    assert.deepEqual(shared.checkedGrades,[]);
+    assert.ok(!shared.run.prompt&&!shared.run.reply&&!shared.run.preview);
+    assert.deepEqual(reads,[]);
+    canPublish=true;
+    await sample();
+    const [a,b]=[files[0]!,files[1]!];
+    for(const pair of [[b,a],[a],[{...a,filename:'other.txt'},b],[a,{...b,size_bytes:5}],[a,{...b,sha256:hash('a,c\n')}]]) {
+      listing.snapshot.files=pair;
+      await reject();
+    }
+    listing.snapshot.files=[a,a];
+    await reject('invalid_workbench_response');
+    listing.snapshot.files=files;
+    listing.snapshot.id=revision;
+    await reject();
+    listing.snapshot.id=key;
+    listing.scope.project_id=otherSession;
+    await reject('invalid_workbench_response');
+    listing.scope.project_id=project;
+    listing.run_id=otherSession;
+    await reject('invalid_workbench_response');
+    listing.run_id=run;
+    actual=prompt+' ';
+    await reject();
+    actual=prompt;
+    status=404;
+    await reject('trial_input_unavailable');
+    status=503;
+    await reject('business_unavailable');
+    status=200;
+    const opened=await client.experiment(drill);
+    assert.ok(opened.ok&&'run' in opened&&opened.run.reply==='answer');
+    assert.deepEqual(opened.inputCheck,{files:frozen});
+    assert.deepEqual(opened.checkedGrades,['verification']);
+    assert.deepEqual(reads.splice(0),['inputs','events',archive.verification.id]);
+    removed=true;
+    const cleared=await client.experiment(drill);
+    assert.ok(cleared.ok&&'run' in cleared&&cleared.inputCheck==='removed'&&!cleared.run.reply);
+    assert.deepEqual(reads,[]);
+    removed=false;
+    status=403;
+    await reject('access_denied');
+  } finally {client.close();}
+});
+
 test('experiment creation requires an intact reviewed matrix and retries the original confirmation',async()=>{
   const roots=[firstSession,otherSession,revision];
   const ids=[deployment,key,org];

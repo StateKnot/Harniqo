@@ -54,6 +54,7 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     await click(next!.textContent!.trim());
     return;
   }
+  const ordersSha='0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97';
   if (step === 'IMPORT') {
     await wait(() => panel.textContent?.includes('项目还没有已发布的任务集。'));
     await click('载入 20 项示例');
@@ -64,7 +65,7 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
     const sample = JSON.parse(text.value);
     const task = sample.tasks[0];
     if (sample.license !== 'MIT' || task.id !== 'orders' || task.verifier.expected !== 'East=55,West=60'
-      || task.files[0].sha256 !== '0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97') throw new Error();
+      || task.files[0].sha256 !== ordersSha) throw new Error();
     task.prompt = '读取附件 orders.txt。仅统计 paid 订单的 amount，按地区求和。只回复一行，格式为 East=整数,West=整数。';
     set(text, JSON.stringify({ ...sample, name, confidential: true, tasks: [task] }));
     await click('校验并预览');
@@ -249,6 +250,12 @@ async function exercise({ targets, tag, source }: Fixture, step: Step, index: nu
   row.querySelector('button')!.click();
   const detail = await wait(() => all(row, 'summary').find(s => s.textContent === '指令与回复'));
   detail.click();
+  const inputs = detail.parentElement!.querySelector<HTMLDetailsElement>('.trial-input-check');
+  if (!inputs) throw new Error();
+  inputs.querySelector('summary')!.click();
+  const files = inputs.querySelectorAll('li');
+  if (!inputs.open || files.length !== 1 || files[0]!.querySelector('bdi')?.textContent !== 'orders.txt' ||
+    !files[0]!.textContent?.includes('89 字节') || files[0]!.querySelector('code')?.textContent !== ordersSha) throw new Error();
   const answer = detail.parentElement!.querySelectorAll('pre')[1]!.textContent!.trim();
   if (answer !== 'East=55,West=60') throw new Error();
   return { harness: pins[index].harness, answer, passed: true, delivered: true };

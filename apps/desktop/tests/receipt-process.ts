@@ -590,6 +590,20 @@ async function main() {
       ]);
       assert.ok(detail.ok && 'run' in detail,detail.ok?'trial':detail.error);
       assert.equal(detail.run.state,'cancelled');
+      if(experiment.reader) {
+        assert.equal(detail.inputCheck,'restricted');
+        assert.equal(detail.run.prompt,undefined);
+        assert.doesNotMatch(JSON.stringify(detail),/orders\.txt|East=|object_key/);
+      } else {
+        assert.ok(typeof detail.inputCheck==='object');
+        const {files}=detail.inputCheck;
+        assert.equal(files.length,1);
+        assert.equal(files[0]!.filename,'orders.txt');
+        assert.equal(files[0]!.sha256,'0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97');
+        assert.ok(detail.run.prompt);
+      }
+      console.log(JSON.stringify({scope:'M6-06 trial input',reader:experiment.reader,
+        checked:typeof detail.inputCheck==='object'?detail.inputCheck.files.length:detail.inputCheck}));
       assert.ok(bill.ok && 'usage' in bill,bill.ok?'usage':bill.error);
       assert.equal(bill.usage.items[0]!.run_id,runId);
       assert.equal(bill.usage.items[0]!.attempts[0]!.attempt_id,attemptId);

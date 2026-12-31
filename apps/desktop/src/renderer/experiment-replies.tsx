@@ -15,7 +15,14 @@ type Reply=({text:string;prompt:string}&Checks)|{error:string};
 export function ReplyChecks({inputCheck,checkedGrades}:Checks) {
   return <>
     {inputCheck==='matched'&&<p>指令与冻结任务一致</p>}
-    {inputCheck==='files_unavailable'&&<p>运行快照未包含文件清单，无法核对完整输入。</p>}
+    {typeof inputCheck==='object'&&<details className="trial-input-check">
+      <summary>指令和附件清单与冻结任务一致 · {inputCheck.files.length} 个文件</summary>
+      <p>按提交顺序核对文件名、字节数和 SHA-256。未下载文件正文。</p>
+      <ol>{inputCheck.files.map((file,i)=><li key={i}>
+        <bdi>{file.filename}</bdi> · {file.size_bytes} 字节
+        <code dir="ltr">{file.sha256}</code>
+      </li>)}</ol>
+    </details>}
     {checkedGrades.map(role=><p key={role}>
       {role==='verification'?'回复与主评分原件一致':'回复与附加评审原件一致'}
     </p>)}
@@ -23,7 +30,9 @@ export function ReplyChecks({inputCheck,checkedGrades}:Checks) {
 }
 
 export function replyError(code:string,fallback:Props['errorMessage']) {
-  if(code==='trial_input_mismatch') return '无法确认实际指令与冻结任务一致，已隐藏指令和回复。请刷新实验报告。';
+  if(code==='trial_input_restricted') return '本题含保密附件，仅项目维护者可核对指令、附件和回复。';
+  if(code==='trial_input_mismatch') return '指令或附件清单与冻结任务不符，已隐藏指令和回复。请刷新实验报告。';
+  if(code==='trial_input_unavailable') return '无法读取本次运行的附件清单，已隐藏指令和回复。请检查文件保留状态和任务集读取权限。';
   if(code==='verification_reply_mismatch') return '回复与主评分原件不一致，已隐藏该回复。请刷新实验报告。';
   if(code==='judge_reply_mismatch') return '回复与附加评审原件不一致，已隐藏该回复。请刷新实验报告。';
   return fallback(code);
@@ -66,7 +75,7 @@ function Replies({plan,report,projectId,task,repetition,denied,errorMessage,open
               reply={error:result.error};
             } else if('run' in result&&result.run.id===runId&&result.run.deploymentId===pin.deployment_id&&
                 result.run.state==='succeeded') {
-              reply=result.run.historyRemoved?{error:'history_not_found'}:
+              reply=result.run.historyRemoved?{error:'history_not_found'}:result.inputCheck==='restricted'?{error:'trial_input_restricted'}:
                 {text:result.run.reply??'',prompt:result.run.prompt??'',inputCheck:result.inputCheck,checkedGrades:result.checkedGrades};
             }
           } catch {reply={error:'business_unavailable'};}

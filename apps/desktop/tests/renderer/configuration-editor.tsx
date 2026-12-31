@@ -442,6 +442,8 @@ async function compareExperimentReplies() {
   const {manifest:plan}=experimentFixture(organizationId,projectId,crypto.randomUUID(),crypto.randomUUID(),ids(),ids());
   const report=reportFixture(plan);
   plan.tasks[0]!.id=null;
+  const files=[{filename:'题目.txt',size_bytes:3,sha256:'a'.repeat(64)},{filename:'notes.csv',size_bytes:4,sha256:'b'.repeat(64)}];
+  plan.tasks[1]!.files=files.length;
   plan.candidates[1]!.pin!.harness='plugin-pi';
   const calls:number[]=[];
   const wrong=crypto.randomUUID();
@@ -454,7 +456,7 @@ async function compareExperimentReplies() {
   }
   report.progress.items[3]!.judge={id:crypto.randomUUID(),state:'passed'};
   let release:(()=>void)|undefined;
-  let failure:'stale'|'wrong'|'offline'|'denied'|'removed'|'unmatched'|'input'|undefined;
+  let failure:'stale'|'wrong'|'offline'|'denied'|'removed'|'unmatched'|'input'|'unavailable'|'restricted'|undefined;
   let revoked=false,opened=0;
   const reader:DesktopInterface['experiment']=async req=>{
     if(req.action!=='trialRun'||req.projectId!==projectId||req.id!==report.progress.experiment_id||
@@ -467,10 +469,11 @@ async function compareExperimentReplies() {
       if(failure==='stale') return {ok:false,error:'cursor_expired'};
       if(failure==='unmatched') return {ok:false,error:'judge_reply_mismatch'};
       if(failure==='input') return {ok:false,error:'trial_input_mismatch'};
+      if(failure==='unavailable') return {ok:false,error:'trial_input_unavailable'};
       if(failure==='offline') throw Error('offline');
     }
     const candidate=report.items[req.ordinal-1]!.candidate;
-    return {ok:true,inputCheck:req.ordinal===11?'files_unavailable':'matched',
+    return {ok:true,inputCheck:req.ordinal===11?{files}:req.ordinal===4&&failure==='restricted'?'restricted':'matched',
       checkedGrades:req.ordinal===4?['verification','judge']:req.ordinal===1?['verification']:[],
       run:{id:req.runId,deploymentId:failure==='wrong'&&candidate===2?wrong:plan.candidates[candidate-1]!.deployment_id,
       state:'succeeded',reply:'回复正文-'+req.ordinal+'!',prompt:'原始指令-'+req.ordinal+'!',
@@ -505,7 +508,14 @@ async function compareExperimentReplies() {
     await until('repetition changes without retaining replies',()=>!!release&&!textIncludes('回复正文-'));
     change(0,'2');
     await until('other task same repetition',()=>textIncludes('回复正文-11!')&&textIncludes('等待评分'));
-    if(textIncludes('指令与冻结任务一致')||!textIncludes('无法核对完整输入')) throw Error('file input was not checked');
+    const check=root.querySelector<HTMLDetailsElement>('[data-ordinal="11"] .trial-input-check');
+    if(textIncludes('指令与冻结任务一致')||!check||check.open||!check.querySelector('summary')?.textContent?.includes('一致 · 2 个文件'))
+      throw Error('file input was not checked');
+    check.querySelector('summary')!.click();
+    const entries=check.querySelectorAll('li');
+    if(!check.open||entries.length!==files.length||files.some((file,i)=>
+        entries[i]?.querySelector('bdi')?.textContent!==file.filename||!entries[i]?.textContent?.includes(file.size_bytes+' 字节')||
+        entries[i]?.querySelector('code')?.textContent!==file.sha256)) throw Error('wrong attachment order or metadata');
     release!();
     await new Promise(resolve=>setTimeout(resolve,30));
     if(textIncludes('回复正文-2!')||textIncludes('原始指令-2!')||textIncludes('原件一致')||calls.join()!=='1,4,2,11')
@@ -528,7 +538,13 @@ async function compareExperimentReplies() {
     failure='input';render(6);
     await until('input mismatch hides only its own instruction and reply',()=>textIncludes('已隐藏指令和回复')&&
       !textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!')&&textIncludes('回复正文-1!'));
-    failure='denied';render(7);
+    failure='unavailable';render(7);
+    await until('unavailable file list hides only its own answer',()=>textIncludes('无法读取本次运行的附件清单')&&
+      !textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!')&&textIncludes('回复正文-1!')&&!textIncludes('notes.csv'));
+    failure='restricted';render(8);
+    await until('confidential input leaves the report visible',()=>textIncludes('本题含保密附件')&&
+      !textIncludes('回复正文-4!')&&!textIncludes('原始指令-4!')&&textIncludes('回复正文-1!'));
+    failure='denied';render(9);
     await until('no answer after losing access',()=>revoked&&!textIncludes('回复正文-')&&!textIncludes('原始指令-'));
   } finally {view.unmount();Object.assign(api,{experiment:saved});}
 }
@@ -4079,6 +4095,7 @@ async function configureDatasets() {
   experiment.manifest.tasks[0]!.verifier='code';
   experiment.manifest.budget.spend={revision_id:runtimeId,currency:'USD',remaining:'200',per_run_hold:'1',planned_hold:'150',per_verification_hold:'0.25',verification_count:120};
   let staleBill=false,staleRun=false,withRepetitions=false,invalidUsagePage=false;
+  let inputCheck:import('../../src/shared/interface').TrialExecution['inputCheck']='matched';
   let reportRequests=0;
   let costRequests=0;
   let reportError:'business_unavailable'|'history_not_found'|undefined;
@@ -4267,7 +4284,7 @@ async function configureDatasets() {
       }
       if(action.action==='trialRun'&&(staleRun||action.reportAsOf!==reportFixture(experiment.manifest).usage.as_of))
         return {ok:false,error:'cursor_expired'};
-      if(action.action==='trialRun') return {ok:true,inputCheck:'matched',checkedGrades:['verification'],run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
+      if(action.action==='trialRun') return {ok:true,inputCheck,checkedGrades:['verification'],run:{id:action.runId,deploymentId,state:'succeeded',prompt:'报告样本指令',reply:'报告样本回复'}};
       if(action.action==='usage') {
         if(invalidUsagePage&&action.after===30) return {ok:false,error:'invalid_workbench_response'};
         if(staleBill && action.reportAsOf===reportFixture(experiment.manifest).usage.as_of) return {ok:false,error:'cursor_expired'};
@@ -5074,10 +5091,16 @@ async function configureDatasets() {
   exportError=undefined;
   click('导出清单与报告');
   await until('saved report snapshot',()=>textIncludes('清单与报告已保存。'));
+  inputCheck={files:[{filename:'orders.txt',size_bytes:89,sha256:'c'.repeat(64)}]};
   click('查看试验 1');
   await until('trial record',()=>textIncludes('报告样本回复') && textIncludes('执行时间线与原始日志')
     && textIncludes('首次已确认未下发') && textIncludes('当前费用')
     && textIncludes('执行来源与轨迹') && textIncludes('输入 SHA-256') && textIncludes('Harbor') && textIncludes('ATIF'));
+  const attachment=root.querySelector<HTMLDetailsElement>('.report-detail .trial-input-check')!;
+  attachment.closest('details:not(.trial-input-check)')!.querySelector('summary')!.click();
+  attachment.querySelector('summary')!.click();
+  if(!attachment.open||!attachment.textContent?.includes('orders.txt · 89 字节')||
+      attachment.querySelector('code')?.textContent!=='c'.repeat(64)) throw Error('trial detail lost the checked attachment');
   root.querySelector<HTMLElement>('.report-detail .run-usage summary')!.click();
   const usageText=()=>root.querySelector('.report-detail .run-usage')?.textContent??'';
   await until('retry model drift visible',()=>usageText().includes('计划模型 · model-a')&&
@@ -5098,7 +5121,14 @@ async function configureDatasets() {
   click('导出脱敏轨迹');
   await until('saved selected trace',()=>textIncludes('脱敏轨迹已保存。'));
   click('收起试验 1');
-  await until('close first trial',()=>!textIncludes('报告样本回复'));
+  await until('close first trial',()=>!textIncludes('报告样本回复')&&!root.querySelector('.trial-input-check'));
+  inputCheck='restricted';
+  click('查看试验 1');
+  await until('restricted trial retains the bill only',()=>textIncludes('本题含保密附件')&&textIncludes('当前费用')&&
+    !textIncludes('报告样本回复')&&!textIncludes('报告样本指令')&&!root.querySelector('.trial-input-check'));
+  click('收起试验 1');
+  await until('close restricted trial',()=>!textIncludes('本题含保密附件'));
+  inputCheck='matched';
   staleBill=true;
   click('查看试验 1');
   await until('drift hides the bill without hiding the original run',()=>textIncludes('已隐藏费用明细')

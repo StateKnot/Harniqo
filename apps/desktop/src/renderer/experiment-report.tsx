@@ -119,11 +119,11 @@ function Execution({row,report,opts}:{row:ReportTrial;report:ExperimentReport;op
     {!error&&!run&&<p role="status">正在读取运行记录…</p>}
     {execution&&run&&<>
       <p>当前运行 · {states[run.state]} {run.recovery?.category} {run.message}</p>
-      <details><summary>指令与回复</summary>
+      {execution.inputCheck==='restricted'?<p>{replyError('trial_input_restricted',errorMessage)}</p>:<details><summary>指令与回复</summary>
         <pre>{run.prompt??'未记录指令'}</pre>
         <ReplyChecks inputCheck={execution.inputCheck} checkedGrades={execution.checkedGrades}/>
         <pre>{(run.reply??run.preview)||'暂无文本回复'}</pre>
-      </details>
+      </details>}
       <RunTimeline run={run} labels={states}/>
       <ExportFile report={report} row={row} opts={opts}/>
       <RunActivity run={run}/>
@@ -185,7 +185,7 @@ function Detail({row,report,opts}:{row:ReportTrial;report:ExperimentReport;opts:
       <GradeChecks grade={v} judge={i===1||task.verifier==='judge'}/>
       <VerificationFile id={report.progress.experiment_id} projectId={projectId} ordinal={row.ordinal} grade={v} denied={denied}/>
     </div>)}
-    {status.run_id&&<Execution row={row} report={report} opts={opts}/>}
+    {status.run_id&&<Execution key={status.run_id+report.usage.as_of} row={row} report={report} opts={opts}/>}
   </section>;
 }
 // Count only valid primary judgments, then show every repetition for context.

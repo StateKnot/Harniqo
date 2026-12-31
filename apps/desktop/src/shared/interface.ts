@@ -59,7 +59,7 @@ export type ExperimentAction =
   | {action:'confirm';projectId:string;sha256:string};
 export type TrialExecution={
   run:HarnessRun;
-  inputCheck:'matched'|'files_unavailable'|'removed';
+  inputCheck:'matched'|'removed'|'restricted'|{files:{filename:string;size_bytes:number;sha256:string}[]};
   checkedGrades:('verification'|'judge')[];
 };
 export type ExperimentResult =

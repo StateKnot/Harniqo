@@ -431,16 +431,6 @@ function parseAdmission(raw: Record<string, unknown>, deploymentId: string): Dep
   return { id: deploymentId, mode, revision, canManage: raw.can_manage, ...connectionFlag(raw) };
 }
 
-function checkTrialInput(task:ExperimentManifest['tasks'][number],run:HarnessRun):TrialExecution['inputCheck'] {
-  if(run.historyRemoved) return 'removed';
-  if(run.prompt===undefined) throw new WorkbenchError('trial_input_mismatch');
-  // Run snapshots contain the prompt but no file descriptors. Never
-  // substitute an empty file list for a file-bearing task.
-  if(task.files) return 'files_unavailable';
-  if(manifestHash([run.prompt,[]])!==task.input_sha256) throw new WorkbenchError('trial_input_mismatch');
-  return 'matched';
-}
-
 // A live run can advance after sampling. A terminal result cannot change,
 // and a newly issued Attempt belongs to a newer report.
 function matchesTrialRun(report:ExperimentReport,ordinal:number,run:HarnessRun,raw:Record<string,unknown>) {
@@ -2458,6 +2448,26 @@ export class DesktopWorkbench {
     return trace;
   }
 
+  private async checkTrialInput(scope:EvaluationProject,task:ExperimentManifest['tasks'][number],
+    run:HarnessRun):Promise<TrialExecution['inputCheck']> {
+    if(run.historyRemoved) return 'removed';
+    if(run.prompt===undefined) throw new WorkbenchError('trial_input_mismatch');
+    if(!task.files) {
+      if(manifestHash([run.prompt,[]])!==task.input_sha256) throw new WorkbenchError('trial_input_mismatch');
+      return 'matched';
+    }
+    const snapshot=await this.readInputSnapshot(projectPath(scope),run.id).catch(error=>{
+      if(error instanceof WorkbenchError&&error.message==='history_not_found') throw new WorkbenchError('trial_input_unavailable');
+      throw error;
+    });
+    // Match the dataset digest in submission order. Storage IDs are unique to
+    // each copy and must never be substituted for the frozen content hashes.
+    const files=snapshot.files.map(({name:filename,sizeBytes:size_bytes,sha256})=>({filename,size_bytes,sha256}));
+    if(snapshot.id!==run.identity?.inputSnapshotId||files.length!==task.files||
+       manifestHash([run.prompt,files])!==task.input_sha256) throw new WorkbenchError('trial_input_mismatch');
+    return {files};
+  }
+
   private async readGrade(scope:EvaluationProject,plan:ReviewedExperiment,
     trial:ExperimentProgress['items'][number]|undefined,ordinal:number,verificationId:string) {
     const invalid=()=>new WorkbenchError('invalid_workbench_input');
@@ -2703,16 +2713,20 @@ export class DesktopWorkbench {
           } finally {this.downloading=false;}
         }
         if(request.action==='trialRun') {
-          const {runId,ordinal}=request;
+          const {runId,ordinal,id}=request;
           if(typeof ordinal!=='number'||!Number.isInteger(ordinal)||typeof runId!=='string'||!uuid.test(runId)) throw invalid();
-          const sampled=this.exportableReports.get(request.id);
+          const sampled=this.exportableReports.get(id);
           if(!sampled||sampled.usage.as_of!==request.reportAsOf||sampled.progress.sha256!==plan.sha256)
             throw new WorkbenchError('cursor_expired');
           const trial=sampled.progress.items[ordinal-1];
           const pin=plan.candidates[Math.floor(((ordinal-1)%plan.width)/plan.repetitions)]?.pin;
           if(!pin || !isHarness(pin.harness) || !trial?.session_id || trial.run_id!==runId) throw invalid();
+          const task=plan.tasks[Math.floor((ordinal-1)/plan.width)]!;
+          // Shared reports grant accounting access even when the confidential
+          // dataset's attachments are available only to maintainers.
+          const restricted=task.files>0&&task.id===null&&!scope.can_publish;
           const url=projectPath(scope)+'/runs/'+runId;
-          const snapshot=await this.request(url+'?include_prompt=true',200);
+          const snapshot=await this.request(restricted?url:url+'?include_prompt=true',200);
           const raw=object(snapshot.run);
           // Legacy dedicated targets expose their revision but can omit the managed configuration hash.
           if(raw.configuration_revision_id!==pin.configuration_revision_id ||
@@ -2725,9 +2739,15 @@ export class DesktopWorkbench {
           const location={target,deploymentRevisionId:pin.deployment_revision_id};
           const run=this.snapshotRun(runId,location,snapshot);
           if(!matchesTrialRun(sampled,ordinal,run,raw)) throw new WorkbenchError('cursor_expired');
-          const inputCheck=checkTrialInput(plan.tasks[Math.floor((ordinal-1)/plan.width)]!,run);
+          const current=()=>{
+            if(this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
+            if(this.exportableReports.get(id)!==sampled||this.reviewedExperiments.get(id)!==plan)
+              throw new WorkbenchError('cursor_expired');
+          };
+          const inputCheck:TrialExecution['inputCheck']=restricted&&!run.historyRemoved?'restricted':await this.checkTrialInput(scope,task,run);
+          current();
           const checkedGrades:TrialExecution['checkedGrades']=[];
-          if(run.state==='succeeded'&&!run.historyRemoved) {
+          if(run.state==='succeeded'&&!run.historyRemoved&&!restricted) {
             const last=configurationNumber(snapshot.last_seq,1);
             const reply=await this.readReply(url,runId,last,run.revision!,location);
             // Bind the reconstructed event stream to the exact bytes graded for
@@ -2743,12 +2763,11 @@ export class DesktopWorkbench {
             }
             run.revision=reply.revision;
             run.reply=reply.text;
+            current();
           }
-          if(this.evaluationScopes.get(scope.project_id)!==scope) throw bad();
-          if(this.exportableReports.get(request.id)!==sampled||this.reviewedExperiments.get(request.id)!==plan)
-            throw new WorkbenchError('cursor_expired');
           this.rememberRun(runId,target,pin.deployment_revision_id);
-          return {run,inputCheck,checkedGrades};
+          const visible=inputCheck==='restricted'?{id:run.id,deploymentId:run.deploymentId,state:run.state,revision:run.revision!}:run;
+          return {run:visible,inputCheck,checkedGrades};
         }
         if(request.action==='evidence'||request.action==='exportEvidence') {
           const {ordinal,verificationId}=request;
@@ -3848,17 +3867,22 @@ export class DesktopWorkbench {
     return this.result(async()=>({files:await this.loadInputs(runId)}));
   }
 
-  private async loadInputs(runId:unknown):Promise<HarnessInput[]> {
-    const location=typeof runId==='string' && uuid.test(runId) ? this.runs.get(runId) : undefined;
-    if(!location) throw new WorkbenchError('invalid_workbench_input');
-    const path=projectPath(location.target);
+  private async readInputSnapshot(path:string,runId:string) {
     const data=await this.request(`${path}/runs/${runId}/inputs`,200);
     if(!validRunInputs(data) || data.run_id!==runId || projectPath(data.scope)!==path)
       throw new WorkbenchError('invalid_workbench_response');
     const snapshot=data.snapshot;
-    return branchFiles(snapshot).map((file,i)=>({
-      ...file,runId:data.run_id,snapshotId:snapshot.id,sha256:snapshot.files[i]!.sha256,mediaType:snapshot.files[i]!.media_type,
+    const files=branchFiles(snapshot).map((file,i)=>({
+      ...file,runId,snapshotId:snapshot.id,sha256:snapshot.files[i]!.sha256,mediaType:snapshot.files[i]!.media_type,
     }));
+    return {id:snapshot.id,files};
+  }
+
+  private async loadInputs(runId:unknown):Promise<HarnessInput[]> {
+    if(typeof runId!=='string'||!uuid.test(runId)) throw new WorkbenchError('invalid_workbench_input');
+    const location=this.runs.get(runId);
+    if(!location) throw new WorkbenchError('invalid_workbench_input');
+    return (await this.readInputSnapshot(projectPath(location.target),runId)).files;
   }
 
   // Resolve again at the user gesture. The renderer can select a known file,

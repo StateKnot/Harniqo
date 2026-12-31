@@ -353,6 +353,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .reply-columns strong[data-result=task_failed] {background:#ffede1;color:#89380d;}
 .reply-columns details {max-width:100%;margin:4px 0;}
 .reply-columns summary {cursor:pointer;color:#1f5149;}
+.trial-input-check {min-width:0;max-width:100%;overflow-wrap:anywhere;}
+.trial-input-check summary {cursor:pointer;color:#1f5149;}
+.trial-input-check ol {padding-inline-start:1.5em;}
+.trial-input-check code {display:block;font-size:.85em;color:#465668;margin:3px 0 8px;}
 .reply-columns pre {white-space:pre-wrap;width:100%;overflow-wrap:anywhere;max-height:20rem;overflow:auto;padding:12px;background:#f4f7f6;box-sizing:border-box;}
 .workbench .reply-columns button {margin-top:auto;white-space:normal;}
 .report-times {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));}
