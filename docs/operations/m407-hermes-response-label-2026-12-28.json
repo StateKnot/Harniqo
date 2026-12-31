@@ -1,0 +1,158 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-03",
+    "M5-03",
+    "M5-04"
+  ],
+  "cases": [
+    "AC-05",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "archive_sha256": "73bdebfaa5b1b520d96508f9802d9126ec29286388c07755729582f3b4ecda6e",
+    "entrypoint_sha256": "66dd2eaad09da77b3cfacbbe363ae4fc12a33ee22852e99f33e17f10bb35c06f",
+    "transport_sha256": "66189c25dbaac80142543489a5ee0f31fd02739b2fba729d03452c62832870cb",
+    "dockerfile_sha256": "0e982b227eb66358c4f2885ccc4d4cd8421c95f9f7206fe0f63268dcf0e38733",
+    "build_source": "238f67bec4a43d9892a908afe4ba607d861b8d0e",
+    "build": "Designated native Ubuntu amd64 host, frozen offline wheelhouse, pinned uv wheel and Python base. Rechecked archive checksum and recipe hashes. 18 model-lock tests including synchronous and asynchronous httpx passed in both the existing and newly built images with networking disabled. No stable release."
+  },
+  "baseline": {
+    "source": "af4c72a690932db7330eb2770bc0ed56cfe0a526",
+    "image": "sha256:aa17762d08f1acfa86575ca8f4d979c1e1fc07bc6af3b89f50c09175f6a5c3fb",
+    "field_check_sha256": "161e8e63e6373ca1b00dbb82ec781dcb2c386a903b472d1950801418a216d9a7",
+    "result": "Isolated dedicated Hermes Run. On a completed native response the retained runtime.model was empty and usage.runtime was absent. A diagnostic adapter observed field presence only after identity checks. The top-level requested model was never accepted as evidence."
+  },
+  "scope": "Report the validated JSON or SSE response label for the same sealed attempt. A gateway label may represent a routing group. Neither writer proof nor underlying inference identity is derived from the receipt.",
+  "source": "52897eea4d7d7fe9f652c1c8d95c4f819ef63d0f",
+  "regressions": {
+    "macos_arm64": {
+      "node": "24.22.1",
+      "passed": 165,
+      "skipped": 0,
+      "scope": "Hermes adapter, four connectors, file lifecycle and recovery, runtime matrix, model guards and provisioning",
+      "control_plane_typecheck": true,
+      "release_pins": true
+    },
+    "ubuntu_amd64": {
+      "python_in_pinned_image": 18
+    }
+  },
+  "controlled": {
+    "environment": "Dedicated Hermes container on the designated host, isolated PostgreSQL, object storage, HTTPS API, worker, mTLS and test identities. Synthetic upstream response labels.",
+    "submit_without_access_http": 403,
+    "same_idempotency_key_same_run": true,
+    "attempts_per_run": [
+      1,
+      1
+    ],
+    "states": [
+      "succeeded",
+      "failed"
+    ],
+    "history_and_contiguous_events": [
+      8,
+      6
+    ],
+    "usage": [
+      {
+        "source": "hermes_admission_usage",
+        "response_label": "qwen3.8-flash",
+        "native_counts": true
+      },
+      {
+        "source": "unavailable",
+        "response_label": null,
+        "native_counts": false
+      }
+    ],
+    "rejected_turn": {
+      "recovery": "model_mismatch",
+      "reply_exposed": false
+    },
+    "writer_proof_with_matching_model": [
+      0,
+      0
+    ],
+    "cleaned_up": true,
+    "private_sha256": {
+      "checks": "9a55dc7f4e25aad09776a71cb89bde3e74819287b38a5278a458811ce83c6144",
+      "upstream": "f0b04c003bb6ea907ec0c0970162383f8b4e60a987226cd8c27af934fdf2a3c5",
+      "driver_log": "b56440956fa33c34992640b818644b8000c31a679998c57c12004bb2da3fa74e",
+      "driver": "0d4da19d1654b6b2c50745e9725675ae13fda27efda1629ad20df7addc614328",
+      "generator": "e9fdf08c54b115b95e7d0a44d39043dc4b8707bca607c083401b8434082f4437",
+      "provider": "1a6fbad927b62d0414b902fa0ab341c8fd8c030cc24aab282a271f5c50bdb0cc"
+    }
+  },
+  "agentos": {
+    "environment": "Same pinned Hermes candidate and isolated workbench. The designated AgentOS instance handled two real requests through the temporary test relay. Only the user's approved profile was used. No permanent service changes.",
+    "requested_route": "qwen3.8-flash-group",
+    "reported_label": [
+      "qwen3.8-flash-group",
+      "qwen3.8-flash-group"
+    ],
+    "http_status": [
+      200,
+      200
+    ],
+    "submit_without_access_http": 403,
+    "same_idempotency_key_same_run": true,
+    "attempts_per_run": [
+      1,
+      1
+    ],
+    "upstream_calls_per_turn": [
+      1,
+      1
+    ],
+    "states": [
+      "succeeded",
+      "succeeded"
+    ],
+    "same_workbench_session": true,
+    "exact_random_code_replies": [
+      true,
+      true
+    ],
+    "code_repeated_in_followup_prompt": false,
+    "history_and_contiguous_events": [
+      10,
+      10
+    ],
+    "usage_source": "hermes_admission_usage",
+    "matching_usage_rows_per_run": [
+      1,
+      1
+    ],
+    "native_counts": [
+      true,
+      true
+    ],
+    "writer_proof_with_matching_model": [
+      0,
+      0
+    ],
+    "underlying_model_verified": false,
+    "cleaned_up": true,
+    "private_sha256": {
+      "checks": "572d28590466c7ec783a1a97c179e09ec2e9d2fceefb9eb114413c669953f594",
+      "upstream": "86ba1a094c9feb73f879ce4add5ac965c01dafd01d9d949e1a4a42d642207d5a",
+      "driver_log": "8551f19c1af57c12de5c18f528be46a4d17ee9e8748b4659ef502837f412b636",
+      "driver": "bd64c2671b557271dcebc43b975f3d975170a92a6f1e56d31b57e15a9986d6b0",
+      "generator": "294c38c2195cfacab7ec65c563c7dfa9df7f6dcca1f604d103ab7d34d5685a84",
+      "launcher": "b1fd9f5f6da4f56a04d79030c9798793eaecd231884863b413f335771d4ea9a7",
+      "relay": "8f48a98db84ca98f516bd1242efa538180617ddc3b35b21bba09829b93698580"
+    }
+  },
+  "limits": [
+    "The group label does not independently identify the inference backend or prove provider billing. No measured costs were inferred.",
+    "This covers the isolated workbench API and its recorded history. The installed client, persistent site, managed VM and three stable runtimes still require qualification. No tool task or output artifact in these four turns.",
+    "No promotion of M4-07 or M5-06. Octop's AC-16 remains separate."
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "task": "M5-06",
+  "date": "2026-12-27",
+  "status": "IN_PROGRESS",
+  "source": "206d935b07a8af7512d6ea907ecbd817dc3c4528",
+  "environment": "macOS arm64, Node 24.22.1, local TypeScript, hidden Electron with temporary user data. Controlled API, no installed client or remote models.",
+  "before": "Comparison progress accepted waiting_approval without an attempt, allowing navigation to match by run alone. The negative test reproduced the issue.",
+  "change": "Require an attempt for both pending interaction states. Display the frozen comparison position and name only for the matching run, attempt and interaction type reached via candidate navigation.",
+  "results": [
+    "Desktop main, tests and renderer type checks passed. 55 workbench tests passed with loopback enabled including both incomplete waiting states. The first sandboxed run failed only the MCP consent loopback test.",
+    "In Electron, two same-name file cards shared a run and differed by attempt. Only the matching attempt showed the candidate and received the deny command with the requested ID and digest. Verified the refreshed card, return focus, question lookup across pages without mixing approval context and draft preservation.",
+    "The first renderer assertion retained a removed card. The second used a shared CSS class for two sections. Revised assertions query the live approval region and returned state. The next run passed comparison and later timed out on an unrelated login field focus check. An unchanged rerun passed the complete renderer regression. Existing Vite chunk size warning.",
+    "Source inventory passed. No installation or deployment."
+  ],
+  "open": [
+    "M1-03 identity-only sign-out field focus timed out once. No claim of a fix from rerun.",
+    "M5-06 installed three-way real comparison including human decisions, original events, artifacts, metering, selection and export."
+  ],
+  "private_log_sha256": {
+    "red": "e269c634ec4329866a75a6f8e17133bcd1d5d2b51e0b31c0ca7e0f869f7dd4a3",
+    "main": "7c91975f21774245a5959c7be558d19077ac6199b803d225e6bb5356aedf2902",
+    "main-loopback": "310928f2faca9456269005f39123ea6995e51d11c23338278b2d600e2f8d0288",
+    "render": "bf394468c3c350c02c829c2b840e753445446b12994c47f2bb4682905c4f95f6",
+    "render-final": "d604453ab1ae5eaa02bc6bd83bcf7ff9268c41655a53b54ea6633e7faf1e0856",
+    "render-verified": "6f6a03f8650fe5f5dff588cb183438ace5675ad3c5f9ae84e279c449e978ab0d",
+    "render-recheck": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "source": "6c159f1acaa723f1007b908040727c16b25d48e4df5d3ddfb8725d63bc1cefdc"
+  }
+}

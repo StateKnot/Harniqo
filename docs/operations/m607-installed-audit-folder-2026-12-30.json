@@ -1,0 +1,164 @@
+{
+  "date_utc": "2026-12-30",
+  "tasks": {
+    "M5-05": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS",
+    "M8-02": "TODO"
+  },
+  "qualification_passed": false,
+  "source": "afee03bf7f2d2b95d73278bc75ebb0628396500a",
+  "scope": "Export the graded experiment and read its complete folder in a separate installed, signed-out client. Local consistency checks do not authenticate an issuer.",
+  "local": {
+    "platform": "macOS arm64, Node 24.22.1",
+    "typechecks": [
+      "control plane",
+      "desktop main",
+      "renderer",
+      "tests"
+    ],
+    "desktop": {
+      "passed": 252,
+      "failed": 0,
+      "skipped": 0
+    },
+    "behavior": [
+      "Complete folder matches individual files. Missing, misnamed, symlinked or foreign-trial evidence rejected.",
+      "Ordinary file selection still permits a report with no optional evidence.",
+      "Electron UI covers folder selection, partial folder refusal, cancellation of the file dialog, billing errors and offline inspection."
+    ],
+    "testsBeforeChange": "No directory reader. Existing export UI directed the user to select all JSON files by hand. The new assertion on the export action failed before the change.",
+    "firstRendererAttempt": "An earlier review-retention assertion timed out once before reaching the new UI case. The next run reached the expected failure and the complete affected suite passed after implementation.",
+    "volume": {
+      "source": "apps/desktop/scripts/prepare-audit-test.mjs",
+      "synthetic": true,
+      "trialRows": 180,
+      "pairedGrades": 180,
+      "ledger": true,
+      "finalReplyDigestMatched": true,
+      "realTrialRuns": 0
+    },
+    "contracts": {
+      "status": "passed",
+      "definitions": 249,
+      "operations": 127,
+      "fixtures": {
+        "valid": 303,
+        "invalid": 352
+      },
+      "lifecycleTransitionCases": 15,
+      "scaleCheckerTests": 15
+    },
+    "mixedDatabase": {
+      "platform": "Disposable PostgreSQL, authorized HTTPS loopback routes and a separate desktop test process on macOS arm64. Controlled adapters and model replies.",
+      "before": "The client rejected plugin IDs in the experiment export. After the exchange schema change the server still returned other for plugin-mixed-test in the comparison report.",
+      "migration": "150-plugin-report-identity.sql",
+      "passed": [
+        "The exported ledger reopens with openclaw and plugin-mixed-test in order and matching grade IDs and reply digests.",
+        "The comparison reporting endpoint rejects an unrelated principal. The issued JSON retains both IDs and matches the stored export digest and author."
+      ],
+      "compatibility": "ExportHarnessId keeps the historical other value readable. No prior export has been rewritten."
+    },
+    "gtk": {
+      "environment": "Disposable Debian 12 arm64 GTK 3 / Xvfb with no project or user directories mounted",
+      "before": "Timeout waiting for response from Recent",
+      "after": "Accept on both sample folders. Each selected path checked against its intended destination."
+    }
+  },
+  "installed": {
+    "job": "https://github.com/StateKnot/Harniqo/actions/runs/52847266733/job/163595707617",
+    "workflow": "desktop.yml / workflow_dispatch / ubuntu_mixed",
+    "platform": "Ubuntu 24.04 x64, Xvfb, test-signed DEB on a disposable runner",
+    "artifact": {
+      "id": 18279974783,
+      "name": "desktop-linux-x64-afee03bf7f2d2b95d73278bc75ebb0628396500a",
+      "digest": "sha256:4a86bbc63d2f46cf5c2750d00b6c27568c6ac7077b5727449c35d4b725dee6a8",
+      "created_at": "2026-12-30T22:01:51Z"
+    },
+    "receipt": {
+      "revision": "afee03bf7f2d2b95d73278bc75ebb0628396500a",
+      "installerSha256": "c6048b5bef1c3a03b5f42496ee8b6024ea03ea1f9479c8c60b7bd9704593d55d",
+      "asarSha256": "abdf02c30027f0e3269b2e780c099b07c125a1eed70d5d36bfd18650567382a4",
+      "phases": [
+        "save",
+        "shortage",
+        "start",
+        "audit",
+        "offline"
+      ],
+      "commands": 1,
+      "archives": 2,
+      "archiveReadsPerGrade": 4,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 1
+      },
+      "offline": {
+        "files": 3,
+        "matched": 2,
+        "freshProfile": true
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        1
+      ],
+      "passed": [
+        false,
+        true
+      ],
+      "compared": true
+    },
+    "verification": [
+      "Real OpenClaw and LangGraph programs, controlled model responses 24 and 25. Separate objective grades 0 and 1.",
+      "The signed-in app exported one audit and two grade files using the native GTK folder chooser.",
+      "A new profile without platform login settings selected the export directory through GTK. Checked both visible verdicts, grading IDs, original file SHA-256 values, reply digests and plan digest.",
+      "One experiment command. Four online archive reads per grade: comparison, trial details, manual evidence and export. No additional archive read on local reopen.",
+      "The final installed drill used the GTK accept button. The installation test also rejected a modified DEB and a modified InRelease, and purged the disposable installation."
+    ],
+    "controlledModel": true,
+    "realModel": false,
+    "gradingVmVerified": false,
+    "prior": [
+      {
+        "source": "6746268684ccefc7691622ea69f58df6c22c5ab1",
+        "job": "https://github.com/StateKnot/Harniqo/actions/runs/52841829942/job/163577171222",
+        "result": "failed",
+        "observed": "HARNESS_MIXED_EXPORT_0 after the native save picker. Reproduced invalid_workbench_response in an isolated desktop process with a plugin candidate."
+      },
+      {
+        "source": "26734d8443013dfbaa6990d487efd11d1ff706ed",
+        "job": "https://github.com/StateKnot/Harniqo/actions/runs/52843982571/job/163584503696",
+        "result": "failed",
+        "observed": "The save drill again timed out after one Return. In an isolated GTK 3 SELECT_FOLDER dialog, Recent kept the chooser open even with the full target shown. After Alt+Home the same dialog returned the empty destination and, on a second launch, its child with three files."
+      },
+      {
+        "source": "d5a4ee50aad43ab13b3b4f2e963457388904144b",
+        "job": "https://github.com/StateKnot/Harniqo/actions/runs/52845715848/job/163590392382",
+        "result": "failed",
+        "observed": "The chooser closed on Return in the installed app. No folder and only six successful archive reads were observed, all preceding export. An isolated test with delayed selection and the same earlier evidence reads passed."
+      }
+    ]
+  },
+  "site": {
+    "changed": false,
+    "reason": "LAN SSH and HTTP discovery timed out. The forwarded SSH route closed before login after allowing a longer handshake."
+  },
+  "prior_live_turns": "m401-installed-plugins-2026-12-30.json",
+  "additional_live_model_turns": 0,
+  "remaining": [
+    "Designated site, authorized real model, independent grading VM and external source digests.",
+    "Tencent and OAO deferred. Verify deployed provider versions for the other 24.",
+    "180 real baseline Trials with separate reliability testing, full signed native release and human accessibility checks."
+  ]
+}

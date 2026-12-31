@@ -1,0 +1,34 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-03",
+  "related": [
+    "M6-04",
+    "M6-05",
+    "M6-06",
+    "M8-02",
+    "AC-18",
+    "AC-25"
+  ],
+  "phase": "集中验收 · 平台短暂不可达后的实验进度与评分恢复",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "1e463d7e85f3e28a5594522c0b378987f9bc69c4",
+  "source": "5f0a622a75d839eb3bbec8fcb387c0a4b2d4b10c",
+  "environment": "macOS arm64，Node 24.22.1，隔离 Electron 渲染器。工作台 IPC 返回受控进度和错误，推进查询计时器，不连接生产站点。",
+  "before": "界面已显示等待评分。平台暂时不可达时，定时查询被所有错误统一关闭。电脑仍在线，未产生 online 事件，无法在平台恢复后跟进评分。回归在第一次失败后的查询安排处超时。",
+  "after": [
+    "实验控制指令和进度查询分开处理。仅进度读取返回 business_unavailable 时定时重读，保留上次可见试验和筛选。",
+    "平台连续四次不可达时，下一次读取分别等待 15、30、60、60 秒。未发送 online 事件，恢复后收到评分中并返回常规 15 秒间隔。",
+    "非预期协议响应停止定时查询。手动刷新后显示通过，终态停止查询。启动、暂停、恢复和取消序列保持不变。",
+    "配置编辑器 Electron 回归与渲染器、测试 TypeScript 检查通过。"
+  ],
+  "limits": [
+    "本次未更新日用客户端。实际安装版断线、服务恢复、独立评分和结算仍需在目标站点核对。",
+    "指定主机局域网 SSH 与平台 HTTP 超时，备用 SSH 未完成握手。未重发原三候选实验，也未追加模型调用。原实验最终评分和临时资源状态仍待查。"
+  ],
+  "private_log_sha256": {
+    "outage-red.log": "a043c472bb782f979149d27f023571d74dea06d380166d333a9b3c2b8b41d8af",
+    "outage-limits.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "types.log": "ae7b793c0299539d6821c96ff9d8d6ff8304c05da9bd411ee60c0675beedabe7"
+  }
+}

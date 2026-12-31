@@ -1,0 +1,82 @@
+{
+  "task": "M4-02",
+  "related": [
+    "M4-07"
+  ],
+  "criteria": [
+    "AC-09",
+    "AC-15"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "027c0a28b556043f00af3e54d49654df3cd01228",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, OpenClaw Gateway 2026.10.8 inside networkless Linux amd64 container with a scripted provider. Separate HTTPS workbench with disposable PostgreSQL 17.11, synthetic identities and simulated Gateway.",
+  "adapter_sha256": "e776601c5a13606e14eff13184aa97711e8a91833a5ab2ade59fc683709a3361",
+  "scope": "Verify the native session, turn identity, prompt and completed reply across Gateway history pages",
+  "observations": [
+    "Before correction, hiding the first answer on a real Gateway response allowed reattachment after two identical prompts and a restart.",
+    "Full history resumed across four one-message pages. Removing just the earlier reply refused continuation without an additional model request. Lost receipt, restart, approval, denial and cancellation checks passed.",
+    "59 combined OpenClaw, OpenCode and support matrix checks passed. Polling through the current prompt preserved multi-page usage without reading older turns. Type checks, release pins and source inventory passed.",
+    "Both HTTPS integration checks passed. A valid paginated session was first confirmed with the latest input receipt. Losing only the first answer or rolling back the last turn produced native_session_unavailable without another native send."
+  ],
+  "native": {
+    "gateway": "2026.10.8",
+    "provider": "scripted",
+    "restart": "gateway+adapter",
+    "continued": true,
+    "replay": true,
+    "recovered": true,
+    "deny": true,
+    "allow": true,
+    "stopped": true,
+    "requests": 8
+  },
+  "workbench": [
+    {
+      "scope": "M4-02 session",
+      "approval": false,
+      "earlier": false,
+      "rollbackRefused": true,
+      "retirements": 1,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "lost_receipts",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    },
+    {
+      "scope": "M4-02 session",
+      "approval": true,
+      "earlier": true,
+      "rollbackRefused": true,
+      "retirements": 1,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "delayed_history",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    }
+  ],
+  "private_log_sha256": {
+    "red": "881ea6b411ab282232b24a2253cacb02e098b96dda5b8ac1acd94623fcd7415b",
+    "native-red": "c4fef10a92d0a0c05c2559f21b2e310a90df90a60c4f8b70dee544aea28fa62c",
+    "native": "74d5299e2daef85c9f07115ec8fab035195e463cf2e284c38bb2294f31259786",
+    "suite": "ca2b30042ddc2de3337c83b920ec97ce7acafda63d2662d03fb89120648c304e",
+    "final": "3588605076d47d7adcf1e36a1f65b754066e536ccca6e6f197aba94e23eddbe2",
+    "types-final": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "workbench-final": "388d31c0ce3c8be2e78a7a4976333e5de69d3492af62e42b94badaf33f470b38",
+    "source": "56ed93dc996f7df7372972c493b1fc40db58523f403df06fdc70ec31fb9ff812"
+  },
+  "limits": [
+    "Resume traverses prior pages. Production latency with long histories and compaction behavior remain to be measured. This does not verify arbitrary tool transcript fidelity.",
+    "No production registration or upgrade. Installed desktop, approved live model, deployment isolation and formal matrix remain outstanding."
+  ]
+}

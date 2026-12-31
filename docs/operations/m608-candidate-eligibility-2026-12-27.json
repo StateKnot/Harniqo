@@ -1,0 +1,30 @@
+{
+  "task": "M6-08",
+  "related_tasks": [
+    "M6-07"
+  ],
+  "phase": "集中验收",
+  "coverage": [
+    "AC-18",
+    "AC-19"
+  ],
+  "parent_status": "IN_PROGRESS",
+  "date": "2026-12-27",
+  "source": "dabb33951ed553334019b54c449c6776ec06a3ad",
+  "environment": "macOS arm64, Node 24.22.1. Offline reader and desktop main process with controlled exports.",
+  "regression": "Both synthetic manifests marked candidate 3 as draining but all 60 of its planned trials still counted as passes. The scale checker initially accepted both reports.",
+  "checks": [
+    "Reproduced the false acceptance before the fix. The corrected reader rejects the original invalid matrix before scoring.",
+    "All four scale tests passed, including synthetic 180-trial baseline, independent repeat and five fault samples.",
+    "Desktop test compilation and the experiment export test passed. Summary and ledger exports retained 60 incompatible outcomes among 180 planned trials. Changed exclusion reasons across repeats and an admitted incompatible trial were rejected."
+  ],
+  "limits": [
+    "The reader checks retained restrictions. Redacted data cannot independently establish real candidate capabilities or report authenticity.",
+    "No live runs or charges. Server unavailable through both configured SSH routes. M6-07 remains IMPLEMENTED. M6-08 still requires independent live baseline, rerun, fault evidence and reconciliation."
+  ],
+  "private_log_sha256": {
+    "m608-eligibility-red.log": "9743eab3ea1aa9d87aff0113c5c1b33746e3596aeec02f821ad96947093dc357",
+    "m608-eligibility-final.log": "3ec914b5f5e137d01a715c103fab3d580291806f8b6eec3aeffbcb3cda3bb51e",
+    "m608-eligibility-source.log": "8ef95b0ac723cbc03faba78cb374033d1dd70fb02f4107741a5720a5e34a4400"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "task": "M3-02",
+  "cases": [
+    "AC-06",
+    "AC-09"
+  ],
+  "date": "2026-12-27",
+  "status": "IMPLEMENTED",
+  "source": "c0637bd943e303ba84ef7aa4c28741edeb375a25",
+  "source_check": {
+    "commit": "c0637bd943e303ba84ef7aa4c28741edeb375a25",
+    "tree": "b62f8d539297decc4b31b73cc92cdfb309a36a7c",
+    "files": 1318,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1. Desktop main process tests with controlled fetch. Hidden Electron renderer with simulated desktop interface.",
+  "checks": [
+    "Reproduced stale default attachment selection when another client had already sent the first turn. Reproduced acceptance of inconsistent source session metadata.",
+    "Renderer and main/test TypeScript checks, 48 workbench cases and hidden Electron regression passed. The first sandbox run also failed its loopback consent callback. Reran with local loopback access.",
+    "Simulated remote first turn during refresh in both managed branch and fresh cross-Harness session. Original prefill cleared, edited draft retained, inherited files unchecked, no extra send. Explicit selection remains possible.",
+    "Known source session and deployment mismatches and a changed transfer snapshot ID rejected. Original first turn and later follow-up use separate input choices."
+  ],
+  "private_log_sha256": {
+    "identity-red": "3412229abde7d71c0d906aabdf63770846c80712e8db90004bfc67b3d8a8aa18",
+    "identity-fixed": "c8411c03f294de59347697883adbb6237f6c05fdfa0ee48aed621d6600f6b686",
+    "refresh-repro": "9e792d20f641026282fe0ff33116b7b619197119012ad5734e79d06512ab7cf6",
+    "refresh-fixed": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "refresh-source": "c5c4ab7c4210d9da3e869ae0f3747a13868c89d111fa6506543d9dfeb217e192"
+  },
+  "remaining": [
+    "No pair of live clients or production server involved. Still require installed native clients, real concurrent handoff, native resume and refusal, project isolation and independent workspace identity."
+  ]
+}

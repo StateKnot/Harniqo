@@ -29,9 +29,11 @@ from typing import Sequence
 import uuid
 import xml.etree.ElementTree as ET
 from . import resources
+from .workspace_network import SlotNetwork, WorkspaceNetwork
 
 CHANNEL = 'org.harniqo.m0'
 NAMESPACE = 'urn:harniqo:resource-broker:1'
+WORKSPACE_DISK_BYTES = 16 * 1024**3
 DISK_BYTES = 8 * 1024**3
 MAX_JOURNAL = 4 * 1024**2
 MAX_OUTPUT = 2 * 1024**2
@@ -64,10 +66,11 @@ class Template:
     name: str
     disk: Path
     seed: Path
-    channel: Path
-    console: Path
+    channel: Path | None
+    console: Path | None
     source_base_sha256: str
     resource_profile: str = LEGACY_PROFILE
+    network: WorkspaceNetwork | None = None
 
     @property
     def configuration_sha256(self) -> str:
@@ -112,6 +115,7 @@ class Observation:
     error_code: str | None = None
     stop_cause: str | None = None
     limits_error: dict | None = None
+    signed_stop: dict | None = None
 
 
 def _json(value) -> bytes:
@@ -264,7 +268,7 @@ def _check_acl(path: Path, role: str, policy: dict, *, require_seed_access=True)
             raise error
 
 
-def _file_identity(path: Path, role: str, *, require_seed_access=True) -> dict:
+def _file_identity(path: Path, role: str, *, require_seed_access=True, disk_bytes=DISK_BYTES) -> dict:
     _no_links(path)
     _directory(path.parent)
     info = path.lstat(); policy = _owner_policy(role)
@@ -287,7 +291,7 @@ def _file_identity(path: Path, role: str, *, require_seed_access=True) -> dict:
               'parents': [{'path': str(parent), 'device': parent.stat().st_dev, 'inode': parent.stat().st_ino}
                           for parent in path.parents]}
     if role == 'disk':
-        if info.st_size != DISK_BYTES:
+        if info.st_size != disk_bytes:
             raise BrokerError('raw_disk_size_invalid')
         result['bytes'] = info.st_size
     if role == 'seed':
@@ -337,10 +341,16 @@ def _template_description(template: Template) -> dict:
         raise BrokerError('template_invalid')
     if type(template.resource_profile) is not str or template.resource_profile not in resources.PROFILES:
         raise BrokerError('resource_profile_invalid')
+    workspace = template.resource_profile == resources.WORKSPACE_PROFILE
+    if workspace:
+        if type(template.network) not in (WorkspaceNetwork, SlotNetwork) or template.channel is not None or template.console is not None:
+            raise BrokerError('template_invalid')
+    elif template.network is not None:
+        raise BrokerError('template_invalid')
     files = []
-    for role in ('disk', 'seed', 'channel', 'console'):
+    for role in (('disk', 'seed') if workspace else ('disk', 'seed', 'channel', 'console')):
         try:
-            files.append(_file_identity(getattr(template, role), role))
+            files.append(_file_identity(getattr(template, role), role, **({'disk_bytes': WORKSPACE_DISK_BYTES} if workspace and role == 'disk' else {})))
         except BrokerError as error:
             diagnostic = copy.deepcopy(getattr(error, 'configuration_error', {}))
             diagnostic['role'] = role
@@ -353,6 +363,8 @@ def _template_description(template: Template) -> dict:
             'files': files,
             'memory_mib': 1024, 'vcpus': 1, 'channel_name': CHANNEL, 'network': 'none',
             'disk_driver': 'raw', 'seed_driver': 'raw-readonly'}
+    if workspace:
+        description.update(version=2, memory_mib=4096, vcpus=2, channel_name=None, network=asdict(template.network))
     limits = resources.limits_for_profile(template.resource_profile)
     if limits is not None:
         description['host_limits'] = {**asdict(limits), 'mechanism': 'libvirt-cgroup-v2'}
@@ -427,7 +439,7 @@ def _clock() -> dict:
 class ResourceBroker:
     def __init__(self, *, state_dir: Path, templates: Sequence[Template], issuer_key_file: Path,
                  images_root: Path, channel_root: Path, max_lease_seconds=120,
-                 max_clock_skew_seconds=5, initialize_state: bool = True):
+                 max_clock_skew_seconds=5, initialize_state: bool = True, journal_key_file: Path | None = None):
         if type(initialize_state) is not bool:
             raise BrokerError('state_initialization_policy_invalid')
         self._state = Path(state_dir); self._images = Path(images_root); self._channels = Path(channel_root)
@@ -439,6 +451,14 @@ class ResourceBroker:
             raise BrokerError('state_not_initialized') from None
         _directory(Path(issuer_key_file).parent, private=True)
         self._key = _read_private(Path(issuer_key_file), limit=32, exact=32)
+        self._journal_key = self._key
+        if journal_key_file is not None:
+            _directory(Path(journal_key_file).parent, private=True)
+            self._journal_key = _read_private(Path(journal_key_file), limit=32, exact=32)
+            if hmac.compare_digest(self._journal_key, self._key):
+                raise BrokerError('journal_key_must_be_independent')
+        elif any(t.resource_profile == resources.WORKSPACE_PROFILE for t in templates):
+            raise BrokerError('journal_key_required')
         if type(max_lease_seconds) not in (int, float) or not math.isfinite(max_lease_seconds) or not 1 <= max_lease_seconds <= 600:
             raise BrokerError('lease_policy_invalid')
         if type(max_clock_skew_seconds) not in (int, float) or not math.isfinite(max_clock_skew_seconds) or not 0 <= max_clock_skew_seconds <= 30:
@@ -498,7 +518,7 @@ class ResourceBroker:
                 self._anchor = secrets.token_hex(32)
                 anchor = {'anchor_id': self._anchor, 'catalog_sha256': self._catalog_hash,
                           'lock_device': self._lock_identity[0], 'lock_inode': self._lock_identity[1]}
-                _atomic_private(marker, _json({'body': anchor, 'mac': _signature(self._key, 'anchor', anchor)}))
+                _atomic_private(marker, _json({'body': anchor, 'mac': _signature(self._journal_key, 'anchor', anchor)}))
                 self._save({'version': 1, 'anchor_id': self._anchor, 'catalog_sha256': self._catalog_hash,
                             'records': {}, 'workspace_epochs': {}})
             self._load()
@@ -588,7 +608,7 @@ class ResourceBroker:
         try:
             envelope = json.loads(_read_private(self._state / 'anchor.json', limit=4096))
             anchor = envelope['body']
-            if set(envelope) != {'body', 'mac'} or set(anchor) != {'anchor_id', 'catalog_sha256', 'lock_device', 'lock_inode'} or not hmac.compare_digest(envelope['mac'], _signature(self._key, 'anchor', anchor)):
+            if set(envelope) != {'body', 'mac'} or set(anchor) != {'anchor_id', 'catalog_sha256', 'lock_device', 'lock_inode'} or not hmac.compare_digest(envelope['mac'], _signature(self._journal_key, 'anchor', anchor)):
                 raise BrokerError('state_anchor_invalid')
             previous_anchor = self._anchor
             self._anchor = anchor['anchor_id']
@@ -615,7 +635,7 @@ class ResourceBroker:
                     raise self._configuration_fault(template_id, 'journal_load', current=current)
             envelope = json.loads(_read_private(self._state / 'journal.json', limit=MAX_JOURNAL))
             body = envelope['body']
-            if set(envelope) != {'body', 'mac'} or not hmac.compare_digest(envelope['mac'], _signature(self._key, 'journal', body)):
+            if set(envelope) != {'body', 'mac'} or not hmac.compare_digest(envelope['mac'], _signature(self._journal_key, 'journal', body)):
                 raise BrokerError('journal_integrity_invalid')
             if set(body) != {'version', 'anchor_id', 'catalog_sha256', 'records', 'workspace_epochs'} or body['version'] != 1 or body['anchor_id'] != self._anchor or body['catalog_sha256'] != self._catalog_hash:
                 raise BrokerError('journal_schema_invalid')
@@ -635,7 +655,7 @@ class ResourceBroker:
             raise BrokerError('journal_corrupt') from None
 
     def _save(self, body: dict) -> None:
-        encoded = _json({'body': body, 'mac': _signature(self._key, 'journal', body)})
+        encoded = _json({'body': body, 'mac': _signature(self._journal_key, 'journal', body)})
         if len(encoded) > MAX_JOURNAL:
             raise BrokerError('journal_capacity_exceeded')
         try:
@@ -644,7 +664,7 @@ class ResourceBroker:
             raise BrokerError('journal_persistence_failed') from None
         self._trusted = copy.deepcopy(body['records'])
 
-    def _verify(self, value: Assignment, purpose: str, sample: dict) -> dict:
+    def _verify(self, value: Assignment, purpose: str, sample: dict, *, allow_expired=False) -> dict:
         expected = Assignment if purpose == 'assignment' else Grant
         if type(value) is not expected:
             raise BrokerError('grant_type_invalid')
@@ -666,7 +686,7 @@ class ResourceBroker:
             raise BrokerError('signature_invalid')
         if value.issued_at > sample['wall'] + self._skew:
             raise BrokerError('issued_in_future')
-        if value.expires_at <= sample['wall'] or value.expires_at <= value.issued_at:
+        if (not allow_expired and value.expires_at <= sample['wall']) or value.expires_at <= value.issued_at:
             raise BrokerError('lease_expired')
         if value.expires_at - value.issued_at > self._maximum or value.expires_at - sample['wall'] > self._maximum:
             raise BrokerError('lease_too_long')
@@ -705,7 +725,7 @@ class ResourceBroker:
     def _metadata(self, record: dict) -> dict:
         fields = {'anchor_id': self._anchor, 'owner_token': record['owner_token'],
                   'launch_claims': record['launch_claims']}
-        return {'claims': _json(fields).decode(), 'signature': _signature(self._key, 'ownership', fields)}
+        return {'claims': _json(fields).decode(), 'signature': _signature(self._journal_key, 'ownership', fields)}
 
     def _xml(self, record: dict) -> str:
         template = self._templates[record['claims']['template_id']]
@@ -713,9 +733,11 @@ class ResourceBroker:
         ET.SubElement(domain, 'name').text = template.name; ET.SubElement(domain, 'uuid').text = template.resource_id
         metadata = ET.SubElement(domain, 'metadata')
         ET.SubElement(metadata, '{' + NAMESPACE + '}ownership', **self._metadata(record))
-        ET.SubElement(domain, 'memory', unit='MiB').text = '1024'
-        ET.SubElement(domain, 'currentMemory', unit='MiB').text = '1024'
-        ET.SubElement(domain, 'vcpu', placement='static').text = '1'
+        workspace = template.resource_profile == resources.WORKSPACE_PROFILE
+        memory_mib = '4096' if workspace else '1024'
+        ET.SubElement(domain, 'memory', unit='MiB').text = memory_mib
+        ET.SubElement(domain, 'currentMemory', unit='MiB').text = memory_mib
+        ET.SubElement(domain, 'vcpu', placement='static').text = '2' if workspace else '1'
         limits = resources.limits_for_profile(template.resource_profile)
         if limits is not None:
             cpu = ET.SubElement(domain, 'cputune')
@@ -731,7 +753,7 @@ class ResourceBroker:
         ET.SubElement(operating, 'boot', dev='hd')
         features = ET.SubElement(domain, 'features'); ET.SubElement(features, 'acpi'); ET.SubElement(features, 'apic')
         ET.SubElement(domain, 'cpu', mode='host-model')
-        for event, action in [('on_poweroff', 'destroy'), ('on_reboot', 'restart'), ('on_crash', 'destroy')]:
+        for event, action in [('on_poweroff', 'destroy'), ('on_reboot', 'destroy' if workspace else 'restart'), ('on_crash', 'destroy')]:
             ET.SubElement(domain, event).text = action
         devices = ET.SubElement(domain, 'devices'); ET.SubElement(devices, 'emulator').text = '/usr/bin/qemu-system-x86_64'
         for device, filename, target, bus in [('disk', template.disk, 'vda', 'virtio'), ('cdrom', template.seed, 'sda', 'sata')]:
@@ -740,14 +762,24 @@ class ResourceBroker:
             ET.SubElement(node, 'target', dev=target, bus=bus)
             if device == 'cdrom': ET.SubElement(node, 'readonly')
         ET.SubElement(devices, 'controller', type='sata', index='0')
-        ET.SubElement(devices, 'controller', type='virtio-serial', index='0')
-        channel = ET.SubElement(devices, 'channel', type='unix')
-        ET.SubElement(channel, 'source', mode='connect', path=str(template.channel)); ET.SubElement(channel, 'target', type='virtio', name=CHANNEL)
-        serial = ET.SubElement(devices, 'serial', type='unix')
-        ET.SubElement(serial, 'source', mode='connect', path=str(template.console)); ET.SubElement(serial, 'target', port='0')
+        if workspace:
+            template.network.interface(devices, template.resource_id)
+        else:
+            ET.SubElement(devices, 'controller', type='virtio-serial', index='0')
+            channel = ET.SubElement(devices, 'channel', type='unix')
+            ET.SubElement(channel, 'source', mode='connect', path=str(template.channel)); ET.SubElement(channel, 'target', type='virtio', name=CHANNEL)
+            serial = ET.SubElement(devices, 'serial', type='unix')
+            ET.SubElement(serial, 'source', mode='connect', path=str(template.console)); ET.SubElement(serial, 'target', port='0')
         ET.SubElement(ET.SubElement(devices, 'video'), 'model', type='none')
         ET.SubElement(devices, 'memballoon', model='none')
         return ET.tostring(domain, encoding='unicode')
+
+    def _check_network(self, template):
+        if template.network is not None:
+            try:
+                template.network.check_installed(template.resource_id, _virsh)
+            except (ValueError, ET.ParseError, BrokerError):
+                raise BrokerError('resource_limits_network_mismatch') from None
 
     def _ids(self) -> set[str]:
         values = _virsh('list', '--all', '--uuid').splitlines()
@@ -759,20 +791,34 @@ class ResourceBroker:
             node = tree.find('./metadata/{' + NAMESPACE + '}ownership')
             if tree.get('type') != 'kvm' or tree.findtext('uuid') != template.resource_id or tree.findtext('name') != template.name or node is None or dict(node.attrib) != self._metadata(record):
                 raise BrokerError('resource_ownership_mismatch')
-            if tree.findall('./devices/interface') or tree.findall('./devices/filesystem') or tree.findall('./devices/hostdev') or any(n.tag.endswith('commandline') for n in tree):
+            workspace = template.resource_profile == resources.WORKSPACE_PROFILE
+            interfaces = tree.findall('./devices/interface')
+            if workspace:
+                if len(interfaces) != 1 or not template.network.matches_interface(interfaces[0], template.resource_id):
+                    raise BrokerError('resource_topology_mismatch')
+            if (interfaces and not workspace) or tree.findall('./devices/filesystem') or tree.findall('./devices/hostdev') or any(n.tag.endswith('commandline') for n in tree):
                 raise BrokerError('resource_topology_mismatch')
             disks = tree.findall('./devices/disk')
             sources = {(d.get('device'), d.find('source').get('file'), d.find('driver').get('type')) for d in disks}
             if len(disks) != 2 or sources != {('disk', str(template.disk), 'raw'), ('cdrom', str(template.seed), 'raw')}:
                 raise BrokerError('resource_topology_mismatch')
             channels = tree.findall('./devices/channel'); serials = tree.findall('./devices/serial')
-            if len(channels) != 1 or len(serials) != 1:
+            if workspace:
+                if channels or serials or tree.findtext('vcpu') != '2':
+                    raise BrokerError('resource_topology_mismatch')
+                for field in ('memory', 'currentMemory'):
+                    node = tree.find(field)
+                    if node is None or (node.get('unit'),node.text) not in {('KiB','4194304'), ('MiB','4096')}:
+                        raise BrokerError('resource_topology_mismatch')
+                if any(d.find('readonly') is None for d in disks if d.get('device') == 'cdrom'):
+                    raise BrokerError('resource_topology_mismatch')
+            elif len(channels) != 1 or len(serials) != 1:
                 raise BrokerError('resource_topology_mismatch')
-            for nodes, path in [(channels, template.channel), (serials, template.console)]:
+            for nodes, path in ([] if workspace else [(channels, template.channel), (serials, template.console)]):
                 source = nodes[0].find('source')
                 if source.get('path') != str(path) or source.get('mode') != 'connect':
                     raise BrokerError('resource_topology_mismatch')
-            if channels[0].find('target').get('name') != CHANNEL or tree.findtext('vcpu') != '1':
+            if not workspace and (channels[0].find('target').get('name') != CHANNEL or tree.findtext('vcpu') != '1'):
                 raise BrokerError('resource_topology_mismatch')
             limits = resources.limits_for_profile(template.resource_profile)
             if check_limits and limits is not None:
@@ -801,6 +847,8 @@ class ResourceBroker:
         try:
             self._match(record, _virsh('dumpxml', identity), check_limits=check_limits)
             template = self._templates[record['claims']['template_id']]
+            if check_limits:
+                self._check_network(template)
             if check_limits and resources.limits_for_profile(template.resource_profile) is not None:
                 _read_resource_limits(template)
         except BrokerError as error:
@@ -927,6 +975,7 @@ class ResourceBroker:
                 self._verify(assignment, 'assignment', _clock())
                 # Descriptor validation may block. No further file/ACL work is
                 # allowed between this cheap fresh-clock check and dispatch.
+                self._check_network(self._templates[claims['template_id']])
                 if not self._lease_valid(record, _clock()):
                     raise BrokerError('lease_expired_before_dispatch')
                 dispatched = True
@@ -984,6 +1033,59 @@ class ResourceBroker:
                 raise BrokerError('resource_not_registered')
             return self._inspect(body, record, _clock())
 
+    def workspace_observation(self, launch: Assignment, *, stop_cause=None) -> Observation:
+        """Check the signed launch under the resource journal lock, including on retry.
+
+        A signed but undelivered launch can be fenced after expiry. Its tombstone
+        consumes the workspace epoch before certifying that the UUID is absent.
+        Never manufacture a stop from a missing entry or after unknown dispatch.
+        """
+        if stop_cause not in {None, 'cancelled', 'stop_intent'}:
+            raise BrokerError('revoke_cause_invalid')
+        with self._locked():
+            body = self._load()
+            sample = _clock()
+            claims = self._verify(launch, 'assignment', sample, allow_expired=True)
+            rid = claims['resource_id']
+            record = body['records'].get(rid)
+            if record is not None and record['launch_claims'] != claims:
+                old = record['claims']
+                if (old['organization_id'], old['workspace_id']) != (claims['organization_id'], claims['workspace_id']):
+                    raise BrokerError('resource_scope_immutable')
+                if record['state'] != 'stopped' or stop_cause is None:
+                    raise BrokerError('assignment_conflict')
+                if self._inspect(body, record, sample).state != 'stopped':
+                    raise BrokerError('resource_stopping')
+                record = None
+            if record is None:
+                if stop_cause is None:
+                    raise BrokerError('resource_not_registered')
+                workspace = self._workspace(claims)
+                epoch = (claims['recovery_generation'], claims['generation'])
+                if epoch <= tuple(body['workspace_epochs'].get(workspace, (0, 0))):
+                    raise BrokerError('generation_stale')
+                if any(self._workspace(r['claims']) == workspace and r['state'] != 'stopped'
+                       for r in body['records'].values()):
+                    raise BrokerError('workspace_busy')
+                if rid in self._ids():
+                    raise BrokerError('resource_already_exists')
+                record = {'claims': claims, 'launch_claims': claims.copy(), 'owner_token': secrets.token_hex(32),
+                          'assignment_digest': hashlib.sha256(_json(claims)).hexdigest(),
+                          'dispatch': 'not_sent', 'stop_intent': True, 'stop_cause': stop_cause}
+                body['records'][rid] = record
+                body['workspace_epochs'][workspace] = list(epoch)
+                observed = self._stopped(body, record, sample, 'libvirt_absent_without_dispatch')
+            elif stop_cause is not None and record['state'] != 'stopped':
+                observed = self._stop(body, record, sample, stop_cause)
+            else:
+                observed = self._inspect(body, record, sample)
+            if observed.state != 'stopped' or observed.stop_evidence is None:
+                return observed
+            proof = {key: record['claims'][key] for key in ('resource_id', 'organization_id', 'workspace_id',
+                    'attempt_id', 'template_id', 'configuration_sha256', 'generation', 'recovery_generation')}
+            proof.update(confirmed_at=int(observed.stop_evidence.confirmed_at), method=observed.stop_evidence.method)
+            return replace(observed, signed_stop={**proof, 'signature': _signature(self._key, 'stopped', proof)})
+
     def resource_limits(self, resource_id: str) -> dict:
         """Read a verified fixed-profile host sample; unverifiable limits stop it.
 
@@ -1019,6 +1121,8 @@ class ResourceBroker:
             body = self._load(); record = body['records'].get(resource_id)
             if record is None:
                 raise BrokerError('resource_not_registered')
+            if self._templates[record['claims']['template_id']].resource_profile == resources.WORKSPACE_PROFILE:
+                raise BrokerError('launch_envelope_required')
             if record['state'] == 'stopped':
                 return self._inspect(body, record, _clock())
             return self._stop(body, record, _clock(), cause)
@@ -1047,7 +1151,7 @@ class ResourceBroker:
                     if node is None:
                         continue
                     fields = json.loads(node.get('claims', ''))
-                    if fields['anchor_id'] != self._anchor or not hmac.compare_digest(node.get('signature', ''), _signature(self._key, 'ownership', fields)):
+                    if fields['anchor_id'] != self._anchor or not hmac.compare_digest(node.get('signature', ''), _signature(self._journal_key, 'ownership', fields)):
                         continue
                     launch = fields['launch_claims']
                     if launch['resource_id'] != template.resource_id or launch['template_id'] != template.template_id:

@@ -1,0 +1,28 @@
+{
+  "task": "M7-05",
+  "source": "4ed28272504429d3f0d415225aa9e12a8c5c850b",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[工作台用量与配额](../../deploy/workbench/README.md#usage-and-administrative-limits)支持按组织及项目查看、调整次数、并发、资金和文件限额，记录原因和版本。准入事务核对预留，上传前计入占用，确认删除才释放。组织按币种汇总，项目分列模型、环境、存储、评分和已含重试，展示差额、待结算及超限提示。",
+  "checks": [
+    "控制面和客户端类型检查、27 项桌面用量及文件回归、隐藏 Electron 窗口、554 个契约样例、临时 PostgreSQL 17 迁移及配额事务检查通过。",
+    "macOS arm64、Node 24.22.1。PostgreSQL 17 执行 109 项迁移，验证旧库排空回滚。Fastify 注入请求配合真实控制角色和合成身份，检查越权、撤权、旧命令重放、修订冲突、重放初始配置、组织预留超额拒绝及并发对象写入。首次测试在写入租约有效时请求回收遭拒，补查拒绝及到期后确认删除，重复确认不重复释放。",
+    "合成月度存储账单验证缺价、跨月汇总、重复导入、冲突、更正及旧回执。隐藏 Electron 使用模拟桌面接口，验证展示含重试和存储的费用拆分、调整、审计和撤权刷新。Vite 提示测试包部分分块超过 500 kB。",
+    "OpenAPI 和 JSON Schema draft2020-12 校验通过，覆盖 255 个正例、299 个反例和 15 项生命周期迁移。"
+  ],
+  "private_report_sha256": {
+    "m705-types.log": "ab2cef42d469b995b1908aa94a13dd81dc8019e0932388b91d834b9eb4ad4c6b",
+    "m705-limits-contract.log": "48d3c7cbb0d18a903dccd7595323f77ce2e79dd7154e765905e821db8649416c",
+    "m705-limits-desktop.log": "8bf075d2ec8d028b5a6a145de6aecf3d7ede56c1f1612d1a5341d42e84f70950",
+    "m705-limits-renderer.log": "cb9fbe5ca0d09fe0b1c7bad91f694dd81e1b02c7c0f7ba3ecc16028371ddc9e9",
+    "m705-limits-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m705-limits-schema.log": "d5b52b0c4a7031c0b3ea7247ef0e76024614017ba37731bce51298647c5e5e47",
+    "m705-limits.log.1797906944": "47d29c6d83933be73a595001fc416825403c3d28c025f4d60bf8804d61510046",
+    "m705-limits.log": "593fbc941a0775d1f626aa23eb847b64066595fc5f95bf9f8c3146186a6fe8fe",
+    "m705-reconcile.log": "3b30370a8ef94ca5054759b2722c16a22f25459f981901afe894074e0711589d"
+  },
+  "remaining": [
+    "待集中验收三端安装版与真实组织身份、跨项目并发及断连、真实 Runner 和评分、对象存储清理、计量与 BYOK 对账。文件计量范围是已登记的输入和产物，账单按运营方凭证导入。资金限额控制新预留，不能保证外部最终账单硬封顶。",
+    "开发机 SSH 不可达，本轮仅在 macOS 使用临时数据库和开发窗口，未替换服务器或用户安装版。"
+  ]
+}

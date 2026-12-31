@@ -1,0 +1,57 @@
+{
+  "tasks": [
+    "M2-07",
+    "M3-05"
+  ],
+  "cases": [
+    "AC-11",
+    "AC-31"
+  ],
+  "date": "2026-12-27",
+  "status": "IMPLEMENTED",
+  "source": "241a8e6a8bf6d1aca60fa5275a6ef2dc9d715025",
+  "source_check": {
+    "commit": "241a8e6a8bf6d1aca60fa5275a6ef2dc9d715025",
+    "tree": "269c02aa7c408cc3993f0701cec53b6ad258fa14",
+    "files": 1317,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1, temporary PostgreSQL 17.11, HTTPS API. Controlled execution and storage fixtures. No installed client or server replaced.",
+  "checks": {
+    "desktop": "Main and test TypeScript compilation. 33 passed across files, workbench-files, task-export and diagnostic. Initial regression reproduced download_unavailable.",
+    "download": "One authorized range after a truncated full transfer with matching SHA-256 ETag. Preview and save reject changed identity, invalid offsets, corrupt bytes, access denial and a second interruption. Cancelling a stalled read removes staging and preserves the existing destination.",
+    "large_download": "Generated 64 MiB stream truncated at 31 MiB + 17 bytes. Verified range, final file SHA-256 and no staging residue. Not a deployed Hermes output.",
+    "upload": "64 MiB frozen input, simulated slow PUT, 131072 bytes read ahead after first chunk during 200 ms pause. One preparation, two PUT attempts, one Run after local source edit. No process memory claim.",
+    "https": "Client deliberately shortened two small HTTP 200 bodies to four bytes after receipt. Real server returned 206 for both input and artifact. Active revocation measured in a separate case.",
+    "route_results": [
+      {
+        "scope": "AC-31",
+        "partial": 4,
+        "revokedResume": 403,
+        "storageClosed": true,
+        "downloadClosedMs": 904
+      },
+      {
+        "scope": "AC-31",
+        "missing": 503,
+        "corruptionOutsideRange": 503
+      },
+      {
+        "scope": "M2-07 desktop file resume",
+        "prefixBytes": 4,
+        "verifiedInputs": 1,
+        "verifiedArtifacts": 1
+      }
+    ]
+  },
+  "private_log_sha256": {
+    "range-red": "cb6a3cbed4b2a9757e03b2531d8296883518398b55316e7fffc192086bc98042",
+    "range-green": "f2ddab31e07f03f419113d45a17dfe6ac85f44eb1b415d7b162ee4d2eae958ae",
+    "desktop-final": "420e976293431783b1912a69eba750dd947e054d9e70f6bc34bcdad585984fb5",
+    "https": "7ffcf42ec2c3b8817e822f963f7ac348d26e2d5e8add3d49b2510c41692008f9",
+    "range-source": "33eb378ae56b9a84cc461f146985ce53728fa3257282e7a808070944c993a457"
+  },
+  "remaining": [
+    "Installed clients on all three platforms, actual wire loss, designated VM and storage, model-produced files, isolation and workload measurements."
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "task": "M3-02",
+  "source": "0a5a238597ff26522cebec32fa3c92cb2b69db88",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "从已结束的运行选择其他 Harness，带入可编辑摘要、原指令和选定文件。受管部署分配独立分支，专用部署明确预留未使用的独立会话。重新登录可恢复交接，首次发送核对来源，续聊不自动附带文件。",
+  "checks": [
+    "控制面和桌面类型检查、360 个契约样例、29 项桌面工作台测试、Electron 界面回归及本机 PostgreSQL 17 受控接口集成通过。",
+    "受控 Octop 到 OpenCode 交接覆盖文件内容、跨账号拒绝、并发同键重试、目录恢复、首次指令冲突与后续指令。Electron 使用模拟接口，验证预览无自动发送及旧草稿处理。未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m302-handoff-types-b.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m302-handoff-desktop-c.log": "ad732eeda04b024e7ecf4e9d72ba79f48a69db92db568a7b53676f13cece8d9d",
+    "m302-handoff-renderer-b.log": "8618a57d104664ac44441b39ecb23ecb20b0f779580cd687c090dc9a58e74f36",
+    "m302-handoff-contract.json": "5807159bbbf0948d4054c35728b34a85ca0eb1e16f502e68b9be1f62cf69e198",
+    "m201-supervisor-http/route-m302-handoff-b.json": "f5c06b98662d503434bc26fdda1313a118d487347b63f889afc4f7dfae38ffd1"
+  },
+  "remaining": [
+    "集中验收时升级至 062，在指定环境使用安装版及真实 Harness，核对原生续聊状态、分支与目标的独立身份、输入文件和历史追溯。",
+    "覆盖不支持续聊时的拒绝、断线并发、跨项目隔离与三端一致性。"
+  ]
+}

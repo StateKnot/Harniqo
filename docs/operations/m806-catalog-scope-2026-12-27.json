@@ -1,0 +1,45 @@
+{
+  "task": "M8-06",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "7dc9239772475792e185762f6f3b0c11eaa3ad53",
+  "date": "2026-12-27",
+  "cases": [
+    "AC-15",
+    "AC-16"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron renderer with fixture bridge, adapter and connector tests using controlled inputs.",
+  "preview": [
+    "hermes",
+    "opencode",
+    "openclaw",
+    "octop"
+  ],
+  "experimental": [
+    "octop-harness",
+    "octop-acp",
+    "dsh"
+  ],
+  "before": [
+    "Catalog stage and supported capability labels implied formal verification even when deployment policy disabled the capability.",
+    "One passing report could hide a failed native case in another report for the same configuration. A component digest was also included in the support report."
+  ],
+  "checks": [
+    "Renderer and test type checks passed. Hidden Electron verified catalog labels, mandatory files, unavailable approval, personal authorization and delegated comparison and experiment previews. Vite warned about a chunk over 500 kB.",
+    "support.mjs --check matched all seven pins and the preview release notes. 121 adapter, connector, fault and matrix tests passed with zero skips, including the ten matrix cases.",
+    "The same native support scope now fails closed on contradictory results, duplicate or empty cases, invalid trace digests and missing or mismatched served model. Independent configurations stay separate. Component digests excluded."
+  ],
+  "remaining": [
+    "No native model qualification, operating server verification, signed installation or real upgrade in this run. At least three distinct native integrations with matching model and configuration still required.",
+    "Octop service, SDK and ACP delegation retain separate evidence requirements. No release status promoted."
+  ],
+  "private_log_sha256": {
+    "scope-red": "55fca6729043a5643926c3cd13ae5cb25739d869a8cc94dc6adc93ba362eb424",
+    "scope-green": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "scope-types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "contradictory-red": "7fe17074cf0472cf51936314c8fd4e0e0050c4061b4dacd089a5e80497f284a3",
+    "contradictory-green": "e91e198987cdf9e41cc9fea7719e208776b90c6e537ea562befc28bdb0739822",
+    "adapter-scope": "8804401efdbe1691d278f6c6a8249e2fd3ab92fa5a2936063afe264b0e376c53"
+  }
+}

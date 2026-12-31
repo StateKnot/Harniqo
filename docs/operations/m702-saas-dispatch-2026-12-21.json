@@ -1,0 +1,19 @@
+{
+  "task": "M7-02",
+  "source": "483a7437850d2949034f7aa7780969aa6271a546",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[调度服务](../../deploy/saas/README.md#独立调度进程)独立消费比较与实验任务，API 按在线 Worker 状态准入。首次绑定拒绝混合组织，API、Runner API 和 Worker 校验数据库站点。保留私有内嵌模式。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、PostgreSQL 17.11、Harbor 0.30.0 应用 105 项迁移并启动两个独立 Worker。逐个退出后在线数由 2 降至 1 再降至 0，API 识别有效和过期进程。",
+    "拒绝跨站绑定、跨组织身份、错误平台代次、私有配置连接已绑定的站点及普通控制账号修改站点。类型检查、进程模块加载和管理命令语法通过。未发起实际模型、VM 或评分调用。"
+  ],
+  "private_report_sha256": {
+    "m702-dispatch-type.log": "c306cb5a283f74ecfc835a2ada70275165aac835630ed1d72b6e9e7fa9804a45",
+    "m702-dispatch.log": "7c25257549938ee72cd472400bb5dee37f8b84d37aa270db030463951f835521"
+  },
+  "remaining": [
+    "多机拓扑、执行网络与 N−1 余量配置继续开发。M7-01 控制包和 11 服务器同步等待网络恢复。",
+    "AC-13、AC-23 集中验证实际任务和活跃故障场景、混合租户隔离、资源与扩缩容。"
+  ]
+}

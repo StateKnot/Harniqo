@@ -1,0 +1,27 @@
+{
+  "task": "M5-01",
+  "source": "9b9c17344bea67937dc05870fad3cbc1650ff21f",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台复用指令和附件，预检同项目 2–16 个已发布候选，区分原生与委派组合。固定条件不一致时阻止保存，可明确选择完整配置组合。冻结模型、权限、预算、环境、初始空记忆与文件快照，按项目回看。保存不启动运行。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 类型检查、契约、44 项工作台与附件回归、隔离 Electron 控件和本机 PostgreSQL 17.11 与 HTTPS 集成通过。",
+    "受控 Octop 与 OpenCode 同一输入，模型不一致、权限拒绝、错误快照、并发重试、来源变化、历史不变。未调用真实模型。",
+    "桌面回归首次在沙箱中无法完成 MCP 回环，允许本地监听后通过。Electron 首轮发现分支与对比面板共用 React 标识导致分支残留旧界面，分开标识后复跑通过。委派标识与重试通过模拟接口验证。"
+  ],
+  "private_report_sha256": {
+    "m501-config-contract.json": "ca5e3351a17282f411a28fc853bed86b1d1863846388e4b7a091f6519cf8f787",
+    "m501-config-api-2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m501-compare-2.json": "99e940507f6b4413869adb378dd32499226fc8e5c166b6977486cb51ca095c41",
+    "m501-desktop-unit.log": "01db597617b9f1a316d3001a10cb49907eeff1df17d3bea25ca8bf9d191143f9",
+    "m501-desktop-unit-loopback.log": "a2bc283e049a6ff6e30700c7cba1dd8dd47a2180543b8e092165db5ac4c228ff",
+    "m501-ui-diagnostic.log": "d5933ee5b3baefdb66e28081445cccc42a8d7d5db5d5e73e032679fd4a6188fc",
+    "m501-ui-key.log": "4740c95adb7623bb830c51fad1cb45eca3a05b1d47ef8f26392bc6d9cf1309af",
+    "m501-types-key.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e"
+  },
+  "remaining": [
+    "指定服务器同步与迁移待 SSH 恢复。预绑定服务的有效模型与资源由运营者按实际配置登记。",
+    "集中验收需在安装版核对真实版本、权限与不可变快照。委派展示不代表存在可运行的委派适配器。",
+    "独立候选执行、实际预算占用与取消属于 M5-02。三个正式 Harness 的真实任务对比和完整验收仍未执行。"
+  ]
+}

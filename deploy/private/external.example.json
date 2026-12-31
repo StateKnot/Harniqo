@@ -1,0 +1,10 @@
+{
+  "mode": "external",
+  "issuer": "https://login.example.invalid/realms/work",
+  "clientId": "harniqo-desktop",
+  "audience": "harniqo-workbench",
+  "profile": "rfc9068",
+  "jwks": "https://login.example.invalid/realms/work/protocol/openid-connect/certs",
+  "subject": "replace-with-exact-sub",
+  "algorithm": "RS256"
+}

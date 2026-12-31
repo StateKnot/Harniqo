@@ -1,0 +1,71 @@
+{
+  "task": "M4-03",
+  "related": [
+    "M4-01",
+    "M4-07"
+  ],
+  "criteria": [
+    "AC-09",
+    "AC-10",
+    "AC-15"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "41de6cc90927effacf21550f8be6171ae6f2fcc6",
+  "case": "OpenCode 服务重启与上一轮回复丢失时的续聊保护",
+  "result": "PASS",
+  "environment": "macOS arm64，Docker Linux amd64，只读根目录、外网隔离。首次缺基础镜像，核对本地归档、配置与层后恢复。原生测试仅使用 Debian 文件系统。独立工作台测试使用 PostgreSQL 17.11、HTTPS、合成身份及模拟 OpenCode 接口。",
+  "inputs": {
+    "node": "24.22.1",
+    "opencode": "1.19.5",
+    "model": "local-qualification",
+    "base": "harniqo-m102-postgres@sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+    "opencode_binary_sha256": "7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c",
+    "node_archive_sha256": "6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6",
+    "adapter_sha256": "9ef4b5b5ad1b4315485e3605e229795baa04fb0653ae6419f8cc5c272a8611a1"
+  },
+  "regression": "仅保留上轮用户输入、删去最终回复，旧逻辑仍允许续聊。先复现失败，再对已完成回复和已确认的拒绝写入记录摘要，在检查会话和提交指令之前核对。",
+  "checked": [
+    "真实 OpenCode 空闲时强制终止并用同一数据目录重启。代理隐藏最终回复后，未增加原生 POST 和受控模型请求。恢复历史后继续下发，模型上下文包含原问题及回答。允许文件写入后再次重启，原会话校验通过。丢回执恢复、拒绝写入与取消正常。",
+    "115 项回归通过，含旧 SQLite 迁移、回复缺失、内容与引用变更、模型与代理变更、工具和写入内容变更。类型检查与分发清单一致性检查通过。",
+    "2 项接口集成测试通过。三个工作台场景均在前两次成功后隐藏回复，第三次发送出现 native_session_unavailable，未再发原生指令。"
+  ],
+  "workbench": [
+    {
+      "scope": "M4-03 missing reply",
+      "external": false,
+      "approval": false,
+      "prompts": 2,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-03 missing reply",
+      "external": true,
+      "approval": false,
+      "prompts": 2,
+      "retirements": 1
+    },
+    {
+      "scope": "M4-03 missing reply",
+      "external": false,
+      "approval": true,
+      "prompts": 2,
+      "retirements": 1
+    }
+  ],
+  "reproduce": "scripts/qualification/runtime-runs.md#offline-opencode-adapter-regression-m4-03",
+  "private_log_sha256": {
+    "history-red": "1b9186634917f3e370f28d26a86b0dc33d85fb65e35806716ee34fb699b63342",
+    "history-migration": "b5ab67ddaa9522c19d72db84255bcc7aa63c621a25bf7da968298bc762266d39",
+    "restore-native": "03cec7117fda3c2acabcb6a5251f8bf89d5b6fa00d3a5a0b14659f46f2272b50",
+    "restore-image": "2174bf7d89f8f3aea60446ba4c7f9cc4400d00237a5bb993e000a3199d7dabce",
+    "restore-native-b": "090b3155475d6425956386a37a7cefc93af1ffe2aa6fa84bdaffe0b845ba55cd",
+    "history-matrix": "4ffaa44c27e62856e95dcf022dfde58f98a0e5f73bc976d66286f8af77cacb33",
+    "missing-route": "ae81efff14353848185504e5222459e926b9ee77c1b4a0e87e517572ae04b628"
+  },
+  "limits": [
+    "仅核对最近一轮。旧账本中已完成轮次按留存结果及授权校验，未留摘要的失败或取消轮次只核对输入。",
+    "原生二进制使用脚本模型。工作台接口与原生测试分开执行。指定主机两条 SSH 路径超时，生产镜像、真实目标模型、安装版、运行中重启和隔离仍待验。"
+  ]
+}

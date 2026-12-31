@@ -48,10 +48,12 @@ export HARNIQO_SMOKE_LOGIN_ISSUER="$HARNIQO_TEST_ISSUER"
 export HARNIQO_SMOKE_LOGIN_CLIENT_ID=harniqo-desktop
 receipt_dir="${HARNIQO_TEST_RECEIPT_DIRECTORY:-$work}"
 app_args=(--packaged)
-if [[ "$#" -eq 1 ]]; then
+if [[ "$#" -eq 3 ]]; then
+  app_args=(--app "$1" --installer "$2" --release-receipt "$3")
+elif [[ "$#" -eq 1 ]]; then
   app_args=(--app "$1")
-elif [[ "$#" -gt 1 ]]; then
-  printf 'Usage: %s [installed desktop executable]\n' "$0" >&2
+elif [[ "$#" -ne 0 ]]; then
+  printf 'Usage: %s [installed-executable [installer release-receipt]]\n' "$0" >&2
   exit 2
 fi
 for scheme in http https; do
@@ -59,6 +61,12 @@ for scheme in http https; do
     http) origin=http://127.0.0.1:10056 ;;
     https) origin=https://127.0.0.1:10057 ;;
   esac
-  HARNIQO_SMOKE_LOGIN_ORIGIN="$origin" node apps/desktop/scripts/smoke.mjs "${app_args[@]}" \
-    --receipt "$receipt_dir/$scheme.json"
+  echo "Checking installed browser login after $scheme discovery"
+  if ! HARNIQO_TEST_BROWSER_FAILURE_FILE="$work/$scheme.phase" HARNIQO_SMOKE_LOGIN_ORIGIN="$origin" \
+    node apps/desktop/scripts/smoke.mjs "${app_args[@]}" --receipt "$receipt_dir/$scheme.json"; then
+    if [[ -f "$work/$scheme.phase" ]]; then
+      grep -Ex 'startup|target|socket|browser_exited|authorization|submit|callback' "$work/$scheme.phase" >&2 || true
+    fi
+    exit 1
+  fi
 done

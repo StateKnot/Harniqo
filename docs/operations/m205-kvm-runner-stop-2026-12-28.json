@@ -1,0 +1,117 @@
+{
+  "date": "2026-12-28",
+  "phase": "consolidated_acceptance",
+  "source": "3925940bccc2fd8c07e6505aa99465c38d7de749",
+  "task": "M2-05",
+  "related_tasks": [
+    "M0-05",
+    "M2-08"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-08"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "host": "指定 Ubuntu amd64 服务器，KVM/libvirt、非 root ResourceBroker、Unix IPC、Node 24.22.1、隔离 PostgreSQL 17.10、独立对象存储和工作台 HTTPS API",
+    "image_id": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "runtime": "Hermes 工作区 VM，1 vCPU、1024 MiB、8192 MiB 数据盘额度。按任务新建底盘副本、网络、过滤器、种子与密钥。",
+    "scope": "临时身份和运行时目录测试清单，固定 VM 路由。通过工作台发布绑定、Runner 注册与 mTLS 领取、Supervisor、Broker、真实来宾 Hermes、工作区模型网关、受控 HTTPS SSE 上游和签名停止回执。Runner 与 Broker 在本次测试使用相同宿主 UID。",
+    "preflight": "模型配置检查、发布、绑定与目标发现通过。首次仅登记 workspace_vm 的测试清单遇到 CAPABILITY_UNSUPPORTED，固定工作区在绑定前还需要 dedicated 清单。仅在隔离数据库为测试配置登记这两种清单。"
+  },
+  "first_attempt": {
+    "result": "未通过。任务进入 running，宿主日志确认网关端口被 UFW 丢弃，未收到模型请求。等待超时，测试工具应急回收本次域并恢复清单。",
+    "correction": "仅限本次虚拟网桥、单一来宾到宿主网关地址与 TCP 模型端口。加入临时规则之前设置 240 秒兜底撤销。测试结束立即删除并反查，取消定时器。未改持久防火墙策略。",
+    "run_sha256": "5e679314c465d4596774569e2c3f889f8f6db373823754926d5ff7971122efd2",
+    "host_sha256": "e1398223ec69fa36007f2019787b3561f8b1fef9ffab6b7d07108f28ae0d9859"
+  },
+  "cancel": {
+    "states": [
+      "accepted",
+      "provisioning",
+      "running",
+      "stopping",
+      "cancelled"
+    ],
+    "immediate_stop_confirmed": false,
+    "provider_requests": 1,
+    "from_request_to_upstream_close_ms": 932,
+    "from_request_to_observed_terminal_and_absence_ms": 2946,
+    "stop_receipt_http": [
+      200
+    ],
+    "proof_signature_and_resource_checked": true,
+    "proof_sha256": "0f227bc98dbf3df2960e5bb33fc84f04f8bc03f7403c4345d25eb465f0051f84",
+    "after_stop_authorization": false,
+    "after_stop_reservation": false,
+    "usage": {
+      "authorized_requests": 1,
+      "confirmed_responses": 0,
+      "reserved_input_tokens": 10830,
+      "reserved_output_tokens": 4096,
+      "environment_records": 1,
+      "precision": "unknown"
+    },
+    "observations": "冷启动期间出现两类暂不可用提示并自行恢复。停止阶段 events:batch 和 renew 均返回 409，与撤回执行权限的约束一致。单独的 vm-stopped 返回 200，重新读取持久化回执并验签。",
+    "run_sha256": "d30c32d752ce52925681ac4a2ad026fcddbcf6f5bbbc37d99dd8a03726b0fa35",
+    "host_sha256": "b54ed21e30233511c4a2e1344ff9b7a77b3cbc099463eaf1fb85616c339ba606",
+    "probe_sha256": "0ed4f14afaa5166b9ea67d3eaf31c81a6d0a9177485a0cf52f71f28490949b5f"
+  },
+  "host_probe_sha256": "f68a2307c1ec8eb24e3ae99d793d4d717ce2dee48a2f1aad96eddce115753808",
+  "expiry_idle": {
+    "result": "未通过单次调用断言。测试端点发送一帧后空闲。10 秒空闲超时短于 30 秒租约，同一任务在租约到期前共观察到 3 次请求。任务进入 reconciling，宿主回收域。没有完成重启步骤。",
+    "correction": "单独重测持续输出，在同一请求每 1250 ms 发一帧，保留网关超时、请求上限、真实租约、单次调用断言和签名要求。空闲上游的原生重试与实际费用仍需单独核对。",
+    "run_sha256": "215153a256a055e062be3191f378d28ef0169aed1a2b47f7903e40e8ba8394fb",
+    "probe_sha256": "040c39e59e05002ea89cdb1d93b5b059367557a00defca6e07c43cbc9c7cbd15"
+  },
+  "expiry_stream": {
+    "states": [
+      "accepted",
+      "provisioning",
+      "running",
+      "reconciling",
+      "failed"
+    ],
+    "fault": "原生启动后、模型输出中向本次独立 Supervisor 进程发送 SIGKILL。按原始租约调用 reconcileRunnerAssignments，待宿主观察到域消失，再用同一持久目录启动 Supervisor。",
+    "lease_remaining_ms": 29949,
+    "provider_requests": 1,
+    "additional_sse_chunks": 24,
+    "upstream_closed_ms_after_kill": 29927,
+    "before_restart": {
+      "assignment_count": 1,
+      "pending": true,
+      "model_authorized": false,
+      "domain_absent": true,
+      "stop_receipts": 0
+    },
+    "restart_after_ms": 31558,
+    "observed_failure_ms_after_restart": 551,
+    "same_assignment": true,
+    "same_attempt": true,
+    "after_stop_reservation": false,
+    "stop_receipt_http": [
+      200
+    ],
+    "proof_signature_and_resource_checked": true,
+    "proof_sha256": "66f51be2cd0e3dcf381c7cdfcd6f0ca19e38723ba4b9ea499cf819c253e27334",
+    "usage": {
+      "authorized_requests": 1,
+      "confirmed_responses": 0,
+      "reserved_input_tokens": 10830,
+      "reserved_output_tokens": 4096,
+      "environment_records": 1,
+      "precision": "unknown"
+    },
+    "probe_sha256": "4c28e82091a9764c9470ff5bb475f57d08b17f6dedba96dda77680f4fde4faa2",
+    "run_sha256": "f54bbf7452c71e9b45118411fa3dd54c29564840ddab8b206cf08065e204ae10",
+    "host_sha256": "209d04ea77deabfc6c054ea4261476f53f8cc89ef767cab05374cbb261d14e79",
+    "runner_sha256": "c0869b15f4ee6be51e5752def04c984db91acc25d5485d0fa09143f2d23a61d8"
+  },
+  "cleanup": "两次成功用例均确认真实域从运行到消失、签名回执入库。临时防火墙规则删除后按相同参数反查未命中。域、网络、过滤器清单恢复，临时服务、定时器、磁盘和对象存储已清理。未替换常驻站点。",
+  "remaining": [
+    "生产权限分离、动态托管、容量与跨工作区验收",
+    "真实模型用量及空闲重试对账、取消与自然完成竞态、API 中断及停止失败恢复",
+    "同一安装版端到端复核和多 Harness 准入。此处请求来自工作台 API 测试程序。"
+  ]
+}

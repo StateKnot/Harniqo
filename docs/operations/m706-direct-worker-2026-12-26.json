@@ -1,0 +1,86 @@
+{
+  "task": "M7-06",
+  "related_tasks": [
+    "M7-05"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-22",
+    "AC-30"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "source": "e918a696b9e18a19e3dbe350a7cb71682cbe8247",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 on temporary storage, loopback HTTPS, Harbor 0.30.0, controlled model and object endpoints.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "before": [
+    {
+      "case": "An expired direct binding with an active writer was not included in the existing Runner counters and had no direct alert.",
+      "log_sha256": "a835b3efbf98cd14b6ae236415628dbba16a40b6692db9cfad25e330cd242f65"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "The inferred spread type did not expose dynamically named snapshot counters. Checked the required fields with a partial assertion on the report.",
+      "log_sha256": "1d6ffa0c152f6dbfd19c61486109f806bcc7329beea8d2cf1800d7faf425bf95"
+    }
+  ],
+  "commands": [
+    "HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts",
+    "deploy/workbench/test_operations.py with the local PG17.11 test image selected in memory",
+    "tsc -p apps/control-plane/tsconfig.json",
+    "Ruby YAML parser and rule references compared with dashboard metric names"
+  ],
+  "process_results": [
+    {
+      "scope": "M7-06 direct Worker loss",
+      "naturalExpiry": true,
+      "toolAlive": true,
+      "heartbeatRecovered": true,
+      "activeWriters": 1,
+      "activeReservations": 1,
+      "starts": 1
+    },
+    {
+      "scope": "AC-10",
+      "tool": "harniqo_write_output",
+      "gateway": "controlled",
+      "deniedFiles": 0,
+      "stalePrompt": "conflict",
+      "expiredDecision": "invalid_input",
+      "staleResponse": 410,
+      "writtenBytes": 28,
+      "auditedDecisions": 2
+    },
+    {
+      "scope": "approval process recovery",
+      "apiKills": 2,
+      "pendingRestored": true,
+      "cursorResumed": true,
+      "decisionReplayed": true,
+      "desktopApprover": true,
+      "starts": 1,
+      "deliveries": [
+        "deny",
+        "allow"
+      ]
+    }
+  ],
+  "checks": [
+    "Worker SIGKILL while a separate registered file tool process was live. No readiness time was edited. After expiry and after Worker restart the same Attempt, workspace, native ID, one active reservation and pending question were preserved. The direct counter went from 1 to 0. The task then completed and the concurrency reservation cleared.",
+    "Separate PG fixture with simulated loss: dashboard and metrics exposed a direct outage and did not double-count a Runner. The synthetic VM lease expired with no stop proof. Reconciliation ran twice, retained a single writer, reserved spend hold and 10 output tokens with no retry.",
+    "HTTP integration and monitor passed, types passed, six alert rules and 18 named metric references parsed."
+  ],
+  "log_sha256": {
+    "direct-green": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935",
+    "worker-loss": "4dd6165e8c290647be888541eea2acf3f7b56d9d1e080fe3395eb0f4c6c7cba9",
+    "types-fixed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "alert-yaml": "144a97599bf94ed24b787a4ca7956ec5f9cd0948bb6515e1fc64db3557cb34ed"
+  },
+  "remaining": [
+    "No live VM, stale guest, real provider charge, production isolation or installed desktop acceptance. The real Worker case checked concurrency, not a currency-denominated balance.",
+    "The cache image is not the private distribution digest. Target Linux systemd scheduling, promtool, actual alert delivery and capacity qualification remain open."
+  ]
+}

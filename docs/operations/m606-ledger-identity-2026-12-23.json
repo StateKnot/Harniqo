@@ -1,0 +1,36 @@
+{
+  "task": "M6-06",
+  "related": [
+    "M6-03",
+    "M6-07",
+    "M6-08"
+  ],
+  "source": "39cf90322bae46ede0df3558d8db588a544a378f",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "从报告追溯首次执行、重试、评分及对账导出",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64，Node 24.22.1，Electron 45.2.1 隔离窗口。主进程使用受控响应，离线读取使用合成矩阵与故障样本。无真实模型或结算。",
+  "regression": "运行编号未变而账单中的重试 Attempt 被替换时，原主进程仍接受账单。主进程现与离线读取工具共用逐笔检查。按报告时间选择原始快照，核对执行、主评分及附加评审的身份。独立费用页仍能查询最新账单。",
+  "checked": [
+    "主进程回归复现 liveAttempt 错配。修复后拒绝首次或重试身份错配、评分错配、缺失费用项、分项之和错误、失效的报告时间。正常报告可显示。",
+    "180 项、6 页的受控桌面导出中，各页汇总一致但环境总时长 902 ms 与 450 + 451 ms 的明细不符，未写文件。正确对账文件包含 6 页。",
+    "隔离 Electron 窗口中，明细过期时显示刷新提示，保留原始运行回复，隐藏不匹配的费用。主进程、渲染器、测试与共享客户端类型检查通过。Vite 提示测试包分块大于 500 kB。",
+    "离线核对保留未知值及费用更正，拒绝等额主评分与附加评审互换。180 项合成基线、重跑和五类故障样本通过。"
+  ],
+  "tests": [
+    "apps/desktop/tests/workbench.test.ts",
+    "apps/desktop/tests/renderer/configuration-editor.tsx",
+    "scripts/qualification/evaluation/check-scale.test.mjs"
+  ],
+  "private_log_sha256": {
+    "m606-ledger-red": "0882a42e61630eb78043d2c89e180c2cfd614ec9dd51223e64a38839f314b13a",
+    "m606-ledger-green": "e8182eda26e77eb8b10d5577d4bf788f845de657627b9671dc50f328171c4a04",
+    "m606-ledger-renderer": "a1f20bb6f811dada32b1a336a19a197a7000261d8dccb5efe16c47ca2a771484",
+    "m606-shared-ledger": "960631d34f52d60bd901399a150d3ffff10e83089e8b5fabc3684ccaee200f10"
+  },
+  "remaining": [
+    "M6-06、M6-07 保持 IMPLEMENTED。M6-08 保持 IN_PROGRESS。指定环境的 180 项真实基线、独立故障实验、重跑、实际计量、平台账务和三端安装版均待验。"
+  ]
+}

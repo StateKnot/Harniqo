@@ -1,0 +1,53 @@
+{
+  "task": "M6-08",
+  "related_tasks": [
+    "M6-06"
+  ],
+  "cases": [
+    "AC-18",
+    "AC-21",
+    "AC-22"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "9e6c0e4056cd93d9a918f613fbf7b7a32b9547c3",
+  "environment": "macOS arm64, Node 24.22.1, temporary PostgreSQL 17.11, loopback HTTPS, controlled execution with Harbor. No live model calls.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "before": "Swapping first and retry environment durations preserved the total. Desktop drill-down and offline audit both accepted the mismatch.",
+  "checks": [
+    "Desktop and control-plane type checks. Three desktop main process tests and eight report and scale tests passed. Desktop rejected a stale first-attempt receipt and swapped durations with a constant 901 ms total.",
+    "Synthetic 180 planned trials plus a separate 180-trial rerun and five marked fault samples. Reject swapped attempt durations. Reject reusing an execution settlement from baseline page five in a fault experiment.",
+    "Two monitor and workbench route tests passed. Checked first released allocation against the ledger by attempt identity and duration. Controlled not_dispatched case includes a pending hold, settlement and correction under rollback."
+  ],
+  "retry_receipt_reads_including_replay": [
+    {
+      "scope": "M6-08 retry allocation",
+      "reason": "never_authorized",
+      "attempts": 2,
+      "firstDurationMatched": true
+    },
+    {
+      "scope": "M6-08 retry allocation",
+      "reason": "not_dispatched",
+      "attempts": 2,
+      "firstDurationMatched": true
+    },
+    {
+      "scope": "M6-08 retry allocation",
+      "reason": "not_dispatched",
+      "attempts": 2,
+      "firstDurationMatched": true
+    }
+  ],
+  "private_report_sha256": {
+    "m608-retry-duration-pg.log": "0b2f18aadc51a012d218df68d69830c806ddb3b884f527c8b328984fbef99049",
+    "m608-retry-duration-red.log": "db782b54853df887812df77209b6608588e968f33463e0febc8d9a42b3fd7fac",
+    "m608-retry-duration-types.log": "a8b54faa6d056a02b7f81bf52b13d62d317f95f7dd364380d2d3e73e997ced2b",
+    "m608-retry-duration-green.log": "b638838afdc3c05e053e41829359b3b83248555b183ee2bb2004965b0f589b95"
+  },
+  "remaining": [
+    "Installed clients, three qualified stable deployments, approved budget, isolated runners, a live 180-trial baseline, frozen rerun, separate fault injections, and reconciliation with provider statements."
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": {
+    "M6-06": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "source": "853eda484de39d18e6abb8880494f81e05afa469",
+  "cases_partial": [
+    "AC-21"
+  ],
+  "phase": "local trace and grading evidence",
+  "qualification_passed": false,
+  "new_model_calls": 0,
+  "new_scores": 0,
+  "new_baseline_trials": 0,
+  "mac": {
+    "platform": "macOS arm64, Node 24.22.1",
+    "asar_sha256": "5f2c85bd034f968560b270a45f795629a781fca73f736b2ec26c8fd9854fd687",
+    "electron": "45.2.1",
+    "tests": 245,
+    "packaged_startup_and_isolation": true,
+    "native_multi_select_verified": false,
+    "renderer": "工程安装包内原有 preload 和 renderer，校验界面资源摘要后在隔离的 Electron 离屏测试中载入。测试用读取器对真实文件生成的投影替代选择窗口的返回值，未通过操作系统文件选择器。"
+  },
+  "source_references": [
+    "m607-installed-fixed-rerun-2026-12-29.json",
+    "m607-installed-save-2026-12-29.json",
+    "m605-installed-scoring-2026-12-29.json"
+  ],
+  "offline": {
+    "archived_grades": 9,
+    "selected_traces": 7,
+    "events": 92,
+    "tool_completions": 15,
+    "rejected_groups": 6,
+    "by_round": [
+      {
+        "group": "first",
+        "matched": [
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "hermes",
+            "ordinal": 1,
+            "tools": 2,
+            "events": 14,
+            "fit": true
+          },
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "openclaw",
+            "ordinal": 2,
+            "tools": 2,
+            "events": 13,
+            "fit": true
+          },
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "opencode",
+            "ordinal": 3,
+            "tools": 2,
+            "events": 12,
+            "fit": true
+          }
+        ]
+      },
+      {
+        "group": "second",
+        "matched": [
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "hermes",
+            "ordinal": 1,
+            "tools": 2,
+            "events": 14,
+            "fit": true
+          },
+          {
+            "outcomes": [
+              "succeeded",
+              "failed",
+              "succeeded"
+            ],
+            "candidate": "openclaw",
+            "ordinal": 2,
+            "tools": 3,
+            "events": 15,
+            "fit": true
+          },
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "opencode",
+            "ordinal": 3,
+            "tools": 2,
+            "events": 12,
+            "fit": true
+          }
+        ]
+      },
+      {
+        "group": "panel",
+        "matched": [
+          {
+            "outcomes": [
+              "succeeded",
+              "succeeded"
+            ],
+            "candidate": "opencode",
+            "ordinal": 3,
+            "tools": 2,
+            "events": 12,
+            "fit": true
+          }
+        ]
+      },
+      {
+        "group": "conflict",
+        "rejected": true
+      }
+    ]
+  },
+  "observations": [
+    "旧入口仅支持单文件。首次尝试同时选择对账报告和三份轨迹失败。现在支持一份报告和同批次的脱敏轨迹。读入时核查清单、实验、试验、运行、首次与当前尝试、序号、关联和已裁剪范围。渲染层收到只读投影。",
+    "首轮及固定重跑各提供三份轨迹，另一轮仅提供 OpenCode。三份普通报告各自与对应对账报告的明细一致，全部九项沿用原有独立主评分。前两轮的轨迹事件数分别为 14/13/12 和 14/15/12，末轮 12 条。未补齐缺少的轨迹。",
+    "固定重跑中的 OpenClaw 有一次工具调用失败，后续工具成功，交付与独立评分通过。逐条对照工具结果、时长、关联、字符数、序号和终态。部分轨迹筛选不改变总分母。不同实验、同项多份、缺失报告和多份报告等六组输入被拒绝。",
+    "离屏测试最初在上一个对话框卸载前就打开下一份，并错误假定各工具均成功。改为等待窗口组件卸载后逐项与原轨迹比对。测试数据和正式评分未更改。"
+  ],
+  "remaining": [
+    "Mac 锁屏，系统原生选择器和正式安装版完整操作待验。未替换日常安装包。Windows 与 Linux 的多选入口仍需原生验证。",
+    "指定平台 SSH 超时，备用入口在认证前断开。恢复后先核实临时资源回收、模型调用、参数和端点。正式候选、180 项基线、独立故障实验及结算仍未验收。"
+  ],
+  "private_sha256": {
+    "red.log": "0cda7abfc23388165a17f9f584c4d5105fe2862affa4091b13e40bcf30b0804e",
+    "desktop.log": "b6aac8014414eef783bc40447156d00d93590f15ce372e1c27d4507a3da0b9a7",
+    "renderer.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "installed/smoke.log": "f2687ceca0c93e3e3e321de4fd87667d9cf9fa2fef4ec9ea1dd945d0ba6b1169",
+    "input-sha.json": "f4d506ef1cc181ab096692e95f2af04724bbbe2a79397f1acfdb88f22b9cef6e",
+    "trace-join.json": "d057154918f3ea338f165064d19c3b7c89b0c32e8406461c2c236f663720f0b6",
+    "test-render.cjs": "09138bf1015febbef894479cfe3e7efa0fbca7d0d4bd3f2cee2695396d7de4e9",
+    "display.json": "2bca9dd3b004733c5c5aaab6d46a0f108afa5265479f03ad51d7df1854c3bf6c",
+    "overview.png": "0ae1c8c39643701a282bd7a98c73d7d67e711b30cd0ad26f8b80e208ce040f1e",
+    "detail.png": "f901e119a64fe7526aab62d7a673b46581983b63732a878baeb7f9c99a85ec9b",
+    "partial.png": "cf67a33c94eafaa64115344e6e4e9c58ca9e6e4f031a51235c1d3b82bfdf4617",
+    "openclaw.png": "954972979f9dcb38faa13dbf56848d1247b0a9757a8aa4881b9c937d97c965e9"
+  }
+}

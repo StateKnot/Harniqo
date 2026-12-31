@@ -1,0 +1,23 @@
+{
+  "task": "M3-01",
+  "source": "312228b0dfd26a1e09901ebadaf6833081bee43d",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运行详情展示平台会话、执行尝试、输入快照、工作区、Harness 版本和运行实例。仅在收到原生运行编号后显示新建、续聊或恢复方式。未确认时可单独刷新身份，终态保留原始关联。",
+  "checks": [
+    "macOS arm64 开发检查通过。PostgreSQL 17 工作台 API 与存储回归、控制面与桌面类型检查、281 个契约样例、15 个状态转换、34 项桌面回归通过。",
+    "隐藏 Electron 窗口覆盖未确认、续聊回执、撤权及历史。配置测试原来把 CLI 拒绝当成数据库拒绝，现分别验证两层约束。受控 Hermes 测试未调用模型。"
+  ],
+  "private_report_sha256": {
+    "m301-identity-tsc-final.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m301-identity-contracts.json": "7080c59dd584036a4691ef18252a695da9932e7ce723680505a4a03c39bc9e41",
+    "m301-identity-main-fixed.log": "37a3524319fa8c4225856484bedc06e37fb2f960e494019a29e6f98cec05fd79",
+    "m301-identity-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m301-identity-renderer.log": "fbbc649bc8fb04f5c703301bc8ca7331cff0dcb2769b9945482a485bb0e07601",
+    "m201-supervisor-http/route-m301-identity.json": "0cc1c5f1d8fef280761bacef383c24be053a7c8e5464f4be2593868397841358",
+    "m201-supervisor-http/store-m301-identity-limits.json": "eaec35ffc7303eeb0bfe76ae5fb1cd3076b5a8f76d9dfa6bd7c4dfab1389b8dc"
+  },
+  "remaining": [
+    "指定环境应用 037，在安装版通过真实原生会话和回执核对新建、续聊、重连和越权。工具时间线、子任务和原始日志另行开发。"
+  ]
+}

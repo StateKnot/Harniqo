@@ -1,0 +1,26 @@
+{
+  "task": "M6-05",
+  "source": "6abbe22c972dd5f323e2a217c5f7f7cb2d1d02e5",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "任务集可附上自包含页面和隐藏目标。独立评分程序校验原始附件、动作、规则及程序摘要，在固定版本的真实 Chromium 重放点击、填写和选择，跨脚本环境读取最终页面。实验页展示逐项结果，区分动作无效、控件不可用、目标不符及评分异常。",
+  "checks": [
+    "macOS arm64、CPython 3.12.13、Headless Shell 156.0.8078.4、Node 24.22.1 及临时 PostgreSQL 17.11 的契约、类型、桌面、评分与数据库开发回归通过。",
+    "6 项真实无界面浏览器合成测试，预约成功 6/6，遗漏视频 5/6 且整项失败。覆盖遮挡、禁用、缺失和重复 ID、输入内容、安全边界、版本与页面摘要错误。",
+    "507 个契约样例，22 项 Supervisor 和 6 项资源测试通过。Electron 隔离窗口验证示例和受控评分结果。临时数据库验证 096 迁移、导入权限、清单固定、原页交付、拒绝纯文字成功声明及错误检查数组。持久化采用受控回执，未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m605-browser-contract.json": "bdd2714a654120b78bb5c5fb9a7d628e1a254e794087867bc21f942da7f5322e",
+    "m605-browser-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-browser-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-browser-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m605-browser-db.log": "19c19ab25960f8ef85dbfa8c3b02dffa5a460373a6ba344d91316e7f1adfc953",
+    "m605-browser-headless1.log": "5c6db2c41f721947ed3350fda7fe2e83d1a351dc907a05d78608fd6067c235f4",
+    "m605-browser-supervisor.log": "0b235fb2fbefad7ddf2bb1e0d2c34f10eb3d463b3fd3b461f9afce76500329db",
+    "m605-browser-slots.log": "bff4012da84fa61f0cd5bbd20acbe80db80531333fe52a02b31ce90b9ed20900"
+  },
+  "remaining": [
+    "当前支持自包含离线单页与声明式操作重放。Linux amd64 专用浏览器镜像、分发许可、真实 Harness、KVM 无网环境的浏览器沙箱、停机回收和容量待集中验收。",
+    "模型评审、人工复核、完整证据与费用归属仍需开发。"
+  ]
+}

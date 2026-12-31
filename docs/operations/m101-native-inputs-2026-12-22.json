@@ -1,0 +1,18 @@
+{
+  "task": "M1-01",
+  "source": "b0293f9994d69bed66bfbc423dfda4e8a8209871",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[桌面构建与安装检查](../../apps/desktop/README.md#installed-release-smoke)覆盖四个原生组合。构建和 CI 使用同一份共享输入清单，修复兼容性规则或许可证单独变更时原生流水线未触发的问题。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 工作流输入覆盖、构建入口语法与分发清单及安装回执回归 10 项通过。",
+    "本机解析原工作流发现未覆盖 LICENSE 和 packages/contracts/compatibility.ts。修复后 push 与 pull_request 过滤条件均包含 14 个现有共享文件及两项桌面与 CI 样本。核对已安装包身份、安装器与应用归档摘要不匹配时拒绝。"
+  ],
+  "private_report_sha256": {
+    "m101-trace-before.log": "2c00c78c140d53730a7a825472a57f57fc95aeaf266747e0d0bb1dcf66b80b61",
+    "m101-trace-final.log": "778775c73a5fcc1ae8a9b528615e8b035782259286af94f26b398f3285a5ffb1"
+  },
+  "remaining": [
+    "本次未重新构建、签名或安装。四个原生组合均需按最终源码版本复核，Windows Server 打包不能代替 Windows 11 安装。真实安装、系统集成、更新和回退按 M1、M8 集中验收。"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-05",
+  "related_tasks": [
+    "M2-06",
+    "M3-03",
+    "M3-07"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-08",
+    "AC-10"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "ac1fdae52b1fdf19a71146fe350d17e4d8727347",
+  "environment": {
+    "desktop": "macOS arm64 internal installation 0.1.0 under a temporary home. Fresh client profile and browser login for each of three invocations. Real Electron workbench controls.",
+    "server": "Designated Ubuntu amd64 host. LAN HTTP discovery and HTTPS OIDC. Separate HTTPS API via loopback SSH forwarding with original hostname and certificate. Isolated PostgreSQL, object store, worker, mTLS connector and native Docker Hermes.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "provider": "Controlled HTTPS responder using a synthetic text file and delayed cancellation reply. No paid model calls in these cases.",
+    "live_platform_changed": false
+  },
+  "prior_failed_site": {
+    "source": "5a4f8e08439f6659dbe1c3a7a0a7684f8626f353",
+    "counted_as_pass": false,
+    "cancel": "The probe reused the original submit gesture after waiting for running. No stop command was recorded and the turn succeeded. Use a fresh activation and recheck the selected Run, prompt and enabled Stop button.",
+    "approval": "In the visible-window series, two intended denials expired. The other intended denial recorded an allow by the integration principal and one matching synthetic artifact. The probe was observation-only for decisions. No driver click was sent. The origin of that approval is undetermined. Excluded the whole series and preserved its evidence.",
+    "installed_asar_sha256": "8c6cad7bf11324241ac3a49164b98e86b77ad08883a88c4a78de7d02a4ee5aec",
+    "database_snapshot_sha256": "56c92ed0c8d71120f98b24d661cee16f78c13ac5323caac035d61cf53640bb0f"
+  },
+  "procedure": [
+    "Both desktop TypeScript checks and ten smoke tests passed. Native startup and installed package identity verified.",
+    "New disposable site. In separate invocations the test operator (Codex) supplied a fresh terminal confirmation for each displayed synthetic request after digest validation. The hidden renderer rechecked the request and activated the corresponding enabled React control. Both cards reported receipt by the executor.",
+    "Independently recomputed the action digests over Attempt, filename, media type, byte count and content hash. Matched installed receipts to database rows by Run and Attempt. Compared the approved artifact metadata to the expected bytes.",
+    "Third invocation cancelled the running turn with an independent gesture. Required a confirmed cancelled state, no visible reply or remaining stop button and a notice explaining the wait. Submitted the next instruction once and checked its exact reply."
+  ],
+  "limits": "Dedicated isolated service with a controlled model. No client download in this drill. No permanent deployment upgrade, managed VM fault, installed approver revocation race, other operating systems or release signing covered.",
+  "observed": {
+    "profiles": 3,
+    "sessions": 1,
+    "submissions": 4,
+    "unique_runs": 4,
+    "one_attempt_and_release_per_run": true,
+    "event_counts_match_last_sequence": true,
+    "approval_actor_matches_principal": true,
+    "turns": [
+      {
+        "action": "deny",
+        "audit": [
+          "pending",
+          "denied",
+          "dispatched",
+          "received"
+        ],
+        "artifacts": 0,
+        "events": 12,
+        "final": "succeeded",
+        "reply_matched": true,
+        "seconds": 36.36
+      },
+      {
+        "action": "allow_once",
+        "audit": [
+          "pending",
+          "allowed",
+          "dispatched",
+          "received"
+        ],
+        "artifacts": 1,
+        "expected_bytes": 38,
+        "artifact_sha256_matches_same_attempt": true,
+        "events": 12,
+        "final": "succeeded",
+        "reply_matched": true,
+        "seconds": 27.24
+      },
+      {
+        "action": "stop",
+        "stop_commands": 1,
+        "stopping_events": 1,
+        "artifacts": 0,
+        "events": 7,
+        "final": "cancelled",
+        "no_visible_reply": true,
+        "wait_explained": true,
+        "seconds": 19.98
+      },
+      {
+        "action": "continue",
+        "artifacts": 0,
+        "events": 8,
+        "final": "succeeded",
+        "reply_matched": true,
+        "seconds": 314.42
+      }
+    ],
+    "temporary_services_and_tunnel_released": true,
+    "temporary_installations_removed": 2
+  },
+  "private_sha256": {
+    "installed_asar": "989cf75ed853a99753d1b6cc9f0cdd6e2620ce2014ae314f6db97bc33690ea28",
+    "deny": "cd09d144b78429be8dd0f080efc98cfad843e2e8674450a56cb721ad89a82ac6",
+    "allow": "6845bf6509624d5bf42bc58a7ac6aa5261bce9ed1e18df311b2e99389d6faa00",
+    "cancel_and_continue": "b378d250a8d5ab3cd93c614e8a7d26f6e2a67efb7e3552cfd094c271868f32dc",
+    "final_database": "a3a3c7b48eaa8907195eaa2846d9524e98103b2a30e9adee6bb6cea8505b8b15",
+    "responder_log": "c2b12b20fdf7480f997370e6774de993cab689f1b97601de9a1323f1648e5bfa"
+  }
+}

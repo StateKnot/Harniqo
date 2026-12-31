@@ -1,0 +1,26 @@
+{
+  "task": "M5-02",
+  "source": "a158d47ac51f5962e4aaa2ebf206f75ba4ba7982",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "客户端可启动保存的对比、逐项取消并从项目历史恢复进度。控制面持久排队，按并发数分配独立工作区，复用 Run 事务、组织和项目预算、计费版本及停止机制。单项失败不撤销其余运行。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 类型检查、419 项契约样例、44 项工作台与附件测试、隔离 Electron 控件、本机 PostgreSQL 17.11 和 HTTPS 回归通过。",
+    "受控 Octop 和 OpenCode 工作区使用相同输入、独立 Run 与预算预留。并发 1 时停止待确认不释放槽，受控终态后下一项入队。并发 2 时两个 Run 同时受理。覆盖重复启动、越权拒绝、单项取消、缺少独立实例、预算耗尽和另一项继续执行。",
+    "扩展回归首次在已有升级报告时间校验处中断。测试在生成时间戳前等待数据库记录时间下界后复跑通过，生产规则未改。受控终态由测试写入，未运行真实模型。"
+  ],
+  "private_report_sha256": {
+    "m502-dispatch.json": "dd9615f44da1672382ed1c62efb2835b794cb9f9268b65966dded69069dfac0b",
+    "m502-parallel-2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m502-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m502-unit.log": "4bb63fde448646d37bd0f66abb97208ada4e0de59d3433592bf7a1188e739228",
+    "m502-execution-ui.log": "4740c95adb7623bb830c51fad1cb45eca3a05b1d47ef8f26392bc6d9cf1309af",
+    "m201-supervisor-http/route-m502-dispatch.json": "a4769d268c8f418953b8c8173a35d1f1175cdd9ddd69635ba3fd4d81a0d374f0",
+    "m201-supervisor-http/route-m502-parallel.json": "ecd6f5513b778cca52aead89a1cf76bb5b1edf5578eaf3bc64a9385ac1e1e1a0",
+    "m201-supervisor-http/route-m502-parallel-2.json": "146243b0256cba5b64400a9322aca7163d915cc2033500da8fba52a26d20a882"
+  },
+  "remaining": [
+    "指定服务器 SSH 两个入口超时，未同步部署。安装版、三个正式 Harness 真实并行任务、独立文件与记忆、实际停止及费用核对仍待集中验收。",
+    "受管工作区准备与取消清理、多副本调度、API 重启及断网恢复、容量故障需集中验证。"
+  ]
+}

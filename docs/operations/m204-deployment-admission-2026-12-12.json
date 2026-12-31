@@ -1,0 +1,66 @@
+{
+  "task": "M2-04",
+  "code_commit": "114ab51470e29ca5c8860fd61a5c692506f3d990",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "user_flow": "Authorized manager changes a provisioned deployment admission from the desktop. The setting is project-owned and a drained deployment stops accepting new Runs; accepted Runs, history, stop and idempotent receipts remain accessible. Reopening still requires actual readiness.",
+  "checks": [
+    {
+      "scope": "Canonical deployment admission GET/PUT, problem codes and regenerated OpenAPI.",
+      "private_log": "m204-deployment-admin-2026-12-12/contracts.json",
+      "sha256": "d91b31b59fef7e137831401def380ccb9a165a97776012142f559801bde71b4e"
+    },
+    {
+      "scope": "PostgreSQL 17.11 + HTTPS/JWT: explicit manager reads and changes admission, unauthorized mutation rejected and stale revision conflicts.",
+      "private_log": "m204-deployment-admission-2026-12-12/route-admission.log",
+      "sha256": "f56c546495e4ad0fa5802f5874ded805a132c337a9089cf62efa468b9064c1eb"
+    },
+    {
+      "scope": "PostgreSQL locks a competing submit behind a management transaction; drain rejects new intake, old command replay works. Revoke-read clears management.",
+      "private_log": "m204-deployment-admission-2026-12-12/store-admission-final.log",
+      "sha256": "5855384e483fd0b0ea9f874faad4d4cbb822fe7999ce2e50e8b9023475f4d2c5"
+    },
+    {
+      "scope": "PostgreSQL/pg-boss actual submission and quota regression.",
+      "private_log": "m204-deployment-admission-2026-12-12/queue-admission.log",
+      "sha256": "ac81b010ec6df454c9f3180f9dbe40944153ca66a22a12f92077bfe2299c7675"
+    },
+    {
+      "scope": "Actual bootstrap of temporary PostgreSQL, default permissions, scoped grant and revoke, disabled OIDC identity, idempotent operator commands.",
+      "private_log": "m204-admission-2026-12-12/authorization-cli.json",
+      "sha256": "f61808e7f53b96a641e756e05d3c876645af2b8be1ad2e260ae540f1da9cff45"
+    },
+    {
+      "scope": "Accepted Run continues after drain; already running writer can be stopped.",
+      "private_log": "m204-admission-2026-12-12/execution-admission.json",
+      "sha256": "5b550fe6721fdc6f503397515765bd9abf772e15fb7aa7936f8a5ab5e1ccbfb7"
+    },
+    {
+      "scope": "Queue worker proceeds with previously accepted calls under drained admission.",
+      "private_log": "m204-admission-2026-12-12/worker-admission.json",
+      "sha256": "3d4234e0a04f6f3b377c2754a011592a202e492b96b15ccf6c9b04d51268c763"
+    },
+    {
+      "scope": "33 desktop boundary, admission and continued-session checks.",
+      "private_log": "m204-admission-2026-12-12/desktop-admission.log",
+      "sha256": "a12c3a5601e48481b81055d2fa3cc75034ffc6eba42f30ea9c6418276f12f8cd"
+    },
+    {
+      "scope": "Desktop TypeScript.",
+      "private_log": "m204-admission-2026-12-12/desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    },
+    {
+      "scope": "Control-plane TypeScript.",
+      "private_log": "m204-deployment-admin-2026-12-12/control-types.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "environment": "Local macOS arm64 with Node 24.22.1 and ephemeral loopback PostgreSQL 17.11. No model, installed-client or designated-server change.",
+  "remaining_development": [
+    "Project-level directory for managers without a private Run session.",
+    "Configuration snapshots and model/resource selection, provisioning, diagnostics and cleanup of managed deployments."
+  ],
+  "consolidated_acceptance": [
+    "Installed multi-platform clients managing actual deployments, designated environment, real identities and concurrent Runs."
+  ]
+}

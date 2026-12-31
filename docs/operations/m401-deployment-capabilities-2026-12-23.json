@@ -1,0 +1,89 @@
+{
+  "task": "M4-01",
+  "criteria": [
+    "PR-02",
+    "AC-15"
+  ],
+  "date": "2026-12-23",
+  "source": "01b1d971f9ed722330647d4c583a2a7452610571",
+  "phase": "集中验收",
+  "scope": "目录声明、部署审批策略及必需能力准入的本机子项",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, PostgreSQL 17.11，本机隔离数据库、HTTPS/JWT、受控网关与服务",
+  "reproduced": [
+    "OpenClaw 版本提供审批证据，预绑定部署关闭审批时，读取能力未标明禁用，提交却会拒绝。迁移 130 保留原有提交检查，在下发前显示部署限制。",
+    "初次复验错误假定 Octop 启用审批后文件通道已就绪，实际在 Worker 接入前缺少 files。补测就绪前后两个时点。"
+  ],
+  "checks": [
+    "控制面、桌面主进程、渲染进程和测试类型通过。隐藏 Electron 选中审批后刷新到禁用状态，阻止下发，保留用户选择、指令和附件，明确取消该要求后才能继续。未知用量和只保证停止当前轮次的强停止请求均受阻。Vite 仍提示存在超过 500 kB 的分块。",
+    "工作台 HTTPS 集成启用桌面恢复用例。未授权访问被拒绝，登记时拒绝错误版本、报告摘要及未证明能力。受控报告不计为正式支持。禁用审批、缺文件、缺强停止等请求返回 422 和 CAPABILITY_UNSUPPORTED。",
+    "预绑定部署覆盖以下组合。Octop 启用审批时，未声明额外要求的请求仍因缺少文件通道被拒绝。接入 Worker 后缺项清空，完成上传、下发和审批。"
+  ],
+  "observations": [
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "openclaw",
+      "approval": false,
+      "beforeWorker": [],
+      "external": false
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "openclaw",
+      "approval": true,
+      "beforeWorker": [],
+      "external": false
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "octop",
+      "approval": false,
+      "beforeWorker": [],
+      "external": false
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "octop",
+      "approval": true,
+      "beforeWorker": [
+        "files"
+      ],
+      "external": false
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "opencode",
+      "approval": false,
+      "beforeWorker": [],
+      "external": false
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "opencode",
+      "approval": false,
+      "beforeWorker": [],
+      "external": true
+    },
+    {
+      "scope": "M4-01 approval policy",
+      "harness": "opencode",
+      "approval": true,
+      "beforeWorker": [],
+      "external": false
+    }
+  ],
+  "limitations": [
+    "没有访问指定服务器或执行现场迁移。部署前需同步源码并应用迁移 130。",
+    "受控服务和隐藏窗口无法证明真实发行版、模型或三端实装。AC-15 至少三个正式原生 Harness、可选能力逐项验收和外部服务停止边界待验。"
+  ],
+  "logs_sha256": {
+    "m401-control-final.log": "4c4678cc3588e7ee35bdd4efec7d37668ba19da6ca330e525608b21a60f23912",
+    "m401-renderer-red.log": "48b3d816765b66ab6fe97c6c0d6828a5c8f4963298a27ab73e27baee4ffa5832",
+    "m401-renderer.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m401-route-files.log": "2a66b42eeeb1847d723c4fd2c4065356d5e6799127c686e80f3771f78d67db17",
+    "m401-route-red.log": "665b37a9e51f399fac6f5afe83ac2985525db945888df7c1223c742d45906519",
+    "m401-route.log": "0f6e3a62b128360d8999467f7afa2ea3b72268bc330bc1e0bf6d9378dd8c4831",
+    "m401-types-all.log": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96"
+  }
+}

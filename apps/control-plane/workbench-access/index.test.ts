@@ -109,7 +109,7 @@ test('rejects ambiguous in-process configuration and bounds unavailable key resp
   }
 });
 
-test('PostgreSQL resolves only an active exact identity in the configured organization', {
+test('PostgreSQL verifies exact identities, lifecycle and shared admission across API replicas', {
   skip: !process.env.HARNIQO_ACCESS_POSTGRES_URL, timeout: 20_000,
 }, async () => {
   const url = new URL(process.env.HARNIQO_ACCESS_POSTGRES_URL!);
@@ -117,13 +117,15 @@ test('PostgreSQL resolves only an active exact identity in the configured organi
   assert.equal(url.hostname, '127.0.0.1');
   assert.equal(url.pathname, '/harniqo_access_test');
   const connect = (connectionString: string) => new Kysely<unknown>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 1, connectionTimeoutMillis: 3000 }) }),
+    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000 }) }),
   });
   const admin = connect(url.href);
   const principalId = randomUUID();
   const password = randomBytes(32).toString('hex');
   let runtime: Kysely<unknown> | undefined;
   try {
+    const other = randomUUID();
+    const admission = await readFile(new URL('./103-organization-admission.sql', import.meta.url), 'utf8');
     const store = await readFile(new URL('../workbench-store/001-first-run.sql', import.meta.url), 'utf8');
     const identities = await readFile(new URL('./002-external-identities.sql', import.meta.url), 'utf8');
     await admin.transaction().execute(async tx => {
@@ -133,9 +135,10 @@ test('PostgreSQL resolves only an active exact identity in the configured organi
       await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
       await sql.raw(store).execute(tx);
       await sql.raw(identities).execute(tx);
+      await sql.raw(admission).execute(tx);
       await sql`INSERT INTO harniqo.external_identities VALUES
         (${config.issuer}, 'Case-Sensitive-Subject', ${config.organizationId}, ${principalId}, true),
-        (${config.issuer}, 'different-organization', ${randomUUID()}, ${randomUUID()}, true)`.execute(tx);
+        (${config.issuer}, 'different-organization', ${other}, ${randomUUID()}, true)`.execute(tx);
     });
     url.username = 'harniqo_control';
     url.password = password;
@@ -150,6 +153,56 @@ test('PostgreSQL resolves only an active exact identity in the configured organi
     assert.deepEqual((await sql`SELECT principal_id FROM harniqo.external_identities`.execute(runtime)).rows, []);
     await sql`UPDATE harniqo.external_identities SET enabled = false WHERE principal_id = ${principalId}`.execute(admin);
     await assert.rejects(authenticate(bearer), { code: 'FORBIDDEN' });
+    await sql`UPDATE harniqo.external_identities SET enabled = true WHERE principal_id = ${principalId}`.execute(admin);
+    const saas = (organizationId: string) => createWorkbenchAccess(runtime!, { ...config, organizationId, admission: 'saas' },
+      async () => Response.json({ keys: [key.jwk] }));
+    const a = saas(config.organizationId);
+    const replica = saas(config.organizationId);
+    const b = saas(other);
+    const bToken = await key.bearer({ sub: 'different-organization', organization_id: config.organizationId });
+    async function modify(org:string, action:string, revision:number, rate:number|null=null, burst:number|null=null) {
+      return admin.transaction().execute(async tx => {
+        await sql`SET LOCAL ROLE harniqo_migrator`.execute(tx);
+        return sql`SELECT harniqo.change_organization_admission(${org},${action},${revision},
+          ${'case-'+revision},${rate},${burst})`.execute(tx);
+      });
+    }
+    await assert.rejects(a(bearer), {code:'FORBIDDEN'});
+    for (const org of [config.organizationId,other]) {
+      await modify(org,'register',0,1,3);
+      await assert.rejects(org===other ? b(bToken) : a(bearer), {code:'FORBIDDEN'});
+      await modify(org,'activate',1);
+    }
+    await assert.rejects(authenticate(bearer), {code:'FORBIDDEN'}); // a private-mode replica cannot evade the gate
+    await assert.rejects(a(bToken), {code:'FORBIDDEN'});
+    const attempts = await Promise.allSettled(Array.from({length:12}, (_,i)=>(i%2 ? a : replica)(bearer)));
+    assert.equal(attempts.filter(r=>r.status==='fulfilled').length,3);
+    for (const r of attempts) if (r.status==='rejected') assert.equal(r.reason.code,'QUOTA_EXCEEDED');
+    assert.equal((await b(bToken)).organizationId,other);
+    assert.equal((await a(bearer,'recheck')).principalId,principalId);
+    await assert.rejects(sql`SELECT * FROM harniqo.organization_admission`.execute(runtime), {code:'42501'});
+    await assert.rejects(sql`SELECT harniqo.change_organization_admission(${other},'suspend',2,'attack',null,null)`
+      .execute(runtime), {code:'42501'});
+    await assert.rejects(modify(config.organizationId,'suspend',1),/stale_organization_revision/);
+    await assert.rejects(modify(config.organizationId,'retire',2),/invalid_organization_transition/);
+    await modify(config.organizationId,'suspend',2);
+    await assert.rejects(replica(bearer,'recheck'),{code:'FORBIDDEN'});
+    await modify(config.organizationId,'limits',3,1,1);
+    await modify(config.organizationId,'resume',4);
+    assert.equal((await replica(bearer)).principalId,principalId);
+    await assert.rejects(a(bearer),{code:'QUOTA_EXCEEDED'});
+    await sql`UPDATE harniqo.organization_admission SET updated_at=clock_timestamp()-interval '61 seconds'
+      WHERE organization_id=${config.organizationId}`.execute(admin);
+    assert.equal((await a(bearer)).principalId,principalId);
+    await modify(config.organizationId,'suspend',5);
+    await modify(config.organizationId,'retire',6);
+    await assert.rejects(modify(config.organizationId,'resume',7),/invalid_organization_transition/);
+    await assert.rejects(a(bearer),{code:'FORBIDDEN'});
+    assert.equal((await sql`SELECT revision FROM harniqo.organization_admission_history
+      WHERE organization_id=${config.organizationId}`.execute(admin)).rows.length,7);
+    assert.equal((await b(bToken)).organizationId,other);
+    await sql`UPDATE harniqo.external_identities SET enabled = false WHERE organization_id = ${other}`.execute(admin);
+    await assert.rejects(b(bToken,'recheck'), { code: 'FORBIDDEN' });
   } finally {
     await runtime?.destroy();
     await admin.destroy();

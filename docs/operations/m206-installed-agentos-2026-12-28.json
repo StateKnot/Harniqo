@@ -1,0 +1,127 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-06",
+  "related_tasks": [
+    "M1-03",
+    "M1-07",
+    "M2-03",
+    "M4-07",
+    "M5-04"
+  ],
+  "cases": [
+    "AC-02",
+    "AC-05",
+    "AC-06",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "a52a071384bbd82e217b0ce002fd4005fa25d194",
+  "server_and_submission_source": "6bc7133893c6c8ea96ca4388fe0da2d6bc7ef9b9",
+  "environment": {
+    "desktop": "macOS arm64 0.1.0 ad hoc installation in disposable user directories, real renderer, preload and Electron. Each launch used a fresh profile. Headless Chrome used the dedicated login fixture and pinned server certificate.",
+    "server": "Designated Ubuntu amd64. Persistent HTTP discovery and HTTPS OIDC directly on the LAN. HTTPS workbench API on an isolated site via loopback SSH forwarding with the original TLS hostname. Separate PostgreSQL, object storage, worker, mTLS and dedicated container.",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "installed_asar_submit": "3609b3710ce66af63a7dbbf733f6c8fa940474509be384ae2866805570908b80",
+    "installed_asar_restore": "98f422f6d75cc30a08a9f50a20d54f1ec333edbc752641b5308bc8c8aed384a2",
+    "change_between_builds": "Only apps/desktop/src/main/smoke.ts changed. Confirm the older snapshot request actually failed and the correct Run displayed reconnecting. On request inspect the reported label and positive total tokens in each restored Run."
+  },
+  "lan": {
+    "before": "Mac timed out. Host discovery returned 200. Source-specific TCP route lookup selected the tunnel for replies while SSH used the wired interface. Existing LAN firewall rules were present.",
+    "test": "A time-limited route for the test Mac restored service, then reverted. Enabled a separate oneshot service for LAN replies on the three existing service ports using the existing LAN table. Default route and firewall unchanged.",
+    "after": {
+      "discovery": 200,
+      "oidc_metadata": 200,
+      "oidc_endpoints_match": true,
+      "unauthenticated_workbench": 401,
+      "installed_http_discovery": true,
+      "installed_browser_login": true,
+      "signed_out_locally": true
+    },
+    "reboot_verified": false,
+    "permanent_services": {
+      "control_plane": "active",
+      "workbench_api": "active",
+      "worker": "active",
+      "working_directory_git_head_prefix": "563250627efc",
+      "process_build_verified": false,
+      "upgraded": false
+    }
+  },
+  "preflight": [
+    "Unattended login failed without the dedicated test browser. A harness wrapper syntax issue was corrected before the successful browser check. No automated access to the normal browser profile.",
+    "The test account had no membership in the first isolated project. Catalog rejected, no model request. A new isolated project was provisioned for that fixture. The permanent site was unchanged."
+  ],
+  "observed": {
+    "deployment": "Hermes",
+    "same_deployment": true,
+    "submitted": 2,
+    "distinct_run_ids": true,
+    "states": [
+      "succeeded",
+      "succeeded"
+    ],
+    "same_random_code_matched_twice": true,
+    "followup_included_code": false,
+    "attempts": [
+      1,
+      1
+    ],
+    "http_status": [
+      200,
+      200
+    ],
+    "reported_model": "qwen3.8-flash-group",
+    "matching_usage_records": [
+      1,
+      1
+    ],
+    "last_seq": [
+      11,
+      10
+    ],
+    "event_count_matches_last_seq": [
+      true,
+      true
+    ],
+    "total_gateway_requests_after_reopen": 2,
+    "original_install": {
+      "read_only_reopen": true,
+      "replies_matched": true,
+      "submissions": 0,
+      "emulation": "HARNESS_HISTORY_OFFLINE_STATE_NOT_OBSERVED"
+    },
+    "instrumented_install": {
+      "automatic_latest": true,
+      "interrupted_older_snapshot_request": true,
+      "reconnecting_visible_on_selected_run": true,
+      "restored_same_two_runs_in_reverse_order": true,
+      "both_reply_texts_matched": true,
+      "both_usage_labels_and_positive_totals_visible": true,
+      "submissions": 0,
+      "signed_out_locally": true
+    },
+    "cleanup": "Temporary installs, test services, volumes and SSH forward removed. No replacement of the user's installed app."
+  },
+  "checks": {
+    "main_typecheck": true,
+    "installed_smoke_tests": 6
+  },
+  "private_sha256": {
+    "install": "341d949ac1431c020ada2fbaadd7f0b621c3de210691078a92a445ec41f7aafb",
+    "login": "fcc8dc889fc1c1fc9ecd649946e0c697fa7e28b69df0871c9dc6be6a5d3fecb1",
+    "dialogue": "93e800ec1ddd710b95be435194985e34b689aaebfdb02ad06d4de3aed0d951d9",
+    "initial_interruption": "2c9eb333ef2938efde41d420ef32d1ad88b41c54b9454118b1e1fb046bb56966",
+    "read_only": "162d8b3ba79a93428c458d10ecdcb67d61e5bc86ac83c76dcda3d81ddfff7aeb",
+    "instrumented_install": "dfde46baa5b823595f719fbb0421d350d64b4b0af3f9c16346a5a3cefd323ac8",
+    "recovery": "81a1bdc8b1d223528a1426bd289e9ba722e67afeb03d00a7fc66bdd4da414785",
+    "database": "6f4c67c32c4b47efda30dfba382c9330e82fc100a767fc25b04ccde65bc33081",
+    "upstream": "86ba1a094c9feb73f879ce4add5ac965c01dafd01d9d949e1a4a42d642207d5a"
+  },
+  "limits": [
+    "The installed smoke interrupted a real snapshot request using Chromium cancellation and offline emulation. This does not establish physical link loss, an in-flight run surviving restart or a cursor expiring.",
+    "The alias is gateway-reported. The inference model and bill remain unverified. No commands were sent to the permanent workbench.",
+    "No stable distribution, full same-build acceptance or formal three-integration admission. Windows and Linux installations remain independent."
+  ]
+}

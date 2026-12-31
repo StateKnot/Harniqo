@@ -1,0 +1,42 @@
+{
+  "task": "M8-02",
+  "cases": [
+    "D07"
+  ],
+  "related": [
+    "M6-08",
+    "AC-18",
+    "AC-21",
+    "AC-22",
+    "AC-25"
+  ],
+  "source": "2e64bdc51a22a6e3ed95d5607d542b0b930d9a04",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64，Node 24.22.1，Electron 受控窗口。主进程用模拟响应和临时 JSON 文件验证导出，未使用真实模型。",
+  "before": [
+    "暂停后进度读取断网，恢复联网时没有重读。重开实验时清单读取中断也未恢复，且未比对列表摘要。",
+    "计划明细未单列成功但没有主评分记录的试验。"
+  ],
+  "checks": [
+    "受控 Electron 复现并回归暂停时断线、联网刷新和重开。未重发控制指令，摘要不一致时停止打开。缺少评分与待出分各一项，筛选后只显示前者。",
+    "180 条模拟计划中，第 145 条试验缺少评分，明细与六页对账导出的第五页逐项一致。首条试验重试前后费用分别为 0.02 和 0.12 美元。离线回读计划 180，计入有效评分 1，通过 1。",
+    "主进程 56 项通过。已修正首次窗口脚本的错误辅助函数，沙箱限制的本机回调在允许监听回环地址后通过。渲染、主进程、测试类型检查和源码清单通过。Vite 提示部分产物超过 500 kB。"
+  ],
+  "remaining": [
+    "指定服务器局域网和转发 SSH 均超时，版本未经核对。四种安装组合、真实断网及 M6-08 的 180 条真实试验、可靠性样本、独立重跑与费用对账待验。未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m802-batch-red.log": "37f515c388439f50fa390ad1a8e19821a1c97ed9f2a29964ee37409c2900a99b",
+    "m802-batch-offline-red.log": "3b867f6e5e42b60722496f1748abb0d945bad64c7e0f8096bd87266e06fe5894",
+    "m802-batch-ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-batch-ledger.log": "7f1b405184caa455d3ea9d29765579d629baafc7babd28ca6dd50ea2e8fbbe82",
+    "m802-batch-workbench.log": "2bb9e6b26a2ea3eae730d8a312aad028411a309e461133579c8048322190d5c0",
+    "m802-batch-history-red.log": "cde96e1a288a01f803c586f6478f7a46a2a9892dfd0965733719d63a0327f6db",
+    "m802-batch-manifest-red.log": "84bdda91fadd87a8d574a157ab6e3cf501d02bbdb4cb91ac908d4c1bce15d518",
+    "m802-batch-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-batch-history-ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-batch-main-final.log": "5bfe4f5ff898f1501a751c4fb71e64d27752ac3f58ec2b45852c285aedfd5f31",
+    "m802-batch-source.log": "7a1358499182a47fac3a641f8d7144ffdc51038df8a2995e7a48a0b8aaaa9d0f"
+  }
+}

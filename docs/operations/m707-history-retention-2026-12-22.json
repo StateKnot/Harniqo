@@ -1,0 +1,28 @@
+{
+  "task": "M7-07",
+  "source": "ea668f4b5769620edf60916de5d59b3265940a50",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[任务与会话清理](../../apps/desktop/README.md#清理运行历史和审批审计)支持分别确认移除到期历史与审批、澄清审计。历史清理涵盖指令、回复、到期回放事件和控制面 Runner 回复副本，保留任务状态与结算。重跑与分支入口检查来源。[站点作业](../../deploy/operations/README.md#运行历史与审批审计清理)逐类启用，自动历史清理等待轨迹清理完成。",
+  "checks": [
+    "契约、控制面和桌面类型、临时 PostgreSQL 17 与 Fastify、自动清理选项、文件与导出回归、10 项桌面测试和隐藏 Electron 交互检查通过。",
+    "macOS arm64，Node 24.22.1，临时库迁移至 115。合成数据覆盖期限与暂停、撤权、同键并发、分类确认、轨迹独立开关、重跑关联、迟到请求、搜索、历史快照、Runner 回执内容、分支、重跑、导出及保留结算。轨迹与归档回归在补充自动重跑组检查及迟到审计拦截前执行。",
+    "桌面回归检查旧响应无法恢复已标记清理的回复。隐藏窗口模拟接口检查取消、确认、重新打开后的提示和独立审计操作。临时库任务与会话导出经编译的客户端校验。Vite 提示部分分块大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-history-contract.log": "f47eea2f6652728898da192d2c3f8ec0703527ffe748a46aa9061a66f5489cdd",
+    "m707-history-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-history-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-history-desktop.log": "aa8c63e705c227161a41ccc38aa50755946c6d9fd8ff1a858f550eebe16b08de",
+    "m707-history-db.log": "1b5d09248e5c10251b2378821b7d9e50183d4dacac1da148f3c3d5e922e50047",
+    "m707-history-operations.log": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935",
+    "m707-history-retention.log": "e376c698a62a3f93928387e5bddeecb5839096726ac0e3170ed968678ee05627",
+    "m707-history-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-history-files.log": "d42af3af98f0e021bb37601db5c79ba18364a273b36dcdf20a5b0f6b0137b0f4",
+    "m707-history-export.log": "bbef52cff1b88dc7227f97d29cf29acafda8a13f434a71500cc4891c38d636bb"
+  },
+  "remaining": [
+    "未操作真实业务库、安装版和常驻服务。原生 Harness、外部记录、独立备份和已下载副本不在此清理范围，其他打开的客户端需要重新读取。实际身份、并发读写与撤权、Runner 重放、真实存储、恢复和三端安装版待集中验收。",
+    "比较与实验报告清理、备份恢复后处理待开发。"
+  ]
+}

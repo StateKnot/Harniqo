@@ -1,0 +1,57 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-06",
+  "related": [
+    "M7-04",
+    "AC-04",
+    "AC-14"
+  ],
+  "phase": "集中验收 · Mac 安装版提交前版本协商",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "5d4c9f071f9a94561e25eb26be27c2ea6608ee03",
+  "source": "798acf91b92d93801d515b5bed487c16e3b76c7b",
+  "version": "0.1.0",
+  "sourceInputHash": "7a7f8dcdd5325d860362d7262f2493ad104cf69b7daf83b481371d4c948962f7",
+  "installedAsarSha256": "b7bb2abf8b082277b7f9c984d961698d44ffa9e1e8a0ee72664d7a0338549046",
+  "observations": [
+    {
+      "phase": "version",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0
+    },
+    {
+      "phase": "live",
+      "posts": 1,
+      "lookups": 2,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    }
+  ],
+  "private_log_sha256": {
+    "version.log": "d7090041000a23001e9300bb8ac0e1925ca009621db57a27663dda40fb3df8b4",
+    "lookup.log": "cea611d8fd257cd580ee8515bfdb66c1360db7392514a11ed56e124aab569660",
+    "guard.log": "409b54c2b9664b2b81d8ad23f702e5e3146d8fa5af6df70814f66ba7c53193fb",
+    "first.build": "ff67dfc67e5d0e0d970a0a46a5f12079b3c12d02a57c09574e759ba07084de85",
+    "first.sign": "ae8fbf7584c560d7c3b2fee2f041b7eede4e4189e592cd038756cce903e3a803"
+  },
+  "environment": "macOS 26.6.2 (25G83) arm64，Node 24.22.1，Electron 45.2.1。干净源码的隔离构建，临时应用目录安装，ad-hoc 本地签名，核对安装前后 ASAR 摘要与签名。回环 HTTP 发现、临时外部 OIDC 浏览器登录、HTTPS 工作台，每轮全新 PostgreSQL。",
+  "checks": [
+    "桌面主进程和测试 TypeScript 编译通过，提交防护与部署准入 20 项通过。",
+    "deploy/identity/qualify-session.sh --installed-version。安装版首次协商和读取历史成功后，临时站点的桌面最低版本提高到 0.1.10。在工作台输入并点击下发，真实握手返回 409 VERSION_INCOMPATIBLE，读取平台元数据。客户端显示最低版本和重新登录提示，草稿原文保留且可编辑。未创建待核对提交，未发送任务。",
+    "同一副本执行 --installed-lookup。兼容站点接受一次提交，在返回 202 前断开。首次仅查询遇到受控限流，第二次按原键找回已受理 Run。数据库内命令、Run、事件、队列作业及预算预留各一条。",
+    "临时应用副本、构建目录和测试服务回收。未改变系统信任或日常客户端。"
+  ],
+  "limits": [
+    "站点门槛为受控变更，测试使用本地临时证书和固定回环地址，未启动 Worker 或调用模型。",
+    "未覆盖指定服务器、真实升级排空、Windows 和 Linux 安装版的版本窗口或正式发行签名。"
+  ]
+}

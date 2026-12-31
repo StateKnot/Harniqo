@@ -1,0 +1,39 @@
+{
+  "task": "M6-05",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "ab0b3638f3310b6aafe7e6a0992e5f2ac82c8814",
+  "parent_status": {
+    "M6-05": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "coverage": [
+    "AC-20 human review",
+    "D07"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron renderer, simulated experiment and review transport.",
+  "regression": [
+    "The desktop rejected a second review based on the confirmed first revision. Refreshing an unchanged review page also replaced the retry key after a lost response.",
+    "A committed review with a lost response could be submitted again as a new opinion after refreshing."
+  ],
+  "checks": [
+    "Main, test and renderer TypeScript checks passed. Main process required a validated receipt before advancing and rejected stale pages, altered replays and old revisions. Exact retries still contacted the server.",
+    "Controlled Electron window preserved the same key after a refresh with no changes. A second opinion committed before its response was lost. Repeated refresh kept the draft locked until explicit reconciliation, with two total records.",
+    "Workbench and project tests passed 63/63 with local loopback enabled. The first sandboxed run failed the local MCP callback. An intermediate window test observed a refresh before its response and now waits for that response."
+  ],
+  "limits": [
+    "These checks do not exercise a production grading VM, external judge, live server, concurrent human reviewers or installed target systems. M6-08 still requires the baseline and reliability runs.",
+    "Source audit is not approval for distribution."
+  ],
+  "private_log_sha256": {
+    "m605-review-revision-red.log": "0821f689009cac99b61a85f91c145bfbef8598c39bce6921aaa9c97c173892b2",
+    "m605-review-revision-fixed.log": "443232cc3088b7f99cd9ccfd73ee6a563a8361653d723053ce91dddf49f9aa29",
+    "m605-review-window-red.log": "6f006ec119dc3b2d01a874fc76204910eacb5718e823b1640702444c15fc23e8",
+    "m605-review-window-fixed.log": "0047540cf432ffc8102a21b0d3c5928143635920376521da88ab1bac96443311",
+    "m605-review-window-regression.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m605-review-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m605-review-regression.log": "719579ab15d72c44b0ee32bda3981c6c0501f3304268477fd4a68a1c2e67ee22",
+    "m605-review-loopback.log": "ec314678dec007474e2963dbffe8e6374c1371c983cd4958660437f15141c2f1",
+    "m605-review-source.log": "4f81153b47048bf43e208d4609d749bd3bdd0068248eadd1813b19f8807c458f"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "task": "M7-05",
+  "source": "2ccf947895e54890692b4ede4af4d4259c45d69e",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[项目对账命令](../../deploy/workbench/README.md#project-spending-and-reconciliation)按组织、项目和币种，以同一数据库快照核对原预留条款、在途与待结算金额、当前账单及更正。单列模型、环境和评分，重试为其中子集。报告账实差额、超限、缺价及未结账单，保留 BYOK 结算边界。",
+  "checks": [
+    "控制面类型检查、命令语法和临时 PostgreSQL 17 的只读对账检查通过。",
+    "macOS arm64，Node 24.22.1，临时 PostgreSQL 17 已应用 108 项迁移。使用合成 Run 和账单验证错误组织、项目、币种拒绝，原条款保留、待结算、12 位小数超支、重复导入和更正、旧回执重放、三项差额重复查询不改账。",
+    "首次类型检查发现测试局部变量遮蔽评分报告，修正后通过。已在重试与评分集成流程添加非零金额断言，本轮仅完成其类型检查。"
+  ],
+  "private_report_sha256": {
+    "m705-types.log": "ab2cef42d469b995b1908aa94a13dd81dc8019e0932388b91d834b9eb4ad4c6b",
+    "m705-types.log.1797906323": "6dbd8b6bb77d4dcb72b0993a0ff9a0ce40e96d5708d7b0c09265f8a6135f0cb1",
+    "m705-reconcile.log": "601e1afc826c35258f460470d3b22c2e5bfc1ff914cd28738d3d17c92c4da047"
+  },
+  "remaining": [
+    "运营 API 与客户端用量页、组织及项目额度管理、存储、告警和调整审计仍待开发。当前命令限迁移管理员和已定价项目，不自动纠账。",
+    "集中验收实际并发、重试和评分非零金额、异常恢复、BYOK 外部结算和跨项目授权。"
+  ]
+}

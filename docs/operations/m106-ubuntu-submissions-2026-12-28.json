@@ -1,0 +1,122 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M1-06",
+  "related": [
+    "M1-01",
+    "M1-03",
+    "M2-06",
+    "M7-04",
+    "M8-02",
+    "AC-04",
+    "AC-25"
+  ],
+  "phase": "集中验收 · Ubuntu 安装版丢失回执、限流和版本切换",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "9ef2f11a79644aeebb228ce67f31ad06ab918562",
+  "source": "1e463d7e85f3e28a5594522c0b378987f9bc69c4",
+  "qualification_source": "6f16898d73ffe694ba6c19398662252809120a60",
+  "git_tree": "ab90df445619ffba1f3cae8c14b9f4eb573d81a2",
+  "source_input_hash": "973b6255e00b25479f122cb986ed22a6636c1df3c9729b3724e54095c930533b",
+  "workflow_run": 52338300850,
+  "job_id": 161874722572,
+  "job_url": "https://github.com/StateKnot/Harniqo/actions/runs/52338300850/job/161874722572",
+  "environment": "原生 Ubuntu 24.04 amd64，dpkg 安装测试包，普通用户 Xvfb，浏览器授权，临时外部 OIDC、HTTPS 工作台和各自独立的 PostgreSQL。PR 合并预览与提交 1e463d7e 对应同一 Git 树。",
+  "checks": [
+    "服务端提交事务后中断 202 响应，桌面显示受理未确认。退出、重新登录后按原键查询，取得原 Run 和指令原文。restart 为同一数据库的累计值。",
+    "另一次独立提交丢失响应，首次回执查询返回 429，核对限流范围，第二次查询取得同一 Run。每个案例均只有一次 POST、一条命令、一个运行、一个受理事件、一个队列作业和一份预留。",
+    "在另一个站点正常登录并加载会话后提高最低版本，提交前握手返回不兼容，客户端显示最低版本并保留草稿。没有提交或查询，无业务入库。",
+    "复核同一包自有身份登录、外部身份任务集发布与 v1 复用及卸载。"
+  ],
+  "receipt": {
+    "task": "M1-01",
+    "source": "6f16898d73ffe694ba6c19398662252809120a60",
+    "version": "0.1.0-1",
+    "installerSha256": "2fb8f1560495953509ec753d9540b8380c8639c12ae05c92709d01f321c14a00",
+    "asarSha256": "1d3c7cf58d209f8f9ace85bd1e38861a12919bbbcfaf28c6b5b51e29d667e73d",
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "external": {
+      "phase": "dataset",
+      "revision": "6f16898d73ffe694ba6c19398662252809120a60",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2
+    },
+    "submissions": {
+      "restart": [
+        {
+          "phase": "submit",
+          "revision": "6f16898d73ffe694ba6c19398662252809120a60",
+          "posts": 1,
+          "lookups": 0,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        },
+        {
+          "phase": "recover",
+          "revision": "6f16898d73ffe694ba6c19398662252809120a60",
+          "posts": 1,
+          "lookups": 1,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "limited": [
+        {
+          "phase": "live",
+          "revision": "6f16898d73ffe694ba6c19398662252809120a60",
+          "posts": 1,
+          "lookups": 2,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "incompatible": [
+        {
+          "phase": "version",
+          "revision": "6f16898d73ffe694ba6c19398662252809120a60",
+          "posts": 0,
+          "lookups": 0,
+          "commands": 0,
+          "runs": 0,
+          "events": 0,
+          "jobs": 0,
+          "holds": 0
+        }
+      ]
+    },
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "limits": [
+    "未启动 Worker 或模型，不作为原生执行、实际费用或端到端交付结论。未覆盖正式签名、真实桌面及其余系统，未包含随后提交的 M6-03 进度恢复修复。"
+  ],
+  "private_log_sha256": {
+    "job-52338300850.json": "e6e342aa9185ab62188aad26bba5d544582f1ceadbab97619aec8ac53e221adb",
+    "merge.json": "8568569820050df6d9fed958296965c48e622f2249538e4db37d15381dbab5c0",
+    "summary-52338300850.log": "69f2fc5a4a1245ab41db016ae3c11b3f2c76444346dcc663452cebc80780f47c"
+  }
+}

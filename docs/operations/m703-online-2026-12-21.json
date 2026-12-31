@@ -1,0 +1,29 @@
+{
+  "task": "M7-03",
+  "source": "75a19b0614887dff9bc61d8d1ed9cbb197e2ff86",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[在线采集](../../deploy/private/recovery.md#在线定时快照)在数据库短时写锁内固定 Btrfs 数据卷和执行机工作盘克隆。释放写锁后完成传输、数据库重放和物理备份，交给独立发布器。定时器和基于回执的本地交接副本回收均需明确启用。",
+  "checks": [
+    "macOS arm64 的 Docker PostgreSQL 17 通过异常退出重放、物理还原、来源变化拒绝及 10 秒事务超时释放写锁。SeaweedFS 异常退出后从新卷取回原始 3072 字节并再次冷备。",
+    "在线协调测试使用真实迁移和临时数据库，存储快照、密钥和执行节点使用合成数据或替身。15 项工作区回归、5 项模拟 Btrfs 和定时器配置回归通过。模拟层最初匹配错只读属性参数，修正后复验。",
+    "固定 amd64 的测试命令与本机 PostgreSQL 辅助镜像架构冲突，改用各自缓存架构。第二次进程中断后从原容器取回文件并核对 ETag，随后独立完成从写入到还原和逐字节比较的全流程。测试容器及专用卷已清理。"
+  ],
+  "private_report_sha256": {
+    "m703-online-runner.log": "269b63d885c85d3b0478946dd7abe5132d092e41bb61bb2581236d8b47a4406f",
+    "m703-online-coordinate.log": "5f098c8f3a679fb972a4411e8301a26af59d4083c69dbf64eb545839add3990a",
+    "m703-online-barrier.log": "e879a40fc997ecf780a99686c67ca4c3d4a59f32262ff31eb3215313b42bab1d",
+    "m703-online-objects.log.1797864509": "87786e08a2169183dd1440821ca5ea960ffb1532608d4aa3f8f52e4bc08643d4",
+    "m703-online-objects.log": "338cb6f733b3a4ec1d77ccfbd32684e0879f63fe95dd94b2e40817b54a828bd8",
+    "m703-online-resume.log": "ad1e6fa1fc6cc39c6c3ef453bcd713c2575d645e274366930ad1ac9b5a855907",
+    "m703-online-object-roundtrip.log": "2d99deb7c4b955c4dd6bfce7314945c02df9bd4a09ff2db777128470b7fa16e1",
+    "m703-online-storage.log.1797864826": "2c088a16f6f2b266d76d5c16b17841d0cb270957e7b9920cb81e1203fcb5ca9d",
+    "m703-online-storage.log": "f854c9a9f6452014b2a63310db504e15fa6c1a413091643781e91a3e781b843c",
+    "m703-online-inventory.log": "3507612a5e67de7f909c5daf665e72ae48703638023e5a20bbbf698936a10064"
+  },
+  "remaining": [
+    "AC-24 待在实际 Linux 控制机和执行机验证 systemd、Btrfs 布局、FICLONE、SSH、运行中 KVM 和文件恢复。在线工作盘和对象只提供崩溃一致性，外部副作用须复核。",
+    "按冻结规模验证双身份、真实跨站定时采集、异地保存、独立还原、授权切换、安装版与真实任务及评分，实测 RPO 不超过 15 分钟、RTO 不超过 4 小时。",
+    "11 服务器局域网 SSH 超时，FRP 握手前关闭。未部署，未重启原离线包下载。"
+  ]
+}

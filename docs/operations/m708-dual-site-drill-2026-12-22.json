@@ -1,0 +1,16 @@
+{
+  "task": "M7-08",
+  "source": "b56822c3ba71b1376dd39e3998cf1470f1a26225",
+  "phase": "development",
+  "parent_status": "TODO",
+  "delivered": "[双部署演练手册](../../deploy/operations/dual-site-drill.md)列出两套环境、同一安装版的操作步骤、断网与故障处置、容量阈值、升级和恢复条件及分站报告。",
+  "checks": [
+    "核对原验收基线、两端运维入口及 13 个文档链接和锚点。未执行实站演练。"
+  ],
+  "private_report_sha256": {
+    "m708-dual-site-links.log": "50ca269efa71a8e4764938bf63a3c81deb95d11ec6fee0175fcccf9b7b473214"
+  },
+  "remaining": [
+    "集中验收在干净的私有站点和具备独立故障域的 SaaS 上分别执行完整客户端流程、故障、容量、恢复与升级演练，逐站提供证据。收费保持关闭。"
+  ]
+}

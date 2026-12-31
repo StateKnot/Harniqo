@@ -1,0 +1,55 @@
+{
+  "task": "M6-02",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "cf927c588ab3a24fc94d22080b195e243b602b2f",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-18",
+    "AC-19"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, desktop main process and isolated Electron renderer, local HTTPS control plane, disposable PostgreSQL 17.11.",
+  "regression": "A changed task input with the original manifest digest was accepted. The matrix had no way to filter by task, candidate and repetition together.",
+  "results": [
+    {
+      "scope": "M6-02 desktop matrix",
+      "purpose": "exploratory",
+      "positions": 180,
+      "eligible": 120,
+      "uniqueTrials": 180,
+      "incompatible": 60,
+      "reportMatches": true
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "checks": {
+    "desktop": 56,
+    "https_and_monitor": 2,
+    "types": "passed",
+    "invalid_manifests": [
+      "changed input",
+      "changed historical budget",
+      "duplicate public task ID",
+      "reordered trials",
+      "inconsistent eligibility across repetitions"
+    ],
+    "renderer": "Filter task 20, candidate 3, repetition 3 to ordinal 180. Empty intersection for candidate 1 under incompatible filter. Remove that restriction to locate ordinal 174. Reset to 180 and the first page."
+  },
+  "limits": "Exploratory fixture with two eligible candidates and one unconfigured target. No model calls. Not a baseline or marked fault run. No native installed-client or designated-site qualification. LAN SSH timeout and forwarded SSH banner timeout.",
+  "private_log_sha256": {
+    "m602-matrix-red.log": "c8eeac4b9ee37b4bc6f2b78c2964fcf411daa31d48e483566a3cf46a25f38c88",
+    "m602-matrix-green.log": "e648d7965a2b8d4c651ee4d1be3be3e6877344e9c4aa531b0e732c23c86c3ca5",
+    "m602-matrix-desktop.log": "de0803d2c38cd2445392a4030e8c5e15303095a66483d3e60240ceac95aafa20",
+    "m602-matrix-ui-red.log": "2792ba0f7685a67f0e7ef12a7e513df07715ec77568b57369a391a7ffbd4a62e",
+    "m602-matrix-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m602-matrix-https.log": "b259026454a00ed30900f9c06ac5f97caa1d5eb09366e81636dd28c16669a6ef"
+  }
+}

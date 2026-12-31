@@ -1,0 +1,35 @@
+{
+  "task": "M3-06",
+  "related": [
+    "M3-03",
+    "M3-04",
+    "M5-03",
+    "M6-03"
+  ],
+  "source": "11051a923f588f8c2ebadcb3b4251a0d417b7ddd",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "任务、并排候选及批测试验的有效待办定位",
+  "result": "PASS",
+  "environment": "macOS arm64，Node 24.22.1，隔离 Electron 测试窗口。真实渲染组件，受控桌面接口。未调用模型。",
+  "regression": "修改前同一任务的历史审批占据第一页，点击查看待办无法定位到下一页的有效审批。修改后复用当前项目的授权分页接口，不并行改写主进程保存的审批或回答句柄。",
+  "checked": [
+    "任务中心跳过已处理的请求和其他任务，定位下一页有效审批。有效期已过时提示无有效待办。拒绝和允许均由用户显式操作。",
+    "对比页按执行尝试排除同一 Run 的旧问题。停止跨页查找后，迟到的结果不改变页面或草稿。重新定位到当前问题后可返回原候选，原草稿不会填入新问题。候选恢复执行后，返回操作聚焦原候选行。",
+    "试验矩阵在重试筛选中定位对应执行尝试的审批，返回后筛选保留。"
+  ],
+  "commands": [
+    "cd apps/desktop && node_modules/.bin/tsc -p tsconfig.renderer.json",
+    "cd apps/desktop && node scripts/test-configuration-editor.mjs"
+  ],
+  "private_report_sha256": {
+    "m306-locate-before.log": "110284de785945498111201b0607b7940e00121f16da86c14ed6837265c694c9",
+    "m306-locate-types3.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m306-locate-flow2.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca"
+  },
+  "remaining": [
+    "普通运行详情也接入定位入口。安装版及真实身份下四个入口的联调、三端通知和辅助功能仍待验。",
+    "受控窗口未执行真实 Harness、三候选隔离或 180 项实验。"
+  ]
+}

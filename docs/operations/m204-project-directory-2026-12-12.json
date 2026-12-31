@@ -1,0 +1,44 @@
+{
+  "task": "M2-04",
+  "code_commit": "6e8ad8b219fdbcba8df4f4b479bb71beec54cc44",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "user_flow": "A manager with no personal session opens project deployment management, chooses a project and manages the actual shared deployment admission. Personal chat and submission privileges remain independent.",
+  "checks": [
+    {
+      "scope": "Canonical directory contracts and generated OpenAPI; 167 fixture and 15 lifecycle cases.",
+      "private_log": "m204-managed-directory-2026-12-12/contracts.json",
+      "sha256": "aab6dc15aa2341f44486624ef57bb5673afaa63a1f11e28ba669302c77643ec4"
+    },
+    {
+      "scope": "PostgreSQL 17.11: 015 migration, consistent shared names or identity fallback, empty projects, management without a personal target, keyset pagination, cross-org and post-revocation isolation.",
+      "private_log": "m204-deployment-directory-2026-12-12/store-directory-final.log",
+      "sha256": "7af5d8c7e9318d11c4d400fb47da430fcb7a0d181406ae98e5eeae2bcc7376fc"
+    },
+    {
+      "scope": "Actual HTTPS/JWT, authorized project and deployment directory, revision and admission operations.",
+      "private_log": "m204-deployment-directory-2026-12-12/route-directory.log",
+      "sha256": "389a23d6ea758057134ad53fbe68fb032f32504f7384a955dda794054a72401c"
+    },
+    {
+      "scope": "Desktop client independent management catalog; 28 scoped project, admission and workbench behavior checks.",
+      "private_log": "m204-project-directory-2026-12-12/desktop-directory.log",
+      "sha256": "1c8a11132a154dc1419e32be80dcdafaaf69ca8f0433c2646518ed884b79e5f6"
+    },
+    {
+      "scope": "Desktop TypeScript.",
+      "private_log": "m204-project-directory-2026-12-12/desktop-typecheck.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    },
+    {
+      "scope": "Control-plane TypeScript.",
+      "private_log": "m204-managed-directory-2026-12-12/control-types.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "environment": "macOS arm64, Node 24.22.1, ephemeral PostgreSQL 17.11, loopback HTTPS/JWT. No production migration, installation, model call or deployment.",
+  "limits": [
+    "Project IDs identify projects lacking display names. An ambiguous legacy deployment name falls back to its stable deployment ID.",
+    "Deployment configuration authoring, publication of immutable revisions, model/target choice and managed-instance provisioning are still implementation work.",
+    "Installed multi-platform flows and the designated-server migration/admin lifecycle remain deferred acceptance."
+  ]
+}

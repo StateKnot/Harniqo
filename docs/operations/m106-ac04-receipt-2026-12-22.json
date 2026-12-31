@@ -1,0 +1,33 @@
+{
+  "task": "M1-06",
+  "case": "AC-04",
+  "source": "07d18ed3a8cd658eed441e25b4e0e0dd016e9ba5",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 in two disposable containers, HTTPS loopback with test issuer and JWT",
+  "checks": [
+    "提交前在事务写入 pg-boss 后注入异常，独立连接看不到未提交记录。回滚后 Run、预算预留、任务、事件及准入计数均为零，按原键查不到回执。并发提交同一命令返回相同回执，实际只预留一次金额。",
+    "提交后在 Fastify 发送 202 前关闭真实 HTTPS 连接，测试客户端确认请求失败。重发前已按原键取得回执，重发结果与之相同。相同键更换指令返回 HTTP 409 和 IDEMPOTENCY_CONFLICT。查询数据库确认指令、Run、事件、队列项、预留各一条。",
+    "HTTPS 工作台、队列集成均通过。pnpm 包装命令尝试重新安装依赖，因非交互环境停止。直接使用已安装的 TypeScript 6.0.3 执行控制面 tsc --noEmit 通过。无遗留测试端口。"
+  ],
+  "http_result": {
+    "scope": "AC-04",
+    "lostReply": true,
+    "lookupBeforeRetry": true,
+    "conflict": 409,
+    "commands": 1,
+    "runs": 1,
+    "events": 1,
+    "jobs": 1,
+    "holds": 1
+  },
+  "remaining": [
+    "上游使用受控夹具。本项只涵盖控制面和数据库，未运行安装版桌面、指定执行机或真实模型。需实装核对断线、重启后按原编号恢复及不重复下发，核对权限及版本窗口。"
+  ],
+  "private_report_sha256": {
+    "m106-ac04-http.log": "0142b761941ce59462c358e23b0653df75b7f5193799c625da882d72e7d9c3a5",
+    "m106-ac04-queue.log": "5131e33743d82230218f2f8ce15e35d7ae3ca2f1717a126b01df6925a16f2c75",
+    "m106-ac04-types.log": "38afe6636aee4986a6a113d783329052482f65df929e8e31c794203f407564fe",
+    "m106-ac04-ts.log": "27274c8dbb7814af7cf0811d0dacabe7f3ce0e29b1900884926bb148f6f454ce"
+  }
+}

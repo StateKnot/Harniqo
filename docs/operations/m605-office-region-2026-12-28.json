@@ -1,0 +1,55 @@
+{
+  "task": "M6-05",
+  "related": [
+    "M6-01",
+    "AC-20"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "d6f24b0282254eb8cc8802cf7754db2f62f5542b",
+  "before": "3f0f696fe3ab0f039eb834f2403d1415062f54b2",
+  "problem": "金额不变、区域对调的 Excel、Word 和 PowerPoint 文件在原任务集下都被误判为通过。CSV 已检查区域。",
+  "change": "工作簿和文档核对表头、区域与对应金额。演示文稿第二页逐项核对带单位的区域金额及合计，题面明确单位和空格。只影响新导入的模板，历史清单保持不变。",
+  "environment": {
+    "host": "macOS arm64",
+    "runtime": "Docker linux/amd64，禁网、只读、非 root。独立进程通过 Unix socket 调用安装版评分通道，未启动虚拟机。",
+    "runner_bundle_source": "59e3815b56cef11fa9c67d6c37c9106dbe4a5f2a",
+    "runner_manifest_sha256": "769954a3f710eaf6cbbed3fe304305469e672fafad18c1d630870e4d660140d3",
+    "program_sha256": "8072650c7b3efce8faaa0c73c6a8c34efce62cd6af6ba1644eea433d6113921d",
+    "fixtures": "12 份合成销售文件，CSV、openpyxl 3.1.5、python-docx 1.2.0、python-pptx 1.0.2。修复前后复用相同字节。"
+  },
+  "checks": {
+    "formats": [
+      "csv",
+      "xlsx",
+      "docx",
+      "pptx"
+    ],
+    "per_format": {
+      "right": "passed / matched / 1",
+      "swapped": "failed / structure_mismatch / 0",
+      "wrongAmount": "failed / structure_mismatch / 0",
+      "missing": "failed / artifact_missing / 0",
+      "badRule": "verifier_error / VERIFIER_MATERIAL_MISMATCH / 无分值"
+    },
+    "before_exceptions": [
+      "xlsx/swapped",
+      "docx/swapped",
+      "pptx/swapped"
+    ],
+    "after_exceptions": [],
+    "unit": "scripts/qualification/test_document_verifier.py 原模板 3 项失败，修复后 6/6 通过。含合计 2000 与 200 的区分。",
+    "renderer": "tsconfig.renderer.json 通过",
+    "workbench": "Node 24.22.1、PostgreSQL 17.11、Harbor 0.30.0。workbench-routes.integration.ts HTTPS/JWT 路由回归 1/1 通过，含 4 项预检和发布。"
+  },
+  "private_sha256": {
+    "input_inventory": "891c463e4e7bff65f766652772ddb8cd0f536aadb1d1ffbd00fa244360f71f76",
+    "channel_script": "de9d87c924e88f80c0c951e227d808ecf1993084b08d7c024019b6cef4c9a727",
+    "regional_red": "441e7ecebfb7b93ac78f74e270d2754052c696f65f7bc66b379c694e71a51488",
+    "regional_green": "ba2c8cc0bd39fd305b2bcfb0fc2dc3262209cb0f4abdc428f3ef6b9260bbf89f",
+    "unit_red": "339743f74ddaa770e5864867b2bc7dd9ae8323e14c86bff5c875460622120e80",
+    "unit_green": "327e257987f80d14a472d43a3ef0a329e4525d3fe1c0e045fd5793c8411fee11",
+    "workbench": "9f4c376c475f9cdbb179b30a55c03cf0a17d9768ff3ef69080ca106269ac9495"
+  },
+  "remaining": "未更新桌面安装包。仍需指定服务器评分 VM、真实试验产物及费用对账。原三条试验的宿主机 SSH 与备用入口超时，未重复下单。"
+}

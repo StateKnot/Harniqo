@@ -1,0 +1,22 @@
+{
+  "task": "M1-06",
+  "source": "9ad08808f324a3253ab46f861fd6c17f4601a024",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[桌面回执恢复](../../apps/desktop/README.md#recover-a-submission)按环境、平台代次、账号、项目和部署保存待核对编号。用户可从部署选择器查询上次提交，按原会话恢复任务和回复。与已有 /v1 握手、幂等受理、事务入队和鉴权事件补取合并登记。",
+  "checks": [
+    "macOS arm64、Node 24.22.1。桌面主进程、渲染器及测试类型检查通过，相关回归 83/83。",
+    "先复现丢失回执后重启无法找回。首次工作台回归的 MCP 本机回调在沙箱内未完成，允许回环后 80/80，增加平台切换、损坏记录与并发场景后 83/83。",
+    "客户端使用模拟控制面。服务端复核 workbench-store 中按主体与会话核对的回执、已有事务队列和 workbench-routes 中的 SSE 补取路径，未重跑正式验收。"
+  ],
+  "private_report_sha256": {
+    "m106-submit-before.log": "7e03b6c879c1af226d50da6b82541c8254e868b61eb5e9d6c84c6ec7aac11376",
+    "m106-submit-desktop.log": "edc7a423bd8842b55eb49ba04ec75fc5332e18bd114c7e63285bff992fa0c95c",
+    "m106-submit-loopback.log": "55523b85a7e76a2f949bf5c15baf9bdca1acbbc3250061fa5e9796147e2b87a5",
+    "m106-submit-final.log": "6dda2962d8b15f0dd4986fdab7847efc5efb1169b5f05dd01206d536f83af2ee"
+  },
+  "remaining": [
+    "三端安装版与真实控制面联调，含丢回执、重启找回原任务和部署更新。",
+    "集中验收复核并发重放、异内容冲突、事务回滚、撤权、版本不兼容、事件断线与游标过期。"
+  ]
+}

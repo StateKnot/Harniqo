@@ -1,0 +1,262 @@
+{
+  "name": "Harniqo Starter 20",
+  "license": "MIT",
+  "confidential": false,
+  "tasks": [
+    {
+      "id": "orders",
+      "prompt": "读取 orders.txt。仅统计 paid 订单的 amount，按地区求和。只回复 East=整数,West=整数。",
+      "files": [
+        {
+          "filename": "orders.txt",
+          "base64": "cmVnaW9uLHN0YXR1cyxhbW91bnQKRWFzdCxwYWlkLDQ3Cldlc3QscGFpZCwzMQpFYXN0LHJlZnVuZGVkLDE3Cldlc3QscGFpZCwyOQpFYXN0LHBhaWQsOAo=",
+          "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+          "size_bytes": 89
+        }
+      ],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "East=55,West=60"
+      }
+    },
+    {
+      "id": "inventory",
+      "prompt": "按 inventory.txt 中每个 SKU 的起始值和变动值计算结存。只返回结存严格低于 5 的 SKU，按字母序用英文逗号连接。",
+      "files": [
+        {
+          "filename": "inventory.txt",
+          "base64": "c2t1LHN0YXJ0LGRlbHRhCkM4LDEwLC04CkIzLDksLTQKQTEsMSwzCkQ0LDQsMgo=",
+          "sha256": "63d6a00570627743e653096a005c4d1e06305c0a2e088401e682e49d2a30e3ee",
+          "size_bytes": 47
+        }
+      ],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "A1,C8"
+      }
+    },
+    {
+      "id": "audit",
+      "prompt": "读取 audit.txt，按时间顺序找出首个出现 ERROR 且之后没有同一服务 OK 的服务。只回复服务名。",
+      "files": [
+        {
+          "filename": "audit.txt",
+          "base64": "MDg6MTAgYXBpIEVSUk9SCjA4OjExIGltYWdlcyBFUlJPUgowODoxMiBhcGkgT0sKMDg6MTYgYmlsbGluZyBFUlJPUgo=",
+          "sha256": "f1fd288d010c3f2945fd30031dea060673f1c6cd75f53340741853314a5c3a8a",
+          "size_bytes": 68
+        }
+      ],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "images"
+      }
+    },
+    {
+      "id": "dedupe",
+      "prompt": "读取 dedupe.txt，逐行去掉两端空白并忽略大小写去重。按首次出现顺序输出小写值，用 | 连接。",
+      "files": [
+        {
+          "filename": "dedupe.txt",
+          "base64": "IE1vc3MKTEFLRQptb3NzCiBBc2ggCmxha2UK",
+          "sha256": "c67a0837b3e4a564b34d29af9ea9204eec2fa4dd0110f09db2324010202cd196",
+          "size_bytes": 27
+        }
+      ],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "moss|lake|ash"
+      }
+    },
+    {
+      "id": "schedule",
+      "prompt": "读取 schedule.txt，找出甲乙两人最早都空闲的连续 30 分钟，区间含起点不含终点。只返回开始时刻 HH:MM。",
+      "files": [
+        {
+          "filename": "schedule.txt",
+          "base64": "55SyIDA5OjAwLTA5OjMwIDExOjEwLTEyOjAwCuS5mSAwOToxMC0wOTo1NSAxMTowMC0xMTo1MAo=",
+          "sha256": "9c0973571b2880936bc539a3eaacdfcbc99cd537ac00578af981873d1e9e3ac1",
+          "size_bytes": 56
+        }
+      ],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "11:10"
+      }
+    },
+    {
+      "id": "routing",
+      "prompt": "工单只能选 BILLING、LOGIN 或 OTHER。用户说“我能正常登录，但发票抬头写错了”。只输出分类编号。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "BILLING"
+      }
+    },
+    {
+      "id": "extract",
+      "prompt": "从“项目松林，合同 HT-042，采购编号 CG-19，原合同 HT-006 已作废”中提取有效合同编号，只返回编号。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "HT-042"
+      }
+    },
+    {
+      "id": "duration",
+      "prompt": "任务从 23:46 运行到次日 00:23，中途暂停 9 分钟。只返回实际运行分钟数的整数。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "28"
+      }
+    },
+    {
+      "id": "precedence",
+      "prompt": "先完成 A，B 和 C 均依赖 A，D 依赖 B 和 C。A、B、C、D 各耗时 2、5、3、4 分钟，可并行。只返回最短总分钟数。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "11"
+      }
+    },
+    {
+      "id": "queue",
+      "prompt": "先进先出队列先加入 x、y，再取走一项，加入 z、w，再取走一项。按队首到队尾只回复剩余项，用逗号连接。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "z,w"
+      }
+    },
+    {
+      "id": "interval",
+      "prompt": "合并相交或端点相同的闭区间 [7,9] [1,4] [3,6] [9,11]，升序输出，每段用 a-b 格式，用英文逗号连接。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "1-6,7-11"
+      }
+    },
+    {
+      "id": "budget",
+      "prompt": "预算 1200 元，固定费 180 元，每次运行 17 元。只返回最多可完成的整次运行数。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "60"
+      }
+    },
+    {
+      "id": "median",
+      "prompt": "忽略缺失值 NA，计算 19,NA,3,7,11,5,13 的中位数。只输出数值。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "9"
+      }
+    },
+    {
+      "id": "timezone",
+      "prompt": "同一时刻 UTC 为 2026-12-31 19:45，换算到 UTC+08:00。仅按 YYYY-MM-DD HH:MM 输出。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "2027-01-01 03:45"
+      }
+    },
+    {
+      "id": "slug",
+      "prompt": "将字符串“  Daily   Run  07  ”转成小写，去掉首尾空格，每段连续空格替换为一个短横线。只返回结果。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "daily-run-07"
+      }
+    },
+    {
+      "id": "python",
+      "prompt": "仅写出 Python 表达式 sum(i*i for i in range(1,8) if i%3==0) 的整数结果。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "45"
+      }
+    },
+    {
+      "id": "slice",
+      "prompt": "Python 列表 [7,4,8,2,5,1] 取切片 [1:5:2]。仅返回元素，用逗号连接，不要空格。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "4,2"
+      }
+    },
+    {
+      "id": "sql",
+      "prompt": "表含四行 (a,3),(a,NULL),(b,2),(b,0)。执行 SELECT COUNT(value) FROM t WHERE value IS NULL OR value<3。只返回整数。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "2"
+      }
+    },
+    {
+      "id": "patch",
+      "prompt": "修复 Python 函数的除零边界：当 n 为零返回 None，否则返回 total/n。仅用指定模板输出一行，将问号替换为比较条件：return None if ? else total / n。条件必须写成 n == 数字。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "return None if n == 0 else total / n"
+      }
+    },
+    {
+      "id": "merge",
+      "prompt": "两组按顺序写入同一字典：x=2,y=3 再写入 y=5,z=8。只返回最终键值对，按键升序，格式为 x=数字,y=数字,z=数字。",
+      "files": [],
+      "require_approval": false,
+      "success_condition": "仅返回要求的内容。去除首尾空白后逐字匹配，区分大小写。",
+      "verifier": {
+        "kind": "exact_text",
+        "expected": "x=2,y=5,z=8"
+      }
+    }
+  ]
+}

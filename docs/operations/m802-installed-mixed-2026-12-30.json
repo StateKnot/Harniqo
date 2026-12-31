@@ -1,0 +1,153 @@
+{
+  "date_utc": "2026-12-30",
+  "tasks": [
+    "M8-02",
+    "M6-06",
+    "M6-05",
+    "M4-01"
+  ],
+  "qualification_passed": false,
+  "installedMixedPassed": true,
+  "parentStatus": { "M4-01": "IMPLEMENTED", "M6-05": "IMPLEMENTED", "M6-06": "IMPLEMENTED", "M8-02": "TODO" },
+  "source": "3c052d77b21afede3ab3e37eff123d9e342154e4",
+  "ci": {
+    "run": 52810924981,
+    "job": 163472171611,
+    "artifact": 18265909716,
+    "artifactDigest": "sha256:a04d789f60733e67b133ca910285583717c7cc3e154257d57732d42cf061e34e",
+    "created": "2026-12-30T18:23:25Z",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "version": "0.1.0-1",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "installed": {
+    "revision": "3c052d77b21afede3ab3e37eff123d9e342154e4",
+    "installerSha256": "86f80ce9d62082723ab5b6a6214470008646f29e88a3a2a16c3b200e9fb981ad",
+    "asarSha256": "b64b8161b1cc2bc10a51dca2c128a721bdc8a738c7f49f3a5fb21c5d789a7b63",
+    "phases": [
+      "save",
+      "shortage",
+      "start",
+      "read"
+    ],
+    "commands": 1,
+    "archives": 2,
+    "programs": [
+      "openclaw",
+      "plugin-langgraph"
+    ],
+    "model": "scripted-local",
+    "matched": [
+      1,
+      1
+    ],
+    "passed": [
+      false,
+      true
+    ],
+    "compared": true
+  },
+  "scope": "D07 partial. Internal DEB on a disposable GitHub-hosted VM. Installed app used the rendered controls, external test issuer, HTTP discovery and a TLS API. Test question 17 + 8. Real programs and scripted loopback completions. No external inference.",
+  "programs": [
+    {
+      "name": "OpenClaw",
+      "version": "2026.10.8",
+      "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+      "output": "24",
+      "exact_text": false
+    },
+    {
+      "name": "LangGraph",
+      "version": "1.3.6",
+      "langchain_openai": "1.8.11",
+      "wheelLock": "deploy/workbench/sdk/langgraph-linux-x64.lock",
+      "output": "25",
+      "exact_text": true
+    }
+  ],
+  "checks": {
+    "commandsWithOneOfTwoGraders": 0,
+    "jobsWithOneOfTwoGraders": 0,
+    "commandsWithBothGraders": 1,
+    "distinctTrialRuns": 2,
+    "interactiveRuns": 0,
+    "correctSessionAndAttempt": true,
+    "swappedGradesRejected": true,
+    "independentArchiveReads": 2,
+    "sideBySideReplies": true,
+    "firstAndFinalPassCount": 1,
+    "firstAndFinalDenominator": 2,
+    "standaloneLogin": [
+      "http",
+      "https"
+    ]
+  },
+  "firstAttempt": {
+    "source": "6db5f4fc88fe1330101ec1faa0ebf482c5427930",
+    "run": 52808077107,
+    "job": 163462499571,
+    "passed": false,
+    "stagesReached": [
+      "save",
+      "shortage",
+      "start"
+    ],
+    "reason": "Timed out before two verification attempts. The test authority returned no writer stop proof on the connector's natural completion path."
+  },
+  "isolatedDiagnosis": {
+    "host": "macOS arm64, Docker linux/amd64, loopback PostgreSQL 17, CPython 3.12.13. A private controller replayed the test via the API. No installed desktop in this diagnostic.",
+    "before": {
+      "gatewayRequests": 1,
+      "pluginRequests": 0,
+      "observed": [
+        "reconciling",
+        "pending"
+      ],
+      "logSha256": "a1444e9fda7bdfc8eb621e51e4fb159a86ed1840c5460722ee32299325536e08"
+    },
+    "fix": "3c052d77b21afede3ab3e37eff123d9e342154e4",
+    "guard": "Bind the exact container ID, per-run label and isolated network. Require completed upstream output before requesting a stop, and exited with PID 0 before confirming the write.",
+    "after": {
+      "gatewayRequests": 1,
+      "pluginRequests": 1,
+      "observed": [
+        "succeeded",
+        "succeeded"
+      ],
+      "graded": 2,
+      "logSha256": "cef77c1a55cd2e09b55782e356c1a1a124f5085a2266d0ab3793a330d55e6b1a"
+    }
+  },
+  "renderer": {
+    "source": "922113dc5c3a46be4eb65fbb977dab15c8310fc6",
+    "platform": "macOS arm64, isolated Electron renderer, synthetic progress fixture, separate from the installed package",
+    "positions": 180,
+    "deployments": 2,
+    "unconfirmed": [
+      172,
+      173,
+      175
+    ],
+    "stoppingExcluded": [
+      174
+    ],
+    "commandsDuringFiltering": 0,
+    "checks": [
+      "candidate and Harness names",
+      "cross-page selection",
+      "focus on the row filter",
+      "run and attempt references",
+      "stale summary cleared on refresh",
+      "renderer typecheck"
+    ],
+    "redLogSha256": "7fec3537398f03780af0398e69fe2e53eb5317fab9415cceee96954ad8300d95",
+    "greenLogSha256": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  },
+  "remaining": [
+    "The test used separate one-use grader registrations and real Python exact_text verifier processes with controlled broker attestations, not production grading VMs.",
+    "No update of the designated server. Real model experiment, third-party rollout, 180-trial execution and production OS and distribution checks remain open.",
+    "The selection UI was tested separately in the renderer. It postdates the installed DEB in this receipt."
+  ]
+}

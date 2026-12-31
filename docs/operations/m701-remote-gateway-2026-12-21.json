@@ -1,0 +1,23 @@
+{
+  "task": "M7-01",
+  "source": "2519475f9f3589806306394af9471a3717490f2c",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[模型网关](../../deploy/private/README.md#跨机连接和按需签发)在宿主生成独立身份，控制节点按项目和模型路由登记或撤销证书。网关每次访问凭据前自动换取限用一次、最长 60 秒的授权，提供仅转发至回环端口的 SSH 单元生成工具。",
+  "checks": [
+    "Mac arm64 通过临时 SSH 转发访问 11 服务器 Linux amd64 隔离 OpenBao，两次独立授权读取的摘要均匹配。错误端点、错证书、已用令牌和已撤销绑定被拒绝。",
+    "Node 24.22.1 控制面类型检查、凭据回归与 6 项安装回归通过。Ubuntu 24.04 验证生成的 SSH 单元和客户端参数。运行环境未安装常驻转发单元，实际跨机使用既有开发 SSH 账号。",
+    "隔离实例只使用随机样本，未接入真实模型和正式客户数据。没有变更运行服务、SSH 服务端配置或防火墙。测试转发和临时实例已退出。"
+  ],
+  "private_report_sha256": {
+    "m701-binding-local.log": "f2a911b4f95a819f88d5963aaa7e421e7fe1e5e14a4a5cd7800522ad6abfd9df",
+    "m701-peer-mac.log": "11c71d99c48a0e7bce935cdfd36ed0197ca59e8e2cb71d105315da4762199ac5",
+    "m701-peer-linux.log": "ad07b638e7cacd9201eacb7b3847be47fb709a7484fbfe0c4400ee86b4c26270",
+    "m701-bound-linux.log": "9da8f425ff1ae8f99c92d61b6b90245227938edc7c3477a036be07ffbe5c1242",
+    "m701-link-linux.log": "7b047a4830bdaffcf94e2bf878003d214489b14b30816b4d8a52de3f0d2ba99d"
+  },
+  "remaining": [
+    "交付受控执行节点安装和离线资源，完成 Harbor 离线依赖及控制包安装检查。",
+    "AC-23、AC-26 集中验证独立节点真实部署、专用 SSH 账号及常驻单元、受限数据库访问、证书轮换、真实对话与实验。网关身份及 SSH 密钥仍由站点管理员轮换。"
+  ]
+}

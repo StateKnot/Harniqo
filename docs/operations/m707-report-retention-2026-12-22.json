@@ -1,0 +1,27 @@
+{
+  "task": "M7-07",
+  "source": "a464f7886531e2370cfdc6ccbc7c006034d78399",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[任务与会话清理](../../apps/desktop/README.md#清理到期报告)列出整份报告的编号、关联任务和人工标注数。确认后删除人工标注，阻止重新生成和导出，保留执行清单、自动评分依据、用量和账单。[自动清理](../../deploy/operations/README.md#到期报告清理)按整份报告检查期限和执行状态，默认仅预览。",
+  "checks": [
+    "契约、控制面和桌面类型、临时 PostgreSQL 17 与 Fastify、站点作业、历史和轨迹回归、12 项桌面测试和隐藏 Electron 交互检查通过。",
+    "macOS arm64，Node 24.22.1，临时库迁移至 116。合成数据覆盖其他候选未结束、晚到标注、保留暂停、撤权、跨项目拒绝、同键并发、Harbor 回执、不兼容试验、原报告读取和任务导出失效、保留用量与实验自动清理。",
+    "模拟接口检查保存期间报告失效、缺少报告清单时拒绝提交、取消与确认、回执和已打开的历史实验比较。Vite 提示部分分块大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-reports-contract.log": "cb2d913d0a2e8ba445d90a22429931431da00e10db40127141dae35c76989200",
+    "m707-reports-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-reports-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-reports-desktop.log": "f2391fe06ba73fb744ef636ca8109f6642240ff14123cd34d920600e3ecce7df",
+    "m707-reports-db.log": "77e842de36258b5f7a523eefa766efa32c191ff578080bbc5e0af2d2ab524dce",
+    "m707-reports-operations.log": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935",
+    "m707-reports-retention.log": "e376c698a62a3f93928387e5bddeecb5839096726ac0e3170ed968678ee05627",
+    "m707-reports-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-reports-history.log": "1b5d09248e5c10251b2378821b7d9e50183d4dacac1da148f3c3d5e922e50047"
+  },
+  "remaining": [
+    "未操作真实业务数据、安装版或常驻服务。其他客户端需重新读取才看到变化。原始任务、自动评分依据、执行计划、导出登记和独立备份按各自范围保留。真实多账号、大矩阵下的并发读写与撤权、生产存储和三端安装版留待集中验收。",
+    "备份恢复后的数据处理待开发。"
+  ]
+}

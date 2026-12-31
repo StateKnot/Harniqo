@@ -1,0 +1,28 @@
+{
+  "task": "M4-05",
+  "source": "174383a789b7b3288a8c2e290ae0fe68fb6857b2",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "安装目录区分项目凭据与个人 OAuth。下发前可见当前成员的授权范围与缺口，缺授权时服务端拒绝创建任务。每个 Run 固定授权引用，网关检查项目、成员、部署修订和安装，按版本续期，拒绝回退到服务凭据。撤销已在数据库生效，成员操作入口仍在开发。",
+  "checks": [
+    "本地 PostgreSQL 17.11 + HTTPS 验证未授权提交返回 422 且未写入 Run、跨成员及跨项目拒绝、撤销后旧任务不能使用新授权。",
+    "macOS arm64，Node 24。控制面、出口和客户端类型检查、389 个契约样例、10 项桌面管理测试、隔离 Electron 的授权提示与草稿保留通过。",
+    "22 项本机 TLS 回归含模拟令牌端点、KV v2 条件写入、并发续期和拒绝重放。未调用模型。",
+    "初次回归使用了无权切换角色的迁移连接，已改用控制面连接。新增的合法握手使原测试计数变化，已分开检查握手和拒绝后零出站。"
+  ],
+  "private_report_sha256": {
+    "m405-oauth-session-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m405-oauth-deny-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m405-oauth-session-desktop.log": "1d92a38c85c8ee9e40f72787f3ca751dd80e5c1eb974d701bee6aa637badb8dd",
+    "m405-oauth-session-contract.json": "9990cfb0337dff83b83e7a6645548e14eccbe8b05802ead5558d8b07239ed96f",
+    "m201-supervisor-http/route-m405-oauth.json": "0b644e53f4e6cf5ac40781cd5469966f1e821989da48326ab73d1a6c3ff49b08",
+    "m201-supervisor-http/route-m405-oauth-deny.json": "46507b9116fb0c97322a5ce185bb141bd09fd269c7301310ac86b3e6e8655c32",
+    "m405-oauth-egress-first.log": "93a312a9e58516a270d4cb10cb0db7e62dfe6d17fedaefa883f44cc92210e675",
+    "m405-oauth-egress.log": "3aa85298bebafc466b51d13617e02fea95843f19d5127f307530b6bbaf846699",
+    "m405-oauth-session-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177"
+  },
+  "remaining": [
+    "接通桌面发起授权、浏览器 PKCE、状态回调、成员撤销及上游凭据清理。续期结果不确定时需重新授权。",
+    "集中验收使用实际 OpenBao、授权服务、已安装客户端和更新后的受管 Hermes VM，核对凭据隔离、轮换、并发及故障恢复。"
+  ]
+}

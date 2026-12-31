@@ -1,0 +1,25 @@
+{
+  "task": "M3-05",
+  "source": "261297d3a1210d4265e77fc780c1b392ad2d6190",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "工作台按运行和执行尝试展示来源与摘要，按需校验并隔离预览文字、图片、PDF 和 Office 内容，支持跨运行文件增删、逐行和像素对比。原始文件可校验另存。",
+  "checks": [
+    "macOS arm64 本地类型检查、23 项文件及权限测试、隔离 Electron 解码和工作台交互回归通过。",
+    "Electron 45.2.1 使用合成样本核对 UTF-8 源码、PNG、JPEG、PDF 翻页、DOCX 正文、XLSX 缓存值和 PPTX 顺序，拒绝外部引用、DTD、超限 XML、伪装图片和非法编码。经实际预加载接口验证用户操作约束与像素回传。",
+    "工作台模拟授权目录检查基准、文件增删和逐行比较、另存及撤权后清空内容。主进程受控接口检查跨项目归属、摘要变化和损坏字节。",
+    "最初的隔离窗口测试因启动时序超时，改用就绪回调和 ES 模块后通过。初版文件差异列表布尔分支类型错误已修复。"
+  ],
+  "private_report_sha256": {
+    "m305-final-interface.log": "5037d4606ebb3729f382971a439f598339a7ff144da5f3e658de00fcb0f8215a",
+    "m305-final-files.log": "c9dd0e0516639171f9c0da7d5a588a5419dc6d26117671376b074ed8357c4852",
+    "m305-bridge.log": "e3e5fd949c66f5b80b8e20061b4e6e84e3c8be2df8b8e5d79f41e4fefe602278",
+    "m305-workbench.log": "e89d6ad83663b2576df802dd0cbf68d632fe28f6bfe8b271c1059d0c23f0a480",
+    "m305-preview.log": "34d10626ead1d8fc19961d1d4703b0abb0b9bbb40de6ffb3dbf39a215957b117",
+    "m305-types-ui.log": "f93242efa89c8ffacad1708057735a20f192911cb76d55fb5ecb96ee3a47a0e6"
+  },
+  "remaining": [
+    "AC-11、AC-31 集中验收时覆盖三端安装版与真实对象存储、真实 Harness 产物、撤权中的下载和续传、恶意文档、损坏与资源上限。M8 复核最终包依赖及许可。",
+    "Office 为只读文字和单元格原始值预览，PDF 和图片按页栅格化。预览大小与格式限制见 apps/desktop/README.md，超限保留受控另存。本轮未部署到服务器或更换安装包。"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "semantic-kernel",
+  "argv": [
+    "python3",
+    "/opt/harniqo/sdk-turn.py",
+    "semantic-kernel"
+  ],
+  "stdin": true
+}

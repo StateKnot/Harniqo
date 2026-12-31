@@ -1,0 +1,52 @@
+{
+  "task": "M2-03",
+  "related": [
+    "M4-07"
+  ],
+  "criteria": [
+    "AC-09"
+  ],
+  "parent_status": "IMPLEMENTED",
+  "source": "7d15477d88a91947bb9f9da752303b05032e346b",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Python 3.12 local dependencies, upstream SessionDB in temporary SQLite, Node 24.22.1. Controlled loopback HTTP replay of projected messages and a separate mTLS connector regression.",
+  "upstream": "a382af23f4c067d23463b5781958684c2cda82bc",
+  "adapter_sha256": "863f1d418668ba5e31c59d40d3e511980a9e60f7b5c583b11cd96bad23f6341a",
+  "observations": [
+    "A native SessionDB rewrite retained the same session ID for an intact transcript, for an earlier answer removed with the latest turn intact, and for an empty session. The former connector accepted the rollback after restart.",
+    "The production adapter accepted only the intact transcript on replay. Two identical prompts and different responses were used. Separate tests cover a tool-heavy page boundary, incorrect offset and unavailable service.",
+    "The mTLS connector with durable assignment journal and file context refused the missing earlier answer after restart. It retired the assignment once on replay, then reused the restored session without a native POST.",
+    "133 combined checks passed, including all four adapters. Type checks, release pins and source inventory passed."
+  ],
+  "cases": [
+    {
+      "scenario": "intact",
+      "rows": 4,
+      "same_session_id": true,
+      "continued": true
+    },
+    {
+      "scenario": "earlier_answer_missing",
+      "rows": 3,
+      "same_session_id": true,
+      "continued": false
+    },
+    {
+      "scenario": "empty",
+      "rows": 0,
+      "same_session_id": true,
+      "continued": false
+    }
+  ],
+  "private_log_sha256": {
+    "rollback-red": "31d896ecf8a67eca50f6902a73c7ecd214dc8aa8e85d996dbf1b98306061d625",
+    "native-sessiondb": "534ec18d51d952822892d98216772231b50209617a46cdcc840dd7e4c3afd616",
+    "native-projection": "08094beea2d60ce244112737c4ce5666f58d7305fe1017a50fc537dcec454a5a",
+    "rollback-final": "a1070c470c90e7764d6b241ad66a659b62ec50c5b67ae7fff787000ca4d53639",
+    "rollback-source": "0a7dcf1d9016d282c96d7ffcada59eda7e083e190766fa9b9f36edee89d89d50"
+  },
+  "limits": [
+    "No installed client, real Hermes API server, live model or target VM in this check. Prior installed acceptance remains scoped to its recorded build.",
+    "The transcript API does not supply per-message attempt IDs. Checks use ordered prompts with their stored assignment digests and recorded answers, not full tool provenance. Compaction or unavailable local evidence can prevent continuation. Verification and dispatch require exclusive workspace access."
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "task": "M3-01",
+  "source": "f911f37640e003f8c4269e9e17bdfd63cd2b54b3",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台按调用 ID 展示并行工具和子任务，区分生成、等待、审批、执行和状态未知。断线隐藏过期的执行提示，活动运行遇到序号缺口时从完整留存前缀重建一次。工具预览、参数和子任务摘要不进入进度流。",
+  "checks": [
+    "本机受控 Hermes 经 PostgreSQL 17、HTTPS 和 mTLS 两条执行路径验证事件记录与重传，桌面 37 项回归、隐藏 Electron 交互、连接器与 Supervisor 11 项、类型检查及 292 项契约样例通过。",
+    "macOS arm64，Node 24.22.1。首次组合测试中系统 OpenSSL 的证书签发失败，按项目配置显式指定 OpenSSL 3 后完整组合通过。",
+    "工具开始只传调用标识、名称与未观察参数标志，不能用作授权。时间线按序显示留存的工具和子任务开始与结束，终态清除活动列表。"
+  ],
+  "private_report_sha256": {
+    "m301-progress-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m301-progress-contracts.json": "98a7fb6d2b582a73c68c0c9a774f8902bdf0fbe81529d1bdf89c743ff6c1ecac",
+    "m201-supervisor-http/route-m301-progress.json": "9eb29d95c96fe6110505de848aaa4b698ccfde49e710c00b733039a1e6e09136",
+    "m301-progress-main.log": "e176034932e9d38b06c7fb8851a39865fe85aee51202daba8d37e2ce1b3bf56f",
+    "m301-progress-render-types.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m301-progress-renderer.log": "166d9aece2c8a1daaa90a1eb36e15ad34ee405a2a6c3fbab72b87c4e87a09d27",
+    "m301-progress-connector.log": "267c775bc5bf94e4f6af0839c0e73f1340fdf53ce55171044ae3e072df64340c",
+    "m301-progress-connector-final.log": "af5836029b7cae59f8d1f319292dafa7698c029f8677e60b8fbf580fc87bcb25"
+  },
+  "remaining": [
+    "M3-01 原始日志入口及其 M2-03 原生记录依赖待实现。",
+    "集中验收使用 038 迁移、同版控制面及事件协议 v2 两端，验证实际安装版、真实 Hermes 并发进度、断线恢复与大日志性能。"
+  ]
+}

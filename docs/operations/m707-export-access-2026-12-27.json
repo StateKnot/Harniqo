@@ -1,0 +1,37 @@
+{
+  "task": "M7-07",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "17e2abad34999df9cc8279063c6b36c6f2c20dcc",
+  "date": "2026-12-27",
+  "cases": [
+    "AC-03",
+    "AC-31"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, temporary PostgreSQL 17, Fastify injection, test authentication and object bytes, compiled desktop main process and isolated Electron renderer.",
+  "image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "before": [
+    "Desktop reported normal cancellation after scope changed.",
+    "Renderer removed just the preview after denial and retained the private task while offline."
+  ],
+  "commands": [
+    "Desktop main, test and renderer TypeScript checks, node --test task-export, workbench, diagnostic and workbench-files",
+    "node scripts/test-configuration-editor.mjs",
+    "HARNIQO_DESKTOP_EXPORT_CHECK=1 deploy/workbench/test_task_export.py via cached PG image"
+  ],
+  "checks": [
+    "70 desktop tests passed. Preview digest change, access loss after destination selection or cancellation, and revoked cached read markers covered.",
+    "Isolated Electron with a test bridge removed the task page, reply and preview before an offline refresh. A fresh list and detail reopened on regrant. Vite warned of chunks over 500 kB.",
+    "PostgreSQL membership read, submit and approve rights removed inside picker callback. One disposition recheck returned 403, no archive request was made. Reuse did not reopen the dialog. Authorized Run and Session TARs validated independently."
+  ],
+  "remaining": [
+    "Native picker and installed client flows, concurrent live object streams, restored backups, deployment and full cross-site qualification pending."
+  ],
+  "private_log_sha256": {
+    "cancel-red": "3d961cbdf17956da96a4bd6e355cd66363418e08510ea6a3738c87888ea0cfa3",
+    "archive-red": "4846ae345fda6e237e67e9b5a64a15aaa68f63552b18699d8a0d887c061563d4",
+    "archive-green": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "desktop-all": "2a199d18f869c2b6c76aeb0198af01865eb783d95ec98acd5b0248002f215aca",
+    "revoked-pg17": "ca6ff4541e50af6844ac6a896f2e66c0e80eb2bca3df4a3ac06bb581b6761772"
+  }
+}

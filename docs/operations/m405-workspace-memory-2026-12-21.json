@@ -1,0 +1,25 @@
+{
+  "task": "M4-05",
+  "source": "dd350a6dec777139b15fa7428a64bfce6a861373",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "部署管理员可关闭记忆或仅在当前工作区保留笔记，配置历史展示变更。发布和下发时核对工作区记忆能力证据，桌面提示当前记忆范围。受管 Hermes 可按需读取、更新或清空 4 KiB 笔记，绑定组织、项目、成员、工作区和部署修订。保留安全模式、工具步数授权和原生会话历史，旧组合不自动授权。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、mTLS 受控回归通过，覆盖能力缺证拒发、禁用策略与部署要求冲突、版本切换和会话必需能力。",
+    "macOS arm64、Node 24.22.1，控制面及桌面类型检查、9 项桌面测试、Electron 隔离界面、7 项执行端测试、22 项 Hermes Python 组件测试及 375 个契约样例通过。",
+    "复用私有目录模拟重新初始化，验证笔记保留、并发更新冲突、清空、超限、跨范围读取、符号链接、恢复文件缺失和网关拒绝。模型调用 0 次。"
+  ],
+  "private_report_sha256": {
+    "m405-memory-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m405-memory-desktop.log": "3ee6227891935fd1f1a2ad0ee7b85c1ea9488cf97db0820bb81eb6a7d9bc27b4",
+    "m405-memory-contract.json": "cb70d6a3a69317f9bdb2a9829bc762f8fd23e59c6599f050550dd9fbf0762d10",
+    "m201-supervisor-http/route-m405-memory.json": "6fc6276b3225bcf8a03e643b6a7364ab6b8672ff81e51778a5a656b951c087d5",
+    "m405-memory-runner.log": "d042f4214400b6a0b6ae815f8a4a1a4a3ce55366efc0ff3796296c93c2863a2f",
+    "m405-memory-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177",
+    "m405-memory-native.log": "b5b68e93cf8583a716d8c63daf090c7009a91618561f1196a05ae7d027aa820a"
+  },
+  "remaining": [
+    "M4-05 MCP 依赖与安装验证、Secret 引用、OAuth 授权范围及受控挂载仍须开发。",
+    "集中验收时应用 067，重建并准入 Hermes 镜像与 VM 基础盘，在指定环境验证真实模型调用、实例重启恢复、跨租户及候选隔离、旧 Run 续接及清理。本轮未更新安装包、镜像或常驻服务。"
+  ]
+}

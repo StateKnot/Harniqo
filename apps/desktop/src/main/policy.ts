@@ -1,3 +1,10 @@
+// Only application-generated checks may contribute text to a smoke receipt.
+// Electron and renderer exceptions can embed URLs, source code or request data.
+export class SmokeFailure extends Error {}
+export function smokeErrorCode(error:unknown) {
+  return error instanceof SmokeFailure ? error.message : 'NATIVE_SMOKE_FAILED';
+}
+
 export const APP_ORIGIN = 'harniqo://app';
 export const APP_URL = `${APP_ORIGIN}/index.html`;
 export const CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'";

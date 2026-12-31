@@ -1,0 +1,79 @@
+{
+  "task": "M0-02",
+  "source": "d5bd744fa01bc7a2f267a599ab0c83afdff5c8fe",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "checks": [
+    "macOS 26.6.2 arm64 本机 Python 3.12.13 的 20 个依赖版本与锁文件一致。Windows Server 2025 和 Ubuntu 24.04 CI 按锁文件哈希安装，比较时仅将 Windows 路径分隔符转为斜杠并检查重名。保留原始摘要，其余结果及源码哈希逐项一致。",
+    "Node 24.22.1 通过 contractValidator 编译 242 个定义并对全部 620 个样例比对预期，差异为零。Hermes 日志校验器生成检查通过。"
+  ],
+  "remaining": [
+    "托管 macOS 15 任务仍排队，未计入。本次未在指定执行机复跑，仍需结合 M0-05 的真实隔离、原生运行和工作区状态冻结契约。"
+  ],
+  "private_report_sha256": {
+    "m002-current.log": "81c45dae8bf94f70ea6f794d324c251a854d744c01abf2a39744c109e2ce5976",
+    "m002-current.freeze": "baf565ea30d9d2a94350eba153f1b724e766b23bcb2ff076292e0e1975c1d2bb",
+    "m002-current.json": "ea4ff305abe1073b07eab6a336a9e545960cc1966531a6cd4a0b42bdba2eb6e1",
+    "m002-current-ajv.log": "3cfce9207b9c783cc7715665835b5f3fbd1145d07b5191204103c2ee87e2a54b",
+    "m002-native-log.log": "672eb8316fec83f94119a4193f9fc552513d56a147502f8be4830e017d817831",
+    "ci-51081530907-partial/verified.json": "61d743653299a4675c26768d37052e69548e2dec662cdc7e1c7fa1dbbe40314f"
+  },
+  "requirements_sha256": "f33905bf22aa235bc117986a9f7b635c21fcac35d7aa525c88cc742db2e00546",
+  "result": {
+    "status": "passed",
+    "contract_version": "0.1.0",
+    "live_harness_verified": false,
+    "live_vm_verified": false,
+    "validators": {
+      "jsonschema": "4.26.0",
+      "openapi-spec-validator": "0.9.0"
+    },
+    "definitions": 242,
+    "paths": 105,
+    "operations": 125,
+    "schema_refs": 1101,
+    "openapi_refs": 1658,
+    "fixture_count": 620,
+    "positive_fixtures": 288,
+    "negative_fixtures": 332,
+    "lifecycle_states": 11,
+    "transition_cases": 15,
+    "unsafe_ref_cases_rejected": 5,
+    "source_sha256": {
+      "packages/contracts/fixtures/cases.json": "0a20472f2e2880bcfea14477d8ba2e126e7f42a3572587105fd0d4f330e4e264",
+      "packages/contracts/manifest.json": "8f5a12d1b5f46bc4d09c298b4094471eedd20c320f7a35baafea445079c75638",
+      "packages/contracts/openapi.json": "3fe8d7e1180b226bc333dabd4df03a8e786cce51da9159e813b9c5c59afce545",
+      "packages/contracts/openapi.routes.json": "6187b522e62f5fa3d73e19abf969720ae906b175bc6215038c4b780fbdbc9744",
+      "packages/contracts/package.json": "5aebaa290c99bb51ca2d9b851fbc5fe6603e52a73bdb09a6c600d4b9821cf597",
+      "packages/contracts/run-lifecycle.json": "49a6788efe3c3d1e38b84a4c8e31d65a832358afb8979d74ef63db68fc77ae31",
+      "packages/contracts/schemas/contract.schema.json": "70cf1a18ebc35a8c83d59a91eee42df125f827bd9d06cec6204e0fbfb10107d4",
+      "packages/contracts/tsconfig.json": "7a3f8cd19c5b6190583e5c2d6213ef76ab276525f4a44ad389276bc820b981ed"
+    }
+  },
+  "ci": {
+    "source": "d5bd744fa01bc7a2f267a599ab0c83afdff5c8fe",
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/51081530907",
+    "reports": {
+      "contracts-ubuntu-24.04": {
+        "python": "3.12.16",
+        "system": "Linux",
+        "machine": "x86_64",
+        "sha256": {
+          "contracts.json": "ea4ff305abe1073b07eab6a336a9e545960cc1966531a6cd4a0b42bdba2eb6e1",
+          "packages.txt": "e7897c1f0c53cc48a2879cdedc48ca15833fad349d9bfee6e20cb1ee7ed59c28",
+          "environment.json": "969b7de40a500e90ddcb746a85dcc9be27bb402e87560667072923866e4357b0"
+        }
+      },
+      "contracts-windows-2025": {
+        "python": "3.12.10",
+        "system": "Windows",
+        "machine": "AMD64",
+        "sha256": {
+          "contracts.json": "34c66a940490e640d73d4661f96f304741f0e1b14dd4b3b6ed96a2165ac29eb6",
+          "packages.txt": "d15f2a907ab8228f79d294a9ee4870da00d1c0b3afdd7a9899ae1827e4410141",
+          "environment.json": "a9905daa8b21686e45c587117c9559b14ef55187f7789a4675966ca5d756106b"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-03": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED"
+  },
+  "scope": "Automatic read-only recovery when the start commits and both its receipt and the immediate progress read are unavailable.",
+  "desktop": {
+    "source": "608bf913c9d8c4f445673735d2b3294dffe2af32",
+    "fix": "7e36d114110695047ebfb15a87213e7749a44c94",
+    "asarSha256": "39fb37f87b925a75e56f5e3db4ba5b99d2e8e859761825bc5442329c27ff8818",
+    "platform": "macOS arm64",
+    "format": "Engineering PKG payload, isolated install with local QA signing. Unchanged ASAR, SBOM and notices.",
+    "version": "0.1.0",
+    "electron": "45.2.1"
+  },
+  "method": [
+    "Three launches with fresh profiles. HTTP discovery, browser OIDC login, HTTPS workbench and disposable PostgreSQL. Save one dataset and experiment from the installed UI.",
+    "After the real route returned 200, an isolated response hook returned 503 on the start POST and the next GET to its execution resource. No disconnection event, manual refresh or second submit.",
+    "Reopen the same experiment and manifest digest. Compare both columns, open each trial, verify replies and grade archives. Match trial, attempt, Run and grade identifiers to the database."
+  ],
+  "firstFailures": [
+    "Before the fix the renderer never scheduled a progress read after both failures.",
+    "The hardened ad hoc payload failed to load Electron before login. The internal signing policy from scripts/desktop/install-macos.mjs was used for the isolated copy.",
+    "The previous installed check timed out at 15 seconds. Its first automatic read arrived at 15024 ms. Only the post-confirmation observation window changed to 45 seconds.",
+    "An old private check expected two evidence reads. The current comparison, details and archive controls each read the two verification records. The final check required three successful reads per matching verification ID."
+  ],
+  "result": {
+    "phases": [
+      "save",
+      "start",
+      "read"
+    ],
+    "sameManifestAcrossLaunches": true,
+    "executionRequestsFromStart": [
+      {
+        "method": "POST",
+        "server": 200,
+        "client": 503,
+        "offsetMs": 0
+      },
+      {
+        "method": "GET",
+        "server": 200,
+        "client": 503,
+        "offsetMs": 8
+      },
+      {
+        "method": "GET",
+        "server": 200,
+        "client": 200,
+        "offsetMs": 15027
+      },
+      {
+        "method": "GET",
+        "server": 200,
+        "client": 200,
+        "offsetMs": 20625
+      }
+    ],
+    "automaticReadDelayMs": 15019,
+    "additionalStartRequests": 0,
+    "database": {
+      "experiments": 1,
+      "commands": 1,
+      "runs": 2,
+      "scored": 2
+    },
+    "displayedGrades": [
+      {
+        "fixture": "openclaw",
+        "passed": false,
+        "matchedArchiveReads": 3
+      },
+      {
+        "fixture": "plugin-mixed-test",
+        "passed": true,
+        "matchedArchiveReads": 3
+      }
+    ]
+  },
+  "developmentChecks": [
+    "Main, renderer and test TypeScript checks",
+    "65 workbench tests",
+    "26 smoke submission tests",
+    "Electron renderer regression with synthetic 180-row plan, stale state, online event and timer recovery"
+  ],
+  "limits": [
+    "Controlled OpenClaw and plugin-mixed-test responses and test graders. No live upstream, paid model, KVM isolation or 180-Trial execution.",
+    "The daily desktop installation and standing service were not upgraded. No Windows, Linux, Developer ID or notarization claim."
+  ],
+  "privateEvidenceSha256": {
+    "loss05.log": "c68df4db5fe5dc5888be006fbcb2ba4f60cc1f10d045a33fde03990efb2fd182",
+    "loss05-result.json": "c8f4b29b669f13f622c9d3bc77024bb5310b1e010840c2751899f50493f73133",
+    "loss05-requests.json": "d3bec2545e8014f629778c3ca7c55042368d2ab00a15483bdb6d2d79978e6608",
+    "smoke-unit.log": "b57c76de02bef1bc5e706aca98e6adf9792da8a2aff3c336ac1bb6a2a3c304ad",
+    "phase.ts": "77e497564daee6b0560b9ef70f38718de275b1a4fd8ba01f9f6e764b8e1d5f97",
+    "workbench-allowed.log": "98a6b2acbe55569809739a631114b9121fab34d3c6a0c133c9fe168b17979b9f",
+    "lost-start-before.log": "59619acdebb64cb9c8218e7f1b05c6c1ff4ef498b9f038b8b8c5216a41967968",
+    "lost-start-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  }
+}

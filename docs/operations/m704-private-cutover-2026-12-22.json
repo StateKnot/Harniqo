@@ -1,0 +1,27 @@
+{
+  "task": "M7-04",
+  "source": "fc45463103e7029dd4b2f523f7820a95808294c3",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[灰度切换工具](../../deploy/workbench/upgrade.md#私有控制节点灰度切换)按已批准计划复查封存与迁移，在独立目录安装候选控制包。限定一名组织成员握手和读取部署，正式服务检查通过才按封存修订恢复接单。中止先确认仍在原封存状态，再停服、复核回退材料并交接指定恢复点。",
+  "checks": [
+    "控制面类型检查、回环 HTTPS 灰度权限与探测、两种身份模式安装配置、切换状态回归通过。",
+    "macOS arm64、Node 24.22.1。HTTPS Fastify 使用临时证书和模拟身份，受支持的旧补丁版握手通过，跨组织、其他成员和创建部署被拒绝。独立 TLS 响应夹具验证灰度与正式标识、部署列表和 Runner 无客户端证书的拒绝，未向 Runner 传递成员令牌。",
+    "Python 临时站点实写配置和单元文件，模拟安装器、systemd、迁移、数据库和探测。覆盖晋级、迁移未完成、单元和配置变化、正式探测失败、中止材料不符及恢复接单后回执丢失。已有安装配置测试覆盖自有身份与外部身份，runner_tls 为预期负例。",
+    "首次类型检查中元数据窄化类型未声明构建号，改为固定灰度标识并核对完整握手响应。首次 HTTP 注入触发 HTTPS 保护，改用真实回环 TLS。临时目录模拟改用兼容本机 Python 的 ExitStack。"
+  ],
+  "private_report_sha256": {
+    "m704-canary-type.log": "b3a19f567e3e43d51713ca2d1ec28ab7ab03182e4bf6d37eeb9a09221a7b75b0",
+    "m704-canary-type.log.1797903857": "eb02c5a34976c956d9cb720767988bed7cb46bd74eea839bcb377c5ec996ad7c",
+    "m704-canary-type.log.1797903884": "fd464f7e5f250c531882972573a3667a9d3ae569d07cb9dca2ccd081fe694caa",
+    "m704-canary-type.log.1797904069": "14fd20c5c84f005ef415d8c9966625eac578f288bfb96d540dbf1f0826c51246",
+    "m704-cutover.log.1797904062": "af6fa1f94c39f3e73265feb1a63046cff153e028cde97a42338f74486ceb2a17",
+    "m704-cutover.log": "c7f2481010ca1b13ee3192a3e63594a5991d8f6dee94472eb3eedd18e341efd4",
+    "m704-cutover-final.log": "81f4f8a0561d37fd95cf11666cb603138b1c2a053d5f1bff5c98577fcfca773d",
+    "m704-probe.log": "bbf7fd150bd9f198638861b0e0bb05a90e64ddde2eacf1619a16969868c06a5e"
+  },
+  "remaining": [
+    "私有控制面灰度仅覆盖具名成员的受限读取。晋级仍要求外部流量隔离。中止校验恢复输入并交接已有恢复流程，不会自动覆盖数据。执行节点配套切换和 SaaS 分批升级尚需衔接。",
+    "AC-14、AC-24 双版本发行物、真实 systemd、OIDC、Runner 握手、三端安装版、真实业务读写、故障回退与异地恢复均留待集中验收。未替换运行中服务和镜像。"
+  ]
+}

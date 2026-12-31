@@ -1,0 +1,16 @@
+[Unit]
+Description=Harniqo managed Hermes host
+
+[Service]
+Type=simple
+WorkingDirectory=@REPOSITORY@
+EnvironmentFile=@PRIVATE@/preparer.env
+ExecStart="@NODE@" "@REPOSITORY@/apps/control-plane/main-preparer.ts"
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

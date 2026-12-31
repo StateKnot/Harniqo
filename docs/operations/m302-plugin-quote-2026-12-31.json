@@ -1,0 +1,214 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M3-02": "IMPLEMENTED",
+    "M4-01": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "qualificationPassed": false,
+  "source": "baf2e0bb93c2ea47371750edf6fbd3e1c92aa077",
+  "ci": {
+    "run": 52904242228,
+    "job": 163786436188,
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/52904242228/job/163786436188",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "version": "0.1.0-1",
+    "testKey": true,
+    "purged": true,
+    "releaseAccepted": false,
+    "artifactId": 18304648326,
+    "artifactDigest": "sha256:52dc2d0a4d0b3ab6760cac68232b243f3da09725de1670cd3578cb0e7841fe32",
+    "failedAttempt": {
+      "job": 163786102817,
+      "reason": "Electron 45.2.1 archive download returned HTTP 403 before launch. Retried the same job and revision."
+    }
+  },
+  "installed": {
+    "revision": "baf2e0bb93c2ea47371750edf6fbd3e1c92aa077",
+    "installerSha256": "ec462fc88e07670ccb2a6d0993d2824ae4690bdb52fa14dde5c91f3ee76f13cb",
+    "asarSha256": "ac7bfa54e38ca2e722cb1e658b0830062ff434d9d7027eaaee06e9e5057a4ee2",
+    "phases": [
+      "connect",
+      "offer",
+      "accept",
+      "trace",
+      "followup",
+      "reopen"
+    ],
+    "confirmedConnections": 1,
+    "commands": 3,
+    "reservations": 1,
+    "recovery": {
+      "connector": "plugin-langgraph",
+      "states": [
+        "unknown",
+        "completed"
+      ],
+      "sameTurn": true,
+      "modelRequests": 2
+    },
+    "programs": [
+      "openclaw",
+      "plugin-langgraph"
+    ],
+    "model": "scripted-local",
+    "matched": [
+      1,
+      2
+    ],
+    "replies": [
+      "24",
+      "25",
+      "50"
+    ],
+    "reopened": true
+  },
+  "checks": [
+    "OpenClaw submitted once. The controlled response 24 to 17 + 8 is intentionally wrong. The user reviewed the summary and sent it to another workspace running LangGraph.",
+    "The first LangGraph request survived a connector restart. The installed client saw 25. The follow-up explicitly quoted 25 and asked to double it. The second reply was 50.",
+    "Each LangGraph request carried exactly one user message. The database matched three distinct completed Runs and one branch. The trace and fresh-profile read issued no Run submission."
+  ],
+  "local": {
+    "scope": "macOS arm64, Node 24.22.1, isolated Electron renderer with synthetic data",
+    "checks": "253 desktop tests, including the smoke submission checks. Desktop main, renderer, test and control-plane TypeScript checks. Quotation editing, draft, removal, length, read-only and selection change regressions.",
+    "layoutSource": "462da369c84fb207b88a80d3b1bb124550c8a3d4",
+    "failure": "At 640 by 490 the submit button ended at y=518 before typing. A regression also failed on the test window after typing.",
+    "fix": "Center the whole form once after mounting the quote. Check focus and button placement after entering a new question. Desktop TypeScript and Electron regression passed.",
+    "afterTyping": [
+      {
+        "width": 640,
+        "height": 490,
+        "pageWidth": 640,
+        "focus": "harness-input",
+        "quote": [
+          70,
+          271
+        ],
+        "editor": [
+          311,
+          378
+        ],
+        "send": [
+          388,
+          430
+        ]
+      },
+      {
+        "width": 1100,
+        "height": 730,
+        "pageWidth": 1100,
+        "focus": "harness-input",
+        "quote": [
+          155,
+          391
+        ],
+        "editor": [
+          431,
+          533
+        ],
+        "send": [
+          543,
+          585
+        ]
+      }
+    ],
+    "privateLogSha256": {
+      "quote-red": "dfb85133a4c7c12cc4f98c130ea8b95d9f6b65571fdce79cf5aac92b591bd704",
+      "quote-final": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "smoke-red": "94b9e4e878ef82c42860c9117a46a9294b83062d1067ac9b51dcb5bd8b355207",
+      "smoke-green": "a1fa32da0a82a1ec9bffceaca0455315bf31050e1fd5657f34aeea080a8eda00",
+      "tests": "5fd4d1d401e05d565bd09a69ca69b63fbb93d50eaa7e96b41b9c4a4a4acef651",
+      "narrow": "c811956dea60ebd8657d8023938e58a3de47c22f00df698c15a52e396641e2fc",
+      "viewport-red": "0211e21402f7b13b863861c5330ce56edc3385924b9f3b23e3cd0b695f136639",
+      "viewport-green": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "types": "076175bf601058bbcefc4aeea73c300ea2aa16c39d7ec481386f72a2f9faa075",
+      "final-layout": "3d7e4eb32521b4792daf8ac0197a0bc0ee3f8b21ab7007f6fb8fed4091697443"
+    }
+  },
+  "limits": [
+    "The Linux and macOS installations used real OpenClaw and LangGraph programs with controlled model replies. The macOS engineering build also contains the viewport fix.",
+    "The designated site could not be reached. No new live-model experiment or change to the standing deployment. The site comparison, grading VM and full release matrix remain open.",
+    "A user-edited quotation is an independent instruction. No native session resume claim. The prior 24 single-turn plugin checks do not qualify follow-up for all deployments."
+  ],
+  "macOS": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "sourceInputHash": "518305bc7a790281c1c999f9f9e1f0eb7e99cf05f5d195212b64708188074b18",
+    "signingMode": "ad-hoc-local",
+    "hardenedRuntime": false,
+    "notarized": false,
+    "developerIdSigned": false,
+    "firstLaunch": {
+      "scope": "Extracted ad hoc packaging check only",
+      "reason": "macOS rejected the framework signing identity before the app launched. No inference. The separate internal build below uses the repository development installation policy.",
+      "releaseAccepted": false
+    },
+    "installation": "Private directory using the internal installer with isolated input, output and smoke paths. Verified committed inputs, native signature, inventory, installed app archive and render. The QA entry point checks the internal receipt and archive before running the same installed handoff scenario. No distribution receipt.",
+    "installationReceiptSha256": "5602784c2150e1e55ea164db6b16630cc29e1ffec5359fd4caf850ded1862d72",
+    "langgraph": "1.3.6",
+    "openclaw": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+    "scenario": {
+      "revision": "1c7a31f49eaf97d7977bb3f0c8a9b01c27eecc44",
+      "scope": "macOS arm64 engineering .app, private install",
+      "asarSha256": "d49ba0e1f31e272eb14bc5af776047e8599f9e19cdf64d99ede6339494f41e67",
+      "releaseAccepted": false,
+      "phases": [
+        "connect",
+        "offer",
+        "accept",
+        "trace",
+        "followup",
+        "reopen"
+      ],
+      "confirmedConnections": 1,
+      "commands": 3,
+      "reservations": 1,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 2
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        2
+      ],
+      "replies": [
+        "24",
+        "25",
+        "50"
+      ],
+      "reopened": true
+    },
+    "runs": [
+      {
+        "api5xx": {
+          "503": 1,
+          "500": 1
+        },
+        "trialQueueRetries": 5,
+        "readinessRenewalErrors": 2,
+        "privateLogSha256": "781c011c24ea6ed066750281741d00ca33f679f9bd061a8e2e502bd9a4885e63",
+        "gatewayLogSha256": "06ed05da901e397b06e4f8b67c032408ea76dc1d8a702ed7bf6bde7ea45e90f8"
+      },
+      {
+        "api5xx": {},
+        "trialQueueRetries": 0,
+        "readinessRenewalErrors": 0,
+        "privateLogSha256": "421cf7d4c67952ec6ccb712f8d7211e8ddc05a5ad683af8e9f2ba47d4a008db3",
+        "gatewayLogSha256": "3c65c5ff413c837eebd7255c24e5c71d618819f3e7d5859f3ba87712e79873a4"
+      }
+    ],
+    "assessment": "Both isolated runs produced identical results. The first logged transient API and worker errors during the OpenClaw step. The diagnostic rerun did not reproduce them. The cause remains unconfirmed."
+  }
+}

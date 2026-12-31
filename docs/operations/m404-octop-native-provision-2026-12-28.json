@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-04",
+  "cases": [
+    "AC-16"
+  ],
+  "related_tasks": [
+    "M4-07",
+    "M8-05"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "versions": {
+    "initial": "018fd2c6669bf8e183178903c6c89ec8e9cf28de",
+    "container_user": "bd8be7055a5650f09ab0f946c7f06e59b8bbca94",
+    "private_gateway": "3e1404266cc941d72838dbf917c300b9f3ebc56c",
+    "release_pin": "87763ac2898b34d87963b781e56cb1cad4e7d672",
+    "sealed_paths": "6312fa60ad287661aa8e3660ad7e112b77918d5e",
+    "pending_history": "da2fe4c441dd1adc0a6b1dd6e14547ef080ac266"
+  },
+  "environment": {
+    "server": "Designated Ubuntu amd64. Disposable private workspaces and ordinary expert accounts. Locked Octop 1.0.3b1, single worker. No persistent site changes.",
+    "image": "sha256:8dbb51439f4ff7597352035e30e7d0099e3ba6e143fd538c9a2f4a4cd0f932c7",
+    "network": "Internal Docker bridge. A loopback forwarder was needed for the isolated native port. The relay used a temporary private CA and separate temporary credentials. No provider credential sent to Octop.",
+    "gateway": "AgentOS, qwen3.8-flash-group. Buffered responses. The group label is not proof of the underlying model or of live token latency.",
+    "scope": "Provisioner, native service, adapter and connector file tests. No installed desktop, workbench publication, production isolation, multi-candidate comparison or release promotion."
+  },
+  "preparation": {
+    "baseline": "The isolated network first needed forwarding. With forwarding, POST /api/users returned 400. The pinned user policy rejects a host workspace_root_dir in a container.",
+    "fix": "Omit only the unsupported host policy. Keep a dedicated /data/workspace filesystem backend, unshared expert, ordinary user and one-agent cap.",
+    "result": "Text and file sites both provisioned. The non-disableable read_file stayed enabled. Only the file site enabled write_file. Reopening the stopped file site verified the same account, model, tool and approval policy, original empty thread and bootstrap marker below the actual workspace.",
+    "log_sha256": {
+      "rejected": "e884d4f59f254a65c08b8286cc2ac7fd5019079768669db89d44b5328cbb2312",
+      "files": "ca1ae91de3476af1723bff3a397162fc0fb2edbda37f34f1b9c2393b8fb94e3d",
+      "text": "c2727394993c7333f45c09f11010c22b390792bb481d6b6ef2cc7ca451e0dd34",
+      "reopen": "107c1104411eea43e43573ddf8a04bdc0a8ecd6d12997a18c217d0188578055a"
+    }
+  },
+  "attachment": {
+    "fixture": "examples/evaluation/comparison/orders.txt",
+    "initial": "Three gateway responses HTTP 200. An attempted read by display name failed. All rows eventually reached a tool response, then the native socket reported an error. The run failed. The frame cause was not established.",
+    "change": "Supply exact read_file paths in manifest order without injecting the display name or contents. Limit write guidance to requested outputs.",
+    "result": "Two gateway responses HTTP 200. Two read_file calls. Manifest and all order rows in tool responses without read failures. Exact East=55,West=60 with no writes. Confirmed model group and native done frame. After container restart a fresh client recovered the same reply and history cursor with two assistant messages. Usage unknown.",
+    "log_sha256": {
+      "initial": "89027b5ac099aedbd30ad3437fdfa7b6e23198281a8fafd6cc1294cd03736693",
+      "initial_tools": "cc2d809208bda6860efde0a5de2f2d2fe2887a55ecb9c733137b323f3f070324",
+      "retest": "b394ffda04ece59acbcba941597ff1f23142ab11a7bab7fb36a27afab4d70f8d",
+      "retest_tools": "a4b9f6b8c43e3e4d1649974af1a93987a35de5e90fa0fd36180710b49ef18c03"
+    }
+  },
+  "write_approval": {
+    "initial": "Two gateway runs reached hitl_required, then failed closed with octop_reply_unconfirmed. No decision sent. The second run sampled pending history immediately and after 1.2 and 2.4 seconds. All three responses included a reasoning-only assistant row after the write call.",
+    "controlled": "A separate synthetic model on the actual service produced no trailing reasoning. The adapter reopened pending state, accepted one tightly matched new file, withheld publication until verified exit, collected one artifact, and checked the original thread after restart. Scripted usage of 42 is not gateway evidence.",
+    "change": "In file mode, nonempty all-thinking rows are internal and remain bound to the history digest. Unsolicited text still prevents a decision. Altering the row after completion prevents session reuse.",
+    "log_sha256": {
+      "first": "67018cb3078c5485464b8f0f24e47bbc77314201095579daf9362af8f40783a9",
+      "controlled": "f11c23360fdb1309a72c50f171409275a5d9c65044c36b8f9693d78b2310ae9c",
+      "reproduction": "aeb305cc0554370fcacee5f9c02da450d508b48dd7b93ffb193c3f16a1097823",
+      "allow": "11b2c4613d77cf7d5070685225a2a5b1b68738c32cbb469b7a2ccb6bb4a0d64c",
+      "allow_tools": "e8df1a1de50cfe185e3594b099b7780faeb4b39860d9efd5affd6f33923c0014",
+      "allow_requests": "cbec9f3bdcdd1abfbd6077d387883fabb5fce5fa92c529f2fb4d6083956b436f",
+      "deny": "7482676dc65ab34a69fb292917a7f72648d15b02531b8346b4a30161b0534cfa",
+      "deny_tools": "e8df1a1de50cfe185e3594b099b7780faeb4b39860d9efd5affd6f33923c0014",
+      "deny_requests": "cbec9f3bdcdd1abfbd6077d387883fabb5fce5fa92c529f2fb4d6083956b436f"
+    },
+    "gateway_allow": "Fresh deployment. Three HTTP 200 gateway responses. Native history contained two reads, a write and a separate reasoning-only row. Reopening the adapter against the running service restored the same waiting request. A test decision allowed only the expected attempt, filename, byte size and content digest, with an empty output directory. Publication ineligible before writer exit. After host stop and PID zero, reopening the adapter verified an eligible file, one collected totals.txt, exact bytes East=55,West=60 and matching SHA-256. On service restart the adapter checked the native session and identical saved result. Usage unknown.",
+    "gateway_deny": "Fresh deployment. Three HTTP 200 gateway responses. Reopened the adapter and denied the matching pending write. No eligible file before or after host exit, output directory empty, zero artifacts, original result and session recovered after service restart. Native task reported completion, but its response did not exactly match the requested one-line sum. File denial passed. Text format failed, raw response not retained."
+  },
+  "development_checks": {
+    "mac": "macOS arm64, Node 24.22.1. Reproduced user-policy, private CA, missing input path and approval projection failures before fixes. Type check passed after narrowing the new test on waiting_for_approval.",
+    "regressions": {
+      "dedicated_deployments": 13,
+      "connector_files": 2,
+      "octop": 46,
+      "hermes": 16
+    },
+    "release": "Both checkouts initially reported stale Hermes adapter support after 59d2b907 renamed the interruption acknowledgement. Updated source digest and regenerated notes, preserving versions and preview levels.",
+    "log_sha256": {
+      "dedicated": "b9eec591b9a936610b7bf8d34ffe041ccf207f95b48202669bc51d36e58b4b47",
+      "files": "30dc01ccafcc25fdc9300e41762404e99b831ec22a340ca4a6813b81ce1b7daa",
+      "octop_before": "29279def77894d7aaf264105b8c8957f0c55cca496b4a0d6cda60644eb749e03",
+      "octop": "b4586a54eb9d7eb906a16f045ec4c56311d68cdc7fdce567b7094ead980056a4",
+      "hermes": "1286428cccc2958d447dc457dff9a6a48693b31d47a5e82ae87b8e1ef009aa05"
+    }
+  },
+  "other_modes": {
+    "sdk": "Still blocked for cross-process approval. Pinned 1.0.5 resume_hitl consults a process-local configuration cache and falls back to thread_id alone. This agrees with the separate prior restart experiment. No SDK experiment counted as service success.",
+    "reference": "m404-approval-restart-2026-12-27.json",
+    "acp": "No new ACP run. Prior experimental SDK delegation and separate attribution are not evidence of full-service delegation or settlement."
+  },
+  "remaining": [
+    "Installed client and workbench path including approval, download, cancellation, disconnection and host recovery. Reopening an adapter while the service is alive does not test service loss during approval.",
+    "Resolve the unconfirmed error frame, model identity and usage reconciliation. Test separate delegation and review the admission matrix before promotion.",
+    "Check the denied-write response against the task rubric separately from the successful file boundary."
+  ]
+}

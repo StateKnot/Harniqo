@@ -1,0 +1,30 @@
+{
+  "tasks": [
+    "M2-06",
+    "M3-02"
+  ],
+  "cases": [
+    "AC-04",
+    "AC-06"
+  ],
+  "date": "2026-12-27",
+  "status": "IMPLEMENTED",
+  "source": {
+    "commit": "21dbab22fba085eac4ad70ff975c3a298623badd",
+    "tree": "c3629f06fab94d83f094cfb606ed464c082226cc",
+    "files": 1382,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron workbench, controlled desktop API and local test transport",
+  "reproduction": "After response loss and denied reconfirmation the same ticket could be located, but the submitted draft remained ready to resend after the run completed. The unchanged-draft renderer case failed before the fix.",
+  "checks": [
+    "Desktop TypeScript main, renderer and test projects passed.",
+    "tests/renderer/configuration-editor.tsx replaceSession: updated session explicitly selected, local attachment chosen, same command retried, denied lookup, then read-only receipt recovery. Reply shown. Original draft and file cleared, new draft edited back to the same text and its file preserved. No additional start call.",
+    "submission-recovery, workbench and workbench-files: 91 passed. Denial and recovery produced one POST. Invalid draft key rejected, unrelated key not matched. Matching receipt never returns the key.",
+    "Octop to OpenCode controlled handoff with normal and lost first receipt: follow-up omits the first source and uses the normal input snapshot."
+  ],
+  "remaining": [
+    "Designated host unavailable via LAN and relay SSH. Server revision not synchronized.",
+    "Installed three-platform clients with live Harness, model, real file transfer, network disruption and persisted run and budget reconciliation. No release approval."
+  ]
+}

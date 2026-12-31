@@ -1,0 +1,179 @@
+{
+  "date_utc": "2026-12-30",
+  "tasks": {
+    "M4-01": "IMPLEMENTED",
+    "M4-07": "IMPLEMENTED",
+    "M5-02": "IMPLEMENTED",
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "qualification_passed": false,
+  "source": {
+    "processProvider": "c89c277b36f142b05f9587fa784d98162395a7b4",
+    "followSelectedTrials": "83a550e2176bf65cd15425c23f1c682a794a9e3b"
+  },
+  "platform": "macOS 26.6.2 arm64, Node 24.22.1, CPython 3.12",
+  "processProvider": {
+    "templates": 13,
+    "sdkEntryPoints": 13,
+    "distinctAdditionalLivePlugins": 0,
+    "failuresBefore": [
+      "Exited foreground child (code 7) left the turn unknown",
+      "Lost response after connector restart remained unknown"
+    ],
+    "pluginTests": 19,
+    "tests": "deploy/workbench/plugin.test.mjs",
+    "limits": [
+      "Same provider process must retain the last receipt",
+      "No remote daemon termination inferred from a CLI exit",
+      "Old JSON manifests do not opt in",
+      "No strong stop or new baseline admission"
+    ]
+  },
+  "isolatedLangGraph": {
+    "harness": "LangGraph",
+    "version": "1.3.6",
+    "model": "loopback controlled",
+    "matches": [
+      true,
+      true,
+      true
+    ],
+    "first": "401 failed",
+    "second": [
+      "started",
+      "connector restart",
+      "unknown",
+      "receipt matched",
+      "completed",
+      "connector restart",
+      "reread"
+    ],
+    "third": "completed",
+    "admissions": 3,
+    "modelRequests": 3,
+    "heartbeatRequests": 0
+  },
+  "localMixed": {
+    "scope": "Direct workbench API, mTLS connectors and isolated PostgreSQL. No installed UI in this local reproduction. Scripted model responses. Test registration for each grader.",
+    "firstRun": "OpenClaw HTTP health up, authenticated WebSocket handshake timed out. Zero model submissions. Only transient pre-task handshake failures can retry, at most four handshakes.",
+    "recheck": "OpenClaw stopped after one send. LangGraph connector reopened during inference. Second trial transitioned through reconciling to succeeded on the original attempt. Two independent grades checked.",
+    "note": "The final provider-side block on repeated unresolved requests was added after this local provider had started. Covered separately by the plugin suite."
+  },
+  "desktop": {
+    "scope": "Hidden Electron 45.2.1, 180 simulated statuses. No live trial load.",
+    "before": "A completed trial disappeared from the filtered table during progress refresh.",
+    "after": "Selected trial 175 retained its run and grade. The live filter showed 176 instead. Four graded trials were eligible for review, three left after one review. No extra control submissions.",
+    "test": "apps/desktop/tests/renderer/configuration-editor.tsx",
+    "firstRecheck": "Selection passed, prior fixture still expected two remaining review samples. Updated both counts for the additional recovered grade and reran successfully."
+  },
+  "checks": [
+    "Control plane and connector TypeScript",
+    "Desktop renderer and tests TypeScript",
+    "Release support checks"
+  ],
+  "privateLogSha256": {
+    "before.log": "80ce3eb0ecf02f4bdfea61b831fdca59db330763e1431334b33f9dd1c870c03c",
+    "final.log": "c7176dbe7436244c8598ea576e232916d26f1aa0bf4b7fb7d4be51a62e3735a9",
+    "lg.log": "6a333cf5f0470ddb7aa997a102a83f43d00a5d5198d5edbbc928ae525db0c80e",
+    "recovery.log": "260929ab022a7163cadd0f80983dbac9b17fc326ad80010369afd9eb88db974c",
+    "recovery2.log": "b444692ab9b9757cddc087fe70ce1c072dfd199cb41e4fe5c6c93ebab5b4d7a7",
+    "recovery2-oc.log": "1ab1ce7c359b0787f0a20453d80f06f8a517f10b72fcb656164b44a842271464",
+    "selection-red.log": "bc2bdadd0c7401f03a0fca5daeb6b57155db08a015aaef0598116b433fabce12",
+    "selection-check.log": "c8701a2cfdb23d9ffdcfe8015d9e83644d312e0d584528ebd34502543ed8b93d",
+    "selection2.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "support.log": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701",
+    "all-workbench.log": "fb56b80dee82519242e771a7a5f690c0e374ff3c6c8b35e975c669bfd94bf7f9",
+    "split-workbench.log": "85e1d71d53ac93338aee572fa985e4b11eebf9b889cd69702e728d286958a2c0",
+    "phases.log": "f19f542383171ed87cf46d4a3b1da522f6f7e79f671ae4b20b0100cfedddcb51",
+    "logins.log": "bc50876f402a176a6e6e9e51b8299dd61aa1aab12f1eb7bbc7fd1289ca40b527",
+    "complete.log": "a54e34ff26160099df74c79ca27448e533fb5308082d4db87aa8d7082413a91f"
+  },
+  "remaining": [
+    "Designated host SSH and HTTP discovery unavailable. No remote changes.",
+    "Approved upstream model with real scoring VMs and installed client",
+    "Tencent and OAO deferred by operator",
+    "Complete cross-platform and 180-trial acceptance"
+  ],
+  "installedUbuntu": {
+    "run": 52819472376,
+    "job": 163501240009,
+    "artifact": 18270511726,
+    "artifactDigest": "sha256:135f3d14af58e1306ff8065028562c5ee42bd4eb92612166a5cab221bff035af",
+    "created": "2026-12-30T19:15:03Z",
+    "os": "Ubuntu 24.04 x64, Xvfb, test-signed DEB 0.1.0-1",
+    "purged": true,
+    "scope": "Installed desktop on a disposable GitHub-hosted VM, test identity provider and scripted model endpoints. Real OpenClaw 2026.10.8 and LangGraph 1.3.6. Separate exact_text graders with test isolation attestations. Excludes the later renderer selection change.",
+    "receipt": {
+      "revision": "c89c277b36f142b05f9587fa784d98162395a7b4",
+      "installerSha256": "60b3aa205a080fcf728d3c560b9784c5b7be4b9b18b56e289045b3eca1008b19",
+      "asarSha256": "5edff192224e69ea687851a3f8b1b3081311e57332d6f4b25511bf5ad85fe221",
+      "phases": [
+        "save",
+        "shortage",
+        "start",
+        "read"
+      ],
+      "commands": 1,
+      "archives": 2,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 1
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        1
+      ],
+      "passed": [
+        false,
+        true
+      ],
+      "compared": true
+    },
+    "displayedOutputs": [
+      "24",
+      "25"
+    ]
+  },
+  "workbenchRegression": {
+    "source": "e94830d05edcc81e755a4c635af76e4d76a25930",
+    "failureCI": "https://github.com/StateKnot/Harniqo/actions/runs/52819461498/job/163501192201",
+    "initial": "The shared 120 s recovery subtest elapsed before the plugin comparison started. Reproduced locally. Moving only native adapters to their own phase still timed out in managed execution.",
+    "firstPhasedRun": "Managed checks passed in 57.94s but the fixed experiment child could not list its project after 142s. It still used the original two-minute fixture token.",
+    "nextRun": "Fixed-version rerun passed on a new fixture login. An intermediate 60 s guard on the native phase elapsed after the reliability report.",
+    "change": "Time four phases in order on the same disposable PostgreSQL. The managed phase and each desktop helper sign in the same principals with fresh fixture tokens of unchanged duration. No production deadlines, leases, policies or workload assertions changed.",
+    "local": [
+      {
+        "case": "Workbench routes and recovery",
+        "durationMs": 74789.571,
+        "timeoutMs": 120000
+      },
+      {
+        "case": "Managed configuration, worker recovery and grading",
+        "durationMs": 97218.875167,
+        "timeoutMs": 120000
+      },
+      {
+        "case": "Native connector recovery, handoff and comparison",
+        "durationMs": 79133.1605,
+        "timeoutMs": 120000
+      },
+      {
+        "case": "Plugin and native comparison, grading and report recovery",
+        "durationMs": 15582.41175,
+        "timeoutMs": 30000
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "plugin-langgraph",
+  "version": "1.0.0",
+  "protocol": "langgraph",
+  "path": "/runs/wait",
+  "health": "/ok",
+  "assistant": "agent",
+  "auth": "x-api-key"
+}

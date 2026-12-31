@@ -1,0 +1,21 @@
+{
+  "task": "M8-01",
+  "source": "ee85a47cbe4438d4c5df0b5a93992888f25d0e85",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[macOS 安装包](../operations/DESKTOP-MACOS.md)按原生架构编译，区分工程包和系统安装包。接入应用与安装器独立身份校验、时间戳、两次公证与附票、Gatekeeper 和解包内容检查。",
+  "checks": [
+    "macOS 26.6.2 arm64，Node 24.22.1。干净提交编译、临时签名、pkg 生成与解包、原生架构和目标卷检查通过。",
+    "三个 TypeScript 配置和四项发行回归通过，缺少指定证书时正式入口在构建前停止。首次开发检查发现 codesign 默认输出不可按 plist 解析，已显式读取 XML 并验证仅允许 JIT。Vite 提示部分分块大于 500 kB。",
+    "检查使用 ad hoc 签名，无上传、公证、安装或发布。临时目录已清理，原工程包保留。"
+  ],
+  "private_report_sha256": {
+    "m801-mac-pkg.log": "7a5c9a41a45bc18fc08d104773e6ce906c3d36a626e312b127c59a6bcc1dfaf1",
+    "m801-mac-types.log": "f2d5e60de8198b8c119fcce62733e4db1e46d21537367199a09eb9ee0faba84c",
+    "m801-mac-credentials.log": "40bc709033a7bdbd2c718ae8f2d5100216f26a7c35c45028c8d747c2f2f3b614"
+  },
+  "remaining": [
+    "本机无可用 Developer ID Application 和 Installer 身份。正式签名、真实公证及票据校验、Gatekeeper、两种原生架构安装和完整桌面流程待集中验收。Intel 需要 macOS 15 x64 真机。",
+    "Windows 发行、受信更新及失败恢复仍需实现。"
+  ]
+}

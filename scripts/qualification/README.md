@@ -75,3 +75,5 @@ python3 -B scripts/qualification/qualify_broker_ipc.py --root "$PWD"   --runtime
 实际预算为180秒、总48个/同时3个子进程、8MiB证据上限及1GiB metadata空间门槛，不分配镜像或编译缓存；本机执行仍先遵守50GiB可用空间检查。原始环境、配置、进程身份、状态、源码与日志留0700/0600私有证据，独立 `public-summary.json` 仅输出脱敏允许字段。失败轮次保留原件，所有子进程按注册的Popen身份停止并wait。
 
 最终指定服务器通过14门槛/33进程与116项组件，见[真实进程索引](../../docs/operations/broker-ipc-processes-2026-11-01.json)、[组件索引](../../docs/operations/broker-ipc-components-2026-11-01.json)及[失败/范围](../../research/m0-broker-local-ipc.md)。纯组件正式Broker+合成libvirt、实际kernel IPC+持久后端夹具、已有真实VM资格各自计量；新[进程CI](../../.github/workflows/broker-ipc.yml)只归档脱敏summary，不上传原始身份/配置/日志。
+
+- [M6-08 规模验收](evaluation/README.md)涵盖 180 项基线、独立重跑、额外可靠性实验、费用与轨迹核对。

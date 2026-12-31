@@ -1,0 +1,107 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": {
+    "M6-02": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "source": "66cb09e23142c77088f97f0827ccb55e5c2719da",
+  "cases_partial": [
+    "AC-18"
+  ],
+  "phase": "installed matrix and fixed rerun preflight",
+  "qualification_passed": false,
+  "new_model_calls": 0,
+  "new_scores": 0,
+  "new_baseline_trials": 0,
+  "mac": {
+    "platform": "macOS arm64, Node 24.22.1, PostgreSQL 17.11, isolated external OIDC, ad-hoc engineering bundle",
+    "desktop_source": "6785b30cbf312fb1dbb939015851b15f11bb63a1",
+    "asar_sha256": "aa9b61235ae6f9f40d5388aaf90b25942cd60661f08bd7441220a8dba2eec56e",
+    "tests": 245,
+    "receipt": {
+      "phase": "matrix",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "site_source": "66cb09e23142c77088f97f0827ccb55e5c2719da",
+    "note": "首次安装的桌面代码与后续提交一致，改动仅为临时站点的目录测试数据和说明。"
+  },
+  "ci": {
+    "branch_head": "66cb09e23142c77088f97f0827ccb55e5c2719da",
+    "merge": "5f30349c70ab62d2d3b77b2d88886a2c25d07b3f",
+    "run": 52561236895,
+    "ubuntu": {
+      "job": 162628725547,
+      "version": "0.1.0-1",
+      "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+      "installerSha256": "1dbe16379d55a4e6b6eba52961728db7064ddd820a59ed610b1a7ddaed0e6081",
+      "asarSha256": "dc1d6a814ad97da3ae0b42b905f34be2597a7cf80567174068151168554813f1",
+      "testKey": true,
+      "matrix": {
+        "phase": "matrix",
+        "revision": "5f30349c70ab62d2d3b77b2d88886a2c25d07b3f",
+        "posts": 0,
+        "lookups": 0,
+        "commands": 0,
+        "runs": 0,
+        "events": 0,
+        "jobs": 0,
+        "holds": 0,
+        "publications": 1,
+        "starts": 0,
+        "scheduled": 0,
+        "experiments": 2,
+        "positions": 180,
+        "fixedRerun": true,
+        "baselineEligible": 0
+      },
+      "purged": true,
+      "releaseAccepted": false
+    },
+    "mac_intel": {
+      "job": 162628725614,
+      "scope": "macos-x64-user-bundle-install"
+    },
+    "windows_x64": {
+      "job": 162628725484,
+      "scope": "native-build-packaged-render-and-isolation-only"
+    },
+    "notes": "矩阵仅使用 Ubuntu 的安装与清除回执及本地 macOS arm64 的隔离安装。Windows 与 Intel Mac 的构建或启动不能替代它们各自的矩阵验收。"
+  },
+  "observations": [
+    "使用安装版通过 HTTP 发现及 HTTPS 身份与工作台，发布一次 Starter 20 v1。选择 Hermes、OpenClaw 和 OpenCode 三个预览目录条目。临时站点不启动底层 Harness。",
+    "首次使用占位摘要的两个目录条目触发能力检查。三候选探索实验只允许 60 项，数据库断言拒收。改为从版本库的兼容清单读取这两个摘要，未改变准入规则。",
+    "基线预检 180 项均显示发布阶段不匹配，保存禁用。切换到探索实验，原清单、固定版本重跑各 180 项符合预检。三次预检各核对六页，每页 30 个位置。",
+    "从界面返回的实验编号定位两份数据库记录。验证预检摘要与入库清单一致，除实验编号、重跑来源和摘要外全量相同。独立枚举 20 × 3 × 3 的坐标与序号，两份清单及各自的数据库明细逐项相同。执行命令、队列任务、Run 和预算预留均为零。"
+  ],
+  "remaining": [
+    "指定服务器的 Harniqo 和 SSH 超时，备用 SSH 在认证前断开，Mac 目标路由不在获准网段。未触及常驻服务或用户日常客户端。恢复后先核实上次临时资源回收和网关实际模型、端点与参数。",
+    "本次没有新执行或新评分。已归档的三轮订单实验有 9 项真实结果，均为探索实验。仍需三种稳定组合的正式准入、180 项自然基线、独立评分、固定重跑、故障实验和费用结算。"
+  ],
+  "related": [
+    "m602-installed-starter-matrix-2026-12-28.json",
+    "m605-installed-scoring-2026-12-29.json",
+    "m407-model-execution-2026-12-29.json"
+  ],
+  "private_sha256": {
+    "desktop.log": "6e6b73d6633f41e8fce12b8e8a72d0c0f2eb896f0eeaba8782fcf209419cdb09",
+    "matrix1.log": "5ba371f287de560e46440f613f42ea733eeafc0dd92df644b184f95adf0376ce",
+    "matrix2.log": "e41f3f9560c8e946ea06c26c3b036ca6ed364eae44a2ec72ca8e8e6e2bb2fa14",
+    "matrix3.log": "1f9a5598629d2ff7eb93810a3085659d285f09e9d383efa120eea26d39075a16",
+    "installed/build-info.json": "696632bd9c361745fd908f45f8aa934918648d2397a1412b3cc6771bb9b5d9fe",
+    "ci-summary.json": "6d165670f9d77d946cb7d409380f96bc0e07159541e8a44cbe932cdae4f7720b"
+  }
+}

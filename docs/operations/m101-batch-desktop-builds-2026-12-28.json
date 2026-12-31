@@ -1,0 +1,64 @@
+{
+  "tasks": [
+    "M1-01",
+    "M0-07",
+    "M8-01"
+  ],
+  "date_utc": "2026-12-28",
+  "phase": "原生工程包验收，非正式发行",
+  "desktop_inputs_sha256": "bcd998af4ad9b7f4629fc9ac07bcd11f4b950835d691d2450aa91099f34eebf2",
+  "hosted": {
+    "source": "5ebbe4f045ed4de12f68bf80c58a2b41ef069b18",
+    "merge": "fb1f52caec634b67410071a20257d0afcc60dee4",
+    "tree_both": "82f9ae5f1ce0e84f0124b96160671a0d010212f5",
+    "workflow": "https://github.com/StateKnot/Harniqo/actions/runs/52301596496",
+    "completed": [
+      {
+        "job": 161749591104,
+        "name": "macos-15-intel / x64 (unsigned internal build)",
+        "passed": 232,
+        "skipped": 0,
+        "archive_sha256": "2b92ca93e1e6efe01c36f2adc284046ad09e37cef59e05d844f0a5761829c4ed",
+        "artifact_id": 18052039366,
+        "artifact_digest": "sha256:6903de99e96735bfeec8cd75dddd56f45667bbe2117798d0a98708dff1dfa8b3",
+        "expires": "2027-01-11T13:12:15Z"
+      },
+      {
+        "job": 161749591274,
+        "name": "windows-2025 / x64 (unsigned internal build)",
+        "passed": 230,
+        "skipped": 2,
+        "archive_sha256": "20d00930ef3a3b274e89a79e79a0aefdce81d14d494697fbe91c2ddc3c374aee",
+        "artifact_id": 18051049375,
+        "artifact_digest": "sha256:41ee17b3b6599af35f9ae75533674a23d9922f010906ddf2d5e4afd48a2b77b6",
+        "expires": "2027-01-11T13:10:45Z"
+      },
+      {
+        "job": 161749591656,
+        "name": "ubuntu-24.04 / x64 (unsigned internal build)",
+        "passed": 232,
+        "skipped": 0,
+        "archive_sha256": "8a8069a5d558b313431d5f13816caa147a9d99e2d86d57facead20bfe7e35140",
+        "artifact_id": 18052252409,
+        "artifact_digest": "sha256:0d8bfb2fab6666e16b2302323503cd29a3845bf005b71c6e3f247141320fe90a",
+        "expires": "2027-01-11T13:11:14Z"
+      }
+    ],
+    "checks": [
+      "读取各作业日志与制品记录，合并提交源码树与开发提交一致。三项均完成类型检查、打包、渲染隔离检查和归档。未重新下载二进制。",
+      "Intel macOS 15.8.3 用 ad hoc 签名在用户目录安装并启动。Ubuntu 24.04 用测试签名安装 deb，在 Xvfb 下启动并卸载。",
+      "Windows Server 2025 仅启动打包程序。按 update.test.ts 跳过两个 release CLI 用例，未验证 Windows 11 安装或签名。",
+      "macOS 26 arm64 云端作业 161749591324 已取消，整次桌面工作流结果为 failure。GitHub 检查注释确认多次未分配到托管执行机，并提示容量受限。该作业执行步骤为零。本机结果单列。"
+    ]
+  },
+  "local": {
+    "source": "cc14254f56f141815134d25a83487a11f7a57779",
+    "os": "macOS 26.6.2 arm64",
+    "node": "24.22.1",
+    "electron": "45.2.1",
+    "asar": "f70efa7a61c55489d3a240aaae4caf07659417c7c1d82f44fd7e7e85c18f33a8",
+    "checks": "本机提交相对上述开发提交仅调整私有部署安装器与文档。构建输入摘要与上述三项一致。运行 scripts/desktop/install-macos.mjs，临时 HOME 下安装、签名、启动及渲染通过，核对 asar、沙箱与上下文隔离。测试 HOME 已回收。",
+    "receipt_sha256": "f04bb741ce9db74ecad51c5de1116842f81546b4737881b6564109d60a0bff51"
+  },
+  "limits": "M1-01 与 M8-01 保持 IMPLEMENTED，M0-07 保持 IN_PROGRESS。真实 Windows 11 25H2、正式签名公证、升级、登录和多 Harness 端到端流程待验。"
+}

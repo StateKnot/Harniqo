@@ -1,0 +1,34 @@
+{
+  "task": "M2-05",
+  "code_commit": "bf02187ec687c49bcea89dbccf01750cbe022e93",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "result": "Remove the fixed lifetime 128-history limit in both assignment and dedicated-resource grant ledgers. Historical receipts stay addressable on disk. Active writers keep exclusive admission. File reclamation walks indexed pending rows in bounded batches across restarts.",
+  "checks": [
+    {
+      "private_log": "journal.log",
+      "sha256": "65041c694fe60b349a6eb421d26887186afe106f6196d9a7b066d7ffd587abb0"
+    },
+    {
+      "private_log": "files.log",
+      "sha256": "b338fa5d340047094425855a044ce95438ad5afe11f37643330a9e679ce946d9"
+    },
+    {
+      "private_log": "connector-results.log",
+      "sha256": "9d2d892f6b899e57398a6e6c2c6388d1c6b895bc7408e45cd10aab2e3d846986"
+    },
+    {
+      "private_log": "typecheck.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    }
+  ],
+  "environment": "macOS arm64, Node 24.22.1; loopback mTLS, SQLite and filesystem. The v2 migration fixture admits the 129th and 130th attempt, retains historical proof after restart and rejects a stale lease generation.",
+  "pending": [
+    "Designated Linux/Docker persistent grants test and real end-to-end commands beyond 128; high-volume capacity and disk retention/backup. This change keeps historical rows on disk.",
+    "Host/VM production assignment, lease and hard failure acceptance on the intended execution infrastructure."
+  ],
+  "resources": {
+    "model_calls": 0,
+    "deployed": false,
+    "installed": false
+  }
+}

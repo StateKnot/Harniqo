@@ -1,0 +1,171 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07"
+  ],
+  "cases_partial": [
+    "AC-19",
+    "AC-20",
+    "AC-21"
+  ],
+  "source": "0ebe1b0ee49c129aaa481a82dc5ce7dad99932f9",
+  "phase": "集中验收 · 安装版批量读取对账报告与主评分、附加评审原件",
+  "qualification_passed": false,
+  "new_model_calls": 0,
+  "new_scores": 0,
+  "new_baseline_trials": 0,
+  "related": [
+    "m607-installed-save-2026-12-29.json",
+    "m605-report-evidence-2026-12-29.json",
+    "m608-release-billing-2026-12-29.json"
+  ],
+  "scope": "此前的 macOS 真实探索实验按原索引保留，未为其生成或补写任何评分。以下为公开契约样本与合成实验，只验收本轮的导出、配对、账单一致性与安装版读回。",
+  "changes": [
+    "对账报告与独立评分原件原需逐份另存。实验终态且有评分时，可一次选择保存目录，不随筛选缩小范围。每份主评分和附加评审都按受控平台返回的 UTF-8 原文字节及 SHA-256 核对，沿用原 JSON 格式与文件命名。",
+    "按报告及全部用量页取样，核对归属和冻结规则。离线读取器复读暂存文件，检查评分、执行、判定、停机与账单。发布前再次核对当前权限、快照引用与平台用量。全部成功后一次重命名新文件夹。无评分记录的试验保留原状。",
+    "评分文件额外含组织、项目和评审模型标识。对账报告、评分原件合计各有 64 MiB 限制。仍可逐份保存。脱敏轨迹单独选择。离线配对不证明签发者。"
+  ],
+  "ci": {
+    "run": 52588321699,
+    "job": 162722932468,
+    "head": "0ebe1b0ee49c129aaa481a82dc5ce7dad99932f9",
+    "source": "81b0be42041ffb30a5db78709a8daa758af5d65f",
+    "version": "0.1.0-1",
+    "installerSha256": "03e587143f8298bd1b811aab5a3cae5579771adcd1cc135c9e3a63d608b51aba",
+    "asarSha256": "3c1cdf75951555123cff4beb97df4dfb47c840d182bf6020d5f93151a2528907",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "picker": [
+      "matched",
+      "wrong-trial",
+      "wrong-rule",
+      "grade-release",
+      "batch",
+      "cancelled"
+    ],
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false,
+    "matrix": {
+      "phase": "matrix",
+      "revision": "81b0be42041ffb30a5db78709a8daa758af5d65f",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "conditions": {
+        "models": 1,
+        "endpoints": 2,
+        "networks": 2
+      },
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true
+  },
+  "related_ci": [
+    "同源 Windows x64 内部构建作业 162722932576 成功，未作为 Windows 11 安装依据。两项 macOS 原生作业未纳入本次结果。",
+    "多 Harness 契约和故障回归 52588321700 成功，未作为实际模型和正式候选验收依据。",
+    "Ubuntu 安装完成后已清理。测试签名校验按预期拒绝被修改的 deb 和 InRelease，未作为发行签名。"
+  ],
+  "installed_checks": "Ubuntu 24.04 x64 在临时主机使用测试签名 deb 安装。测试程序调用同次编译的桌面文件写入模块准备合成数据，系统 GTK 选择器实际多选 181 份文件。安装版显示 20 项任务、3 个候选、3 次重复和 180 份主评分，经界面翻至第九页，展开第 180 项，核对主评分、指定回复摘要及评分 ID 与账单一致。另核对单条匹配、错配拒绝、错误释放和取消。此次未在安装版访问真实控制面或操作在线保存位置对话框。",
+  "local": {
+    "desktop_tests": 245,
+    "scale_tests": 15,
+    "types": "desktop main, renderer and tests",
+    "receipt_validation": {
+      "accepted": 6,
+      "rejected": 24
+    },
+    "behavior": "主进程使用受控响应，在六页报告上按一份实际存在的评分导出。逐字节比对单独与整组导出，验证取消、过期快照、非目录、跨试验归档、停机冲突、摘要错误和取回原件后撤权。未发布半套结果。",
+    "renderer": "macOS arm64 离屏 Electron 受控界面回归。首次预期漏算附加评审，核对样例后按两份原件验证通过。检查导出成功提示、失败后清除旧提示、仍待评分时禁用批量导出。",
+    "folder_roundtrip": {
+      "data": "synthetic",
+      "sealed": 3,
+      "traces": 11,
+      "rows": [
+        {
+          "name": "baseline.json",
+          "files": 181,
+          "positions": 180,
+          "verified": 180,
+          "assignment": "verified"
+        },
+        {
+          "name": "rerun.json",
+          "files": 181,
+          "positions": 180,
+          "verified": 180,
+          "assignment": "verified"
+        },
+        {
+          "name": "reliability-1.json",
+          "files": 4,
+          "positions": 5,
+          "verified": 3,
+          "assignment": "verified"
+        }
+      ],
+      "observed": [
+        {
+          "matched": 180,
+          "recorded": 180
+        },
+        {
+          "matched": 180,
+          "recorded": 180
+        },
+        {
+          "matched": 3,
+          "recorded": 3
+        }
+      ],
+      "realRuns": 0
+    },
+    "primary_and_supplement": {
+      "data": "synthetic",
+      "files": 3,
+      "primary": 1,
+      "judge": 0,
+      "final": "passed",
+      "conflicts": 1,
+      "bills": 2,
+      "rechecks": 1,
+      "refused": [
+        "missing-judge",
+        "wrong-output",
+        "different-usage"
+      ]
+    }
+  },
+  "remaining": [
+    "本轮局域网 HTTP 入口和 SSH 连接超时，备用 SSH 入口在握手阶段超时。未更新日常客户端、修改常驻服务或启动新实验。临时站点、容器和评分盘回收待确认。",
+    "指定站点恢复后核对 M4-07 正式候选与实际模型来源，在安装版使用项目账号选择目录导出真实原件并比对受控摘要，复验实际撤权和跨项目场景。M6-08 自然基线、关联重跑与独立故障实验仍待执行。"
+  ],
+  "private_sha256": {
+    "ci-summary.json": "c802790dd977a25fda3d85e18a7f1aecd9e6e9a7420811b65d5aa89b501dcec0",
+    "target-red.log": "57cffdace1d09511187b6c470dca9aa84319c8f60d89f536efc0e9e348660ad5",
+    "types-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "desktop-final.log": "f8b5cbf7cdd61815ca5f84fb6423454125bc5892db51235207f933b3cc6b7740",
+    "renderer.log": "ebba23880fcd218260ccddeae627f2d7bfe1bbf87e99b3bb8e5830235deeab4b",
+    "renderer2.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "picker-inputs.log": "4b3c51f2d6a3d71fb39f445f09778e9c860c6448331e74b02eeeef3dad9bc92b",
+    "receipt-check.log": "766dcd2ec8cc51e4793f48954669498e724a88a59de14ae5fcdb27c02cf2f346",
+    "matrix.log": "db8f71ff44502bc10c5a7ac16393520b0b04fcf5eb9643dda9a980b9f11d40bd",
+    "portable-test.mjs": "8c02c71f94da8bb6019d4e9ede4cedffef7bf18c473da4c084b23c39326ff44c",
+    "portable.json": "b8794bc2cf2c743a70524c2d40ebcd1ac42693e89bb7195e1f44ba41ea0bbcee",
+    "pair-test.mjs": "8462ff126d3192d88e261382a985bd0bb96d48d7e65cbae04a188c27a165a00e",
+    "pair.json": "fb22348e4520df262c6217b129a48c5cb257a6c1e54fe0de435293d60e6a393b"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "task": "M3-06",
+  "related_tasks": [
+    "M2-06",
+    "M2-05"
+  ],
+  "cases": [
+    "AC-06",
+    "AC-08"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "a530a10fdcf86566abae09f8062079cc713bcb0a",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1 hidden sandboxed renderer. Controlled desktop IPC responses. Main process tests run separately.",
+  "before": [
+    {
+      "case": "A deployment refresh during an outage lost the second page, search query and open task.",
+      "log_sha256": "344ef34cff6028a2fa3ce65600fc77971676d13479e6b136686243b8331385bd"
+    },
+    {
+      "case": "An existing inbox test explicitly reopened a previously collapsed list. Updated the check to require it to stay expanded and still reject expired actions.",
+      "log_sha256": "d895fb6ee08efed3e10be09a4b8232756d1abb187cceef3ed98b340c51c82bb0"
+    },
+    {
+      "case": "A failed detail request stayed disconnected when the task list came back with an unchanged revision.",
+      "log_sha256": "a4f8b2986c67438871db8c897ba2cab68e88a829a429ca5e91a136575555691a"
+    },
+    {
+      "case": "A selected task that completed disappeared from the active filter without a way back to its result.",
+      "log_sha256": "319fcdc41abaec99b794e00f31ebc7d9a2e1efe1dc8dc44793e523cfecad2014"
+    }
+  ],
+  "checks": [
+    {
+      "command": "cd apps/desktop && node scripts/test-configuration-editor.mjs",
+      "result": "PASS",
+      "log_sha256": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9",
+      "observations": [
+        "The same project restored an expanded search on page two, hid results while unavailable, and read the cancelled state. One stop call only.",
+        "An online event retried a failed detail read despite unchanged list revision. No second stop.",
+        "A completed task left the active list. Explicit Run ID search opened the authorized result.",
+        "Project access denial removed the task center. A fresh grant began collapsed with an empty search.",
+        "The test build emitted the existing large bundle warning."
+      ]
+    },
+    {
+      "command": "cd apps/desktop && node_modules/.bin/tsc -p tsconfig.test.json && node --test --test-name-pattern='project selection scopes|task page revalidates|task denial discards|delegated stop|read authorization revoked|recovery rejects missing projections' .test-build/tests/workbench.test.js",
+      "passed": 19,
+      "failed": 0,
+      "log_sha256": "780054c3ea79c8d38c77fffe82a3f5218d880aa76a14ad1c7e64286b049ac0a2"
+    },
+    {
+      "command": "cd apps/desktop && node_modules/.bin/tsc -p tsconfig.main.json --noEmit && node_modules/.bin/tsc -p tsconfig.renderer.json && node_modules/.bin/tsc -p tsconfig.test.json --noEmit",
+      "result": "PASS"
+    }
+  ],
+  "limits": [
+    "Navigation is in-memory for the selected project. It does not persist across logout or client restart.",
+    "Installed apps, real connection loss, server restart, real authorization changes, OS notifications and physical execution remain separate acceptance cases."
+  ]
+}

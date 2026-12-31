@@ -1,0 +1,71 @@
+{
+  "task": "M2-05",
+  "status": "IMPLEMENTED (slice); parent IN_PROGRESS",
+  "code_commit": "ba3d32a55e9a189c8161e174ad83910f9951b4c6",
+  "development_checks_on": [
+    "2026-12-10",
+    "2026-12-12"
+  ],
+  "environment": "macOS arm64, Node 24.22.1; disposable PostgreSQL 17.11; controlled Hermes and object-store protocol fixture. No model, deployment or installed client change.",
+  "implementation": [
+    "Journal recovery uses the original recorded result, reply and exact writer-stop evidence independently of a live execution grant. Missing evidence keeps the Run reconciling.",
+    "Migration 011 identifies artifact publishers and fences expired claims. The same Attempt can validate the exact previously uploaded object, publish it once, acknowledge and reclaim its frozen files. The execution owner is not restarted.",
+    "Unknown or unavailable connector file capabilities prevent opening an execution until readiness is established again."
+  ],
+  "checks": [
+    {
+      "scope": "Worker process SIGKILL after object PUT, before database publication; same assignment and native Run recovered after Worker/connector restart. Controlled S3/native and actual PostgreSQL, HTTPS/JWT, mTLS.",
+      "private_log": "route-final.log",
+      "sha256": "333da5a2305f0cab2960f0167b92a8ff08ad5b74b3d1ca3ed035a76e69b52d49"
+    },
+    {
+      "scope": "Nine PostgreSQL tests including overlapping publishers, expired claim adoption, stale owner fencing and GC protection.",
+      "private_log": "assets-green.log",
+      "sha256": "cf6bd828901599171d98c9ca93cfbf7ba85f8e65504c2dd45b6e93d6407e0fca"
+    },
+    {
+      "scope": "Database queue/assignment, restart and lost receipt regression.",
+      "private_log": "worker-final.log",
+      "sha256": "5e67035c6773ea6541db7137a38da9c47aeebf21a488c5f9805f4a300854c2b3"
+    },
+    {
+      "scope": "Database execution, cancellation and terminal recovery with expired execution authority.",
+      "private_log": "execution-final.log",
+      "sha256": "2544084d1625f0be1f1fd080c9f759dd6ddbeba0ce10a839ae02e2d262b2f4a4"
+    },
+    {
+      "scope": "Scoped Run/event persistence and migration compatibility on temporary PostgreSQL.",
+      "private_log": "store-final.log",
+      "sha256": "09148f82d9326b02f8f0b50937a6dae6d05cbab0ecedda76af676724ca51fdd7"
+    },
+    {
+      "scope": "Connector startup requires both host stop-authority methods.",
+      "private_log": "connector-authority-final.log",
+      "sha256": "fc4456da67d76689ce40db71b3cedeb76083c1e01f10f6e3e2df50cc72875daa"
+    },
+    {
+      "scope": "Ten passing loopback connector checks including unknown file capabilities, terminal proof, reply and exact file recovery.",
+      "private_log": "connector-final.log",
+      "sha256": "8dfcb86a44400ce915235e0b1694aab1139876a94c5bde166c5867b62f139931"
+    },
+    {
+      "scope": "Control-plane TypeScript check; exit 0.",
+      "private_log": "route-crash-typecheck-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "prior_failures_preserved": [
+    "execution-red.log",
+    "assets-red.log",
+    "route-first.log",
+    "connector-typecheck-first.log"
+  ],
+  "remaining_development": [
+    "Connector command journal admission and archival after 128 records (M2-05).",
+    "Production VM inputs/outputs and broader native file support (M2-02/03/07)."
+  ],
+  "consolidated_acceptance": [
+    "Designated server migration and installed clients with real native Hermes/model, actual storage and VM isolation.",
+    "Kill and restart actual deployed workers under production timings. The controlled regression advances the claim timestamp after actual process death; it does not measure wall-clock recovery SLA."
+  ]
+}

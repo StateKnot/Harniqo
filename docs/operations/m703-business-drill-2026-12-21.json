@@ -1,0 +1,23 @@
+{
+  "task": "M7-03",
+  "source": "50dcfed462994d5c20d35d4f7a1bd4e68de85c21",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[业务演练](../../deploy/private/recovery.md#全站业务恢复演练)复用桌面 PKCE，核对恢复代次、历史回复和实际文件，向指定部署下发单任务实验，等待关联的归档评分。记录受影响对象及 RPO/RTO。可选[月度交接](../../deploy/private/recovery.md#月度业务演练交接)保留核验后的恢复点并沿用原计时。",
+  "checks": [
+    "macOS arm64 通过客户端编译、2 项 OIDC 回环测试与 16 项合成业务回归。真实 restic 0.18.1 和本机 OpenSSH SFTP 子系统还原合成站点，确认原始声明、文件一致性、中断保护和拒绝覆盖。",
+    "业务回归使用受控接口响应并校验真实契约，覆盖评分迟于运行结束、错误代次、内容损坏、错误评分归属、超时、超出时间目标和提交前后断线。无真实模型调用。",
+    "命令行检查声明原始字节摘要、独占写入、权限和错误激活报告拒绝。定时器只检查命令映射，未在 Linux 启用。"
+  ],
+  "private_report_sha256": {
+    "m703-business.log": "fcef3dc51f46c82974ff125293527cfd226d80f18c8824ea2b030ab9f2511b7d",
+    "m703-drill-oidc.log": "fd4d3e51ea01fd9eee2e1d89c5396e19dbc3df0f926ad58b7dbd63e0042c22e2",
+    "m703-drill-build.log": "673f460325cd6336badbab3bc2e31cf2930ea79671261094cfdc84931dc16208",
+    "m703-monthly.log": "79fb933bad24de84005486601c79dd10c6f764f5bbfe17ca8ceecc1a99a6784c",
+    "m703-schedule-cli.log": "9eaa5db219562e834992979c4433b7869cf5ad904acba1edd2448e304cee7952"
+  },
+  "remaining": [
+    "交接后需由授权人员完成隔离、启用、核账和登录。尚需在线一致性快照、恢复后执行端部署和独立站点全流程演练。业务结果及时间指标不能替代 AC-24 的真实规模、故障域与数据核对。",
+    "11 服务器 LAN SSH 超时，FRP 握手前断开。本轮未部署或改变在线服务。"
+  ]
+}

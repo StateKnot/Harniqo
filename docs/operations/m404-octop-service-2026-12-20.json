@@ -1,0 +1,22 @@
+{
+  "task": "M4-04",
+  "source": "d354b07e43d33f235d78e2a6bbf56398b5e2ab48",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "服务客户端核对专用用户、专家归属和模型，向绑定线程发送指令并从历史读取对应回复，区分完整服务、SDK 与 ACP 委派的实验身份和能力限制。尚未接入桌面调度。",
+  "checks": [
+    "macOS arm64、Node 24 类型检查和 8 项受控回归通过，未运行真实模型。",
+    "以仓库固定的 Octop 1.0.3b1 wheel 的 SHA-256 核对 HTTP 和 WS 接口源码。测试使用回环 HTTP 服务与模拟 WS 帧，覆盖双轮、延迟投影、异常身份和工具配置、历史改写、模型不符及断线。",
+    "首次测试夹具复用已关闭的回环连接且密码参数推断过窄，修复夹具后复验通过。"
+  ],
+  "private_report_sha256": {
+    "m404-service-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m404-service.log": "5fc12cfbf90b48c0da2eee2013b2a7b4006286b8bbe868f4c6e0a549b9b5aa25",
+    "m404-service-initial.log": "6e6d8acdfb8e03268062403d540220fa8124b8ee05f86ed0505f2f8cb22e0355",
+    "m404-service-types-initial.log": "c4dca6468af8afe69611a0787f41ca8a6bcfb7eabe6de93c43605704af036ff3"
+  },
+  "remaining": [
+    "M4-04 继续实现持久化执行、原生停止和恢复、部署绑定及工作台，按原生证据区分文件、审批、重启与分层计费能力。",
+    "指定 Linux 服务器本轮局域网与 FRP SSH 均超时。原生 WebSocket、实际镜像、安装版及真实模型留待集中验收，当前开发不依赖远端。"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "task": "M7-06",
+  "source": "5bb117aac1ff5a23a5b81a5616c01e5e5f4ba1c8",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[独立运维作业与面板](../../deploy/operations/README.md)汇总 Runner 分配、写入者、VM 停止证明、批测容量、重试、资金和模型回执。复用 Worker 原生回执恢复、Broker 宿主核对和未启动重试边界。迁移 109 记录已发布对象的流式完整性检查。定时任务默认只巡检，显式启用后回收无引用的过期对象。提供六条告警规则。",
+  "checks": [
+    "控制面类型检查、告警 YAML 与指标名检查、临时 PostgreSQL 17 实际角色和命令行回归通过。",
+    "macOS arm64，Node 24.22.1。临时库迁移到 109。拒绝控制角色和并发作业，保留快照和写入中的文件，模拟同尺寸损坏、缺失、读取超时和删除回执丢失后重试。命令行使用 AWS SDK 向回环模拟端点签名读取，核对报告权限、脱敏和无效配置拒绝。",
+    "合成 VM 分配实际到期后调用两次 Runner 对账函数，保持 reconciling、原写入者、金额和已预留模型额度。面板计入停止待确认、失联和超时回执，未生成第二次尝试。"
+  ],
+  "private_report_sha256": {
+    "m706-final-types.log": "8acc1e160005c0df92cd3be468db00d2b5b1a0a16bc02756ed2e3877f22bb3a0",
+    "m706-operations.log": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935"
+  },
+  "remaining": [
+    "集中验收仍需真实进程、VM 与评分节点故障、网络分区、旧进程复现、多组织排队和容量、在途用量与供应商账单、真实对象存储与版本策略。待 Linux 安装 systemd 作业、promtool 校验与实际告警送达验证。",
+    "11 局域网 SSH 超时，备用转发连接关闭。未更新服务器或更改现有定时作业。"
+  ]
+}

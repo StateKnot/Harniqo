@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_URL, assertDesktopRequest, resolveAssetPath } from '../src/main/policy';
+import { APP_URL, assertDesktopRequest, resolveAssetPath, SmokeFailure, smokeErrorCode } from '../src/main/policy';
 
 const assets = new Set(['/index.html', '/assets/index-B3qx.js', '/assets/index-L4zz.css']);
 
@@ -54,4 +54,12 @@ test('the probe channel accepts exactly one argument from the local top frame', 
   assert.doesNotThrow(() => assertDesktopRequest(event, ['https://example.com'], contents, frame, 1));
   assert.throws(() => assertDesktopRequest(event, ['https://example.com', { ca: '/etc/passwd' }], contents, frame, 1), /DESKTOP_REQUEST_DENIED/);
   assert.throws(() => assertDesktopRequest({ ...event, senderFrame: { url: APP_URL } }, ['https://example.com'], contents, frame, 1), /DESKTOP_REQUEST_DENIED/);
+});
+
+test('smoke receipts withhold exception details even when they look like codes',()=>{
+  assert.equal(smokeErrorCode(new SmokeFailure('PRELOAD_FAILED')),'PRELOAD_FAILED');
+  for (const value of [new Error('PRIVATE_TOKEN'),new Error('https://host.invalid/?token=fixture'),
+    'provider-marker',{name:'SmokeFailure',message:'PRIVATE_TOKEN'}]) {
+    assert.equal(smokeErrorCode(value),'NATIVE_SMOKE_FAILED');
+  }
 });

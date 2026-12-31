@@ -1,0 +1,106 @@
+{
+  "task": "M8-04",
+  "cases": [
+    "AC-26"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "6fad9d65ca2de73a5369acb419ec0d4a7eb76e7c",
+  "pr_merge": "39765ace3e04f47f9b618e7402f9cb1cdd6c5373",
+  "shared_git_tree": "6abb1a8e1c4b2ef29471f7822441144f2a3e5c27",
+  "run": "https://github.com/StateKnot/Harniqo/actions/runs/51962708775",
+  "environment": "GitHub native builds with packaged renderer isolation smoke checks. Archive review on macOS arm64 without installing or executing the retrieved applications.",
+  "checks": [
+    "Compared the PR merge tree to the head tree. Verified GitHub ZIP and native archive hashes, build inputs against the repository and the source identity in each package and smoke receipt.",
+    "Read app.asar directly. Inspected each application file with scripts/release/source.py without path exceptions. Confirmed the MIT license and matching copies of NOTICE and SBOM inside and outside app.asar, including build receipt hashes.",
+    "Validated CycloneDX 1.6 using the three cached schemas. Matched listed JS component digests to pnpm-lock.yaml and notice sections to SBOM digests. Matched the listed Electron ZIP to the platform checksum from the pinned Electron package.",
+    "Windows Chromium notices have 500 title elements. After normalizing CRLF the 498-title Linux file is present in order with 64 extra lines on Windows including Windows WebAuthn API headers and Multimedia Redirection API. The two macOS files match the Linux notice bytes."
+  ],
+  "remaining": [
+    "Unsigned internal builds only. OS installation, signing, notarization, updates and business workflows remain open.",
+    "Application text inspection excludes native binaries. The list of JS dependencies and Electron archive metadata does not establish completeness of native dependencies, source obligations, offline images or redistribution approval.",
+    "Site isolation, credentials, egress and VM boundaries require the intended execution environments."
+  ],
+  "schemas": {
+    "bom-1.6.schema.json": "1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f",
+    "jsf-0.82.schema.json": "2faf5eb3651f2ae5f46091a131770d8d847bbd121139d19c85fc7051bfa58c46",
+    "spdx.schema.json": "33863a360fc4d348e183d89c1ca7aa0877f481e7eb55be2d4102a30386188a10"
+  },
+  "components": [
+    "ajv@8.20.0",
+    "fast-deep-equal@3.1.3",
+    "fast-uri@3.1.9",
+    "fflate@0.8.4",
+    "json-schema-traverse@1.0.0",
+    "oauth4webapi@3.8.8",
+    "pdfjs-dist@6.5.438",
+    "react-dom@19.3.1",
+    "react@19.3.1",
+    "scheduler@0.28.0",
+    "vite@8.3.5"
+  ],
+  "archives": [
+    {
+      "scanned_asar_text_files": 35,
+      "target": "linux-x64",
+      "id": 17917319734,
+      "github_digest": "sha256:3369519a7be8ca803c73ebf84e07c1bcbc2b09281ce74665120e42e35319fe7d",
+      "archive_sha256": "1445335ea568bf0e6df247e2f3bc380d1fe58294ec8262e8b78d44448e31873e",
+      "files": 142,
+      "source_input_sha256": "d3bcb3b3c9041940484f63c807c869630f2d5ab9220540e3dc457d8d821f5ab6",
+      "asar_sha256": "84184042246891cb19770ad3857d293836847fa8b5eea0b4690a502db18ac0ee",
+      "sbom_sha256": "e4a88a04a36e8f9aeba20a4fd7cb4f4e993027687d831501e4d3270a90a69adf",
+      "notice_sha256": "44e7faf430755a5a7c99dc9ec8d59a88446bae1d1f1e81a6720bb2d6b2161c34",
+      "electron": "45.2.1",
+      "license_sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "chromium_notice_sha256": "214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741"
+    },
+    {
+      "scanned_asar_text_files": 35,
+      "target": "win32-x64",
+      "id": 17917767689,
+      "github_digest": "sha256:d9d62fa41113a883bdbca74f632c4fa89d0d96cb36f5bd5eec06c24a487de623",
+      "archive_sha256": "67093815b4061cf07de392e075e5aed5fe836e9fea2fdd3fcb8867c0969dd79d",
+      "files": 142,
+      "source_input_sha256": "d3bcb3b3c9041940484f63c807c869630f2d5ab9220540e3dc457d8d821f5ab6",
+      "asar_sha256": "694e14acb30ab7cb85863756389d0de4b33c9b04a3477c18ad90d9e590fb7f49",
+      "sbom_sha256": "68488d0bcbef16b5959a23c3a0a053afec6171e3dccfa471a41c1272b1a53fe5",
+      "notice_sha256": "44e7faf430755a5a7c99dc9ec8d59a88446bae1d1f1e81a6720bb2d6b2161c34",
+      "electron": "45.2.1",
+      "license_sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "chromium_notice_sha256": "7dac8267ac6da8d959cfe88f5f055b18a397f10230380b5329125e167bf5639b"
+    },
+    {
+      "scanned_asar_text_files": 35,
+      "target": "darwin-x64",
+      "id": 17918035848,
+      "github_digest": "sha256:e0d4a65f1da1325bf2ba8c450e25b51b3bd356a736668b6885fafff3c8cd3820",
+      "archive_sha256": "45a3f8bf949da5c6740ab8916d7c6fca2e7b5e809074a733e9ae5a1b6c31c336",
+      "files": 142,
+      "source_input_sha256": "d3bcb3b3c9041940484f63c807c869630f2d5ab9220540e3dc457d8d821f5ab6",
+      "asar_sha256": "ff000e40ad9270e409c3c6003b34acae5e0970c4cd80356262f0aaaa51f8f80d",
+      "sbom_sha256": "0d532125d2ffc0252f230091742f6e58c06b60accf43bda129d87e3196474283",
+      "notice_sha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+      "electron": "45.2.1",
+      "license_sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "chromium_notice_sha256": "214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741"
+    },
+    {
+      "scanned_asar_text_files": 35,
+      "target": "darwin-arm64",
+      "id": 17918500393,
+      "github_digest": "sha256:2326270e9be40f8b69724f12c74e4a73d2dd3978d00ef06338656664c4370f2c",
+      "archive_sha256": "43397a739a72a18fffa040ea49e08f1cd9107cefa24cde54f7b81a4fe59e1e8b",
+      "files": 142,
+      "source_input_sha256": "d3bcb3b3c9041940484f63c807c869630f2d5ab9220540e3dc457d8d821f5ab6",
+      "asar_sha256": "1319cca8b08b40a045abc0550725011cb53b9f6f7449684c8b7af44b625e235c",
+      "sbom_sha256": "b5afb20ee482a1e46df2efc6882f78d4ca712c370f9ef42c66f4043121bbc83a",
+      "notice_sha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+      "electron": "45.2.1",
+      "license_sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "chromium_notice_sha256": "214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741"
+    }
+  ]
+}

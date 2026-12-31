@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-27",
+  "task": "M6-08",
+  "checks": [
+    "AC-18",
+    "AC-21",
+    "AC-22"
+  ],
+  "status": "IN_PROGRESS",
+  "source": "b8901b7bf583996320accf65acefe0e19350383d",
+  "environment": "macOS arm64, Node 24.22.1, hidden Electron with temporary user data, controlled desktop API and synthetic offline exchanges. No provider calls or designated-server workload.",
+  "basis": "088-trial-retries.sql requires no native dispatch, zero source events and no first model usage receipt. A released allocation retains its measured time and may incur charges.",
+  "reproduced": [
+    "The desktop accepted an approval with no active attempt even though a retry receipt existed.",
+    "Native events could be reassigned as a group to the first, never dispatched attempt.",
+    "Moving all measured tokens to the first attempt passed offline checks with unchanged totals. The live usage page also accepted the unsupported reading."
+  ],
+  "verified": [
+    "Pending interaction states now require an active attempt. Every progress snapshot checks unique session, run, attempt and grading identities within each respective group. A terminal row can still release the active attempt.",
+    "Electron focused the retry when given two same-run approval cards with identical summaries, verified the exact denial and retry receipt, then returned to the filtered matrix. The stale card was a controlled negative fixture.",
+    "Desktop export and offline trace inspection rejected native events on the first attempt. Live and exported usage reject invented tokens or a token-based estimate there. First-attempt environment time remains separately reconciled.",
+    "Desktop main, renderer and test TypeScript checks and 55 workbench tests passed. Four evaluation checks passed with synthetic 180-trial baseline and rerun plus five separate fault samples. Existing Vite chunk size warning. Source inventory checked."
+  ],
+  "remaining": [
+    "LAN and FRP SSH timed out. No real 180-trial run, rerun, fault injection, installed-client, model, billing or stop-proof acceptance."
+  ],
+  "private_log_sha256": {
+    "attempt-scope-red": "a12a53de8decf4dc045ed312621ff303075940eb69f88082f546e71289a89e4a",
+    "attempt-scope-green": "65f693c245c9a01a605ea6ffdb42daff65f120e6fb5bb50fbcc2574c708e3809",
+    "attempt-render": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "trace-red": "d3d17187f38b35a84fc93c0ef9318fc024fe0f129ad7719738a4dbef988686cd",
+    "usage-red": "e44486cb103a3fc7425e6b44880bfdba3533f34922ea2a29747e62aa8cb4f2ce",
+    "usage-live-red": "18149b5198fe0ec920b784ae390648d8bcdaccd56321f725fcbbdf8ac1e3d6fb",
+    "matrix-final": "cfce33afbbdf28fa2527856c6ecd5875af0ce8a7732ed10e2b289477f4ffeb69",
+    "live-final": "ecd490bda1b5a00fd39a9e09dd85727878b73ca13fa0798bfc25eaca9cf7b722",
+    "scope-source": "9b0a2951276ac55453e8a249a174ca366a68c20e139c9daf4e298b0693923dc6"
+  }
+}

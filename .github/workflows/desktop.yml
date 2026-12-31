@@ -3,10 +3,24 @@ name: Desktop native build
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', 'scripts/desktop/install-macos*.mjs', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', '.github/workflows/desktop.yml']
+    paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', '.nvmrc', 'tsconfig.base.json', 'LICENSE', '.gitattributes', 'apps/desktop/**', 'packages/client/**', 'packages/contracts/package.json', 'packages/contracts/discovery.ts', 'packages/contracts/compatibility.ts', 'packages/contracts/validation.ts', 'packages/contracts/schemas/contract.schema.json', 'scripts/ci/desktop.mjs', 'scripts/ci/ubuntu-install.sh', 'scripts/desktop/install-macos*.mjs', '.github/workflows/desktop.yml']
   workflow_dispatch:
+    inputs:
+      ubuntu_mixed:
+        description: Run the installed OpenClaw and LangGraph experiment on Ubuntu only
+        type: boolean
+        default: false
+      ubuntu_handoff:
+        description: Connect LangGraph, hand off from OpenClaw and quote a reply across six logins on Ubuntu
+        type: boolean
+        default: false
+      windows_msix:
+        description: Build and unpack a test-signed Windows MSIX only
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +30,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-msix:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_msix
+    name: Windows x64 MSIX (untrusted test identity)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      HARNIQO_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+      - name: Install locked desktop dependencies
+        shell: bash
+        run: |
+          df -h .
+          npm install --prefix "$RUNNER_TEMP/harniqo-pnpm" --ignore-scripts --no-fund --no-audit --package-lock=false pnpm@11.5.2
+          # Git Bash treats the drive letter colon as a PATH separator.
+          node "$RUNNER_TEMP/harniqo-pnpm/node_modules/pnpm/bin/pnpm.mjs" --filter @harniqo/desktop... install --frozen-lockfile --store-dir "$RUNNER_TEMP/harniqo-pnpm-store"
+      - name: Verify native package without installation or publication
+        shell: bash
+        run: |
+          df -h .
+          node --test apps/desktop/scripts/test-windows-release.mjs
+          node apps/desktop/scripts/windows-release.mjs --check
   native:
+    if: ${{ !inputs.windows_msix }}
     name: ${{ matrix.os }} / ${{ matrix.arch }} (unsigned internal build)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -25,19 +67,13 @@ jobs:
       # Native host labels, verified against GitHub's hosted runner reference.
       # Windows Server is build/launch evidence, not Windows 11 installation.
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-            arch: x64
-          - os: windows-2025
-            platform: win32
-            arch: x64
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-          - os: macos-26
-            platform: darwin
-            arch: arm64
+        include: >-
+          ${{ fromJSON((inputs.ubuntu_mixed || inputs.ubuntu_handoff) &&
+          '[{"os":"ubuntu-24.04","platform":"linux","arch":"x64"}]' || '[
+          {"os":"ubuntu-24.04","platform":"linux","arch":"x64"},
+          {"os":"windows-2025","platform":"win32","arch":"x64"},
+          {"os":"macos-15-intel","platform":"darwin","arch":"x64"},
+          {"os":"macos-26","platform":"darwin","arch":"arm64"}]') }}
     env:
       HARNIQO_SOURCE_SHA: ${{ github.sha }}
       HARNIQO_EXPECTED_PLATFORM: ${{ matrix.platform }}
@@ -133,6 +169,26 @@ jobs:
           HARNIQO_SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           HARNIQO_ARCHIVE_OUTCOME: ${{ steps.archive.outcome }}
         run: node scripts/ci/desktop.mjs summary
+      - name: Install and launch the ad-hoc macOS user bundle
+        if: >-
+          success() && runner.os == 'macOS' && runner.environment == 'github-hosted' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          df -h .
+          node scripts/desktop/install-macos.mjs "$(pwd -P)/ci-evidence/desktop/macos-installed.json"
+          node scripts/ci/desktop.mjs macos-installed
+      - name: Install, render and purge the test-signed Ubuntu package
+        if: >-
+          success() && runner.os == 'Linux' && runner.environment == 'github-hosted' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          HARNIQO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          HARNIQO_TEST_MIXED_PROGRAMS: ${{ inputs.ubuntu_mixed }}
+          HARNIQO_TEST_HANDOFF_PROGRAMS: ${{ inputs.ubuntu_handoff }}
+        run: |
+          df -h .
+          sudo -n apt-get install --no-install-recommends -y apparmor apt-utils desktop-file-utils xdg-utils xdotool python3-pil tesseract-ocr tesseract-ocr-eng
+          bash apps/desktop/scripts/test-ubuntu-release.sh --hosted-install
       - name: Retain bounded native evidence and internal archive
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

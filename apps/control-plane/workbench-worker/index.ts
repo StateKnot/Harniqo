@@ -20,13 +20,14 @@ export type HermesWorkerOptions = {
   db: Kysely<unknown>;
   queue: Queue;
   scopes: readonly WorkerScope[];
+  managedScopes?: boolean;
   open: OpenAuthorizedExecution;
   concurrency?: number;
   pollIntervalMs?: number;
   onIssue?: (issue: WorkerIssue) => void;
 };
 
-export type HermesWorker = { stop: () => Promise<void> };
+export type HermesWorker = { stop: () => Promise<void>; replaceScopes: (scopes: readonly WorkerScope[]) => void };
 
 export class HermesWorkerError extends Error {
   readonly code: 'invalid_worker_configuration' | 'worker_unavailable';
@@ -49,7 +50,7 @@ function configuration(options: HermesWorkerOptions) {
   const pollIntervalMs = options.pollIntervalMs ?? 1000;
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8
     || !Number.isInteger(pollIntervalMs) || pollIntervalMs < 100 || pollIntervalMs > 60_000
-    || !Array.isArray(options.scopes) || options.scopes.length < 1 || options.scopes.length > 64) {
+    || !Array.isArray(options.scopes) || (!options.managedScopes && (options.scopes.length < 1 || options.scopes.length > 64))) {
     throw new HermesWorkerError('invalid_worker_configuration');
   }
   const scopes = options.scopes.map(scope => {
@@ -65,6 +66,11 @@ function configuration(options: HermesWorkerOptions) {
 async function verifyRuntime(db: Kysely<unknown>, queue: Queue): Promise<void> {
   const result = await sql<{ permitted: boolean }>`
     SELECT current_user = 'harniqo_worker' AND NOT r.rolsuper AND NOT r.rolbypassrls
+      AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('harniqo.workbench_objects')
+        AND attname='claim_until' AND NOT attisdropped)
+      AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('harniqo.hermes_attempts')
+        AND attname='native_event_cursor' AND NOT attisdropped)
+      AND to_regclass('harniqo.attempt_model_usage') IS NOT NULL
       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname IN ('harniqo', 'harniqo_queue') AND c.relkind IN ('r', 'p')
           AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS permitted
@@ -95,9 +101,10 @@ async function recoverable(db: Kysely<unknown>, scope: WorkerScope, after: strin
       WHERE r.organization_id = ${scope.organizationId} AND r.project_id = ${scope.projectId}
         AND r.principal_id = ${scope.principalId} AND c.operation = 'submit_run'
         AND c.state IN ('accepted', 'applied')
-        AND r.state IN ('accepted', 'queued', 'provisioning', 'running', 'reconciling')
-        AND (r.state = 'accepted' OR (a.released_at IS NULL AND a.attempt_id IS NOT NULL
-          AND (a.start_authorized_at IS NULL OR a.native_run_id IS NOT NULL OR r.state <> 'reconciling')))
+        AND r.state IN ('accepted', 'queued', 'provisioning', 'running', 'waiting_approval', 'waiting_input', 'stopping', 'reconciling')
+        AND ((r.state = 'accepted' AND NOT harniqo.worker_waiting_for_harbor(r.id))
+          OR (r.state = 'stopping' AND r.active_attempt_id IS NULL)
+          OR (a.released_at IS NULL AND a.attempt_id IS NOT NULL))
         ${after ? sql`AND r.id > ${after}::uuid` : sql``}
       ORDER BY r.id LIMIT ${limit}`.execute(tx);
     return result.rows;
@@ -105,12 +112,13 @@ async function recoverable(db: Kysely<unknown>, scope: WorkerScope, after: strin
 }
 
 export async function startHermesWorker(options: HermesWorkerOptions): Promise<HermesWorker> {
-  const { concurrency, pollIntervalMs, scopes } = configuration(options);
+  const { concurrency, pollIntervalMs, scopes: initialScopes } = configuration(options);
+  let scopes = initialScopes;
   const { db, queue, open, onIssue } = options;
   try { await verifyRuntime(db, queue); }
   catch { throw new HermesWorkerError('worker_unavailable'); }
   const stopping = new AbortController();
-  const served = new Set(scopes.map(scopeKey));
+  let served = new Set(scopes.map(scopeKey));
   const cursors = new Map<string, string>();
   let scopeIndex = 0;
 
@@ -131,10 +139,15 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
     }
   }
 
+  // One slow connector may occupy a slot, never the whole polling loop.
+  // The queue and the recovery scan can both return the same active Run.
+  const inFlight = new Map<string, Promise<void>>();
   async function cycle(): Promise<void> {
+    const available = concurrency - inFlight.size;
+    if (!scopes.length || !available) return;
     const pending = new Map<string, HermesJob>();
     try {
-      const messages = await queue.fetch<unknown>(WORKBENCH_RUN_QUEUE, { batchSize: concurrency });
+      const messages = await queue.fetch<unknown>(WORKBENCH_RUN_QUEUE, { batchSize: available });
       await Promise.all(messages.map(async message => {
         const job = message.data;
         if (!isHermesJob(job) || message.id !== job.runId) { issue('invalid_queue_job'); return; }
@@ -144,15 +157,16 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
           const assigned = await assignHermesJob(db, job);
           if (assigned === 'assigned') pending.set(job.runId, job);
           try {
-            // Settle only the activation we fetched. Its replacement remains
-            // eligible even if the original completion response was delayed.
+            // A waiting trial stays accepted. Recovery picks it up after
+            // issuance even if this process exits immediately after ACK.
+            // Settle only this activation, never a later replacement.
             await queue.complete(WORKBENCH_RUN_QUEUE, { id: message.id, retryCount: message.retryCount });
           } catch { issue('queue_unavailable', job); }
         } catch { issue('assignment_unavailable', job); }
       }));
     } catch { issue('queue_unavailable'); }
-    if (stopping.signal.aborted) return;
-    const scope = scopes[scopeIndex]!;
+    if (stopping.signal.aborted || !scopes.length) return;
+    const scope = scopes[scopeIndex % scopes.length]!;
     scopeIndex = (scopeIndex + 1) % scopes.length;
     const key = scopeKey(scope);
     try {
@@ -162,9 +176,12 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
       else cursors.delete(key);
       for (const job of rows) pending.set(job.runId, job);
     } catch { issue('database_unavailable'); }
-    const jobs = [...pending.values()];
-    for (let offset = 0; offset < jobs.length && !stopping.signal.aborted; offset += concurrency) {
-      await Promise.all(jobs.slice(offset, offset + concurrency).map(advance));
+    for (const job of pending.values()) {
+      if (inFlight.has(job.runId)) continue;
+      if (inFlight.size >= concurrency) await Promise.race(inFlight.values());
+      if (stopping.signal.aborted) return;
+      if (!served.has(scopeKey(job))) continue;
+      inFlight.set(job.runId, advance(job).finally(() => inFlight.delete(job.runId)));
     }
   }
 
@@ -177,9 +194,16 @@ export async function startHermesWorker(options: HermesWorkerOptions): Promise<H
     }
   })();
   return Object.freeze({
+    replaceScopes(next: readonly WorkerScope[]) {
+      const checked = configuration({ ...options, scopes: next }).scopes;
+      served = new Set(checked.map(scopeKey));
+      scopes = checked;
+      for (const key of cursors.keys()) if (!served.has(key)) cursors.delete(key);
+    },
     async stop() {
       stopping.abort();
       await running;
+      await Promise.all(inFlight.values());
     },
   });
 }

@@ -1,0 +1,26 @@
+{
+  "task": "M2-08",
+  "source": "de4c074df744eba0db7d19e3c9866512d1ea7f3e",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "项目可配置准入上限与每次固定预留。预留、Run 和任务入队同事务提交。未进入执行的终态任务释放金额，已执行的任务保留至对账。账单按模型与环境分项，更正仅按差额入账。客户端展示项目余量和本次运行的预留、释放、待结算或已对账金额。",
+  "checks": [
+    "PostgreSQL 17.11、桌面 9 项用量回归、隐藏 Electron 组件、类型与 273 个契约样例通过。",
+    "macOS arm64 / Node 24.22.1 / Python 3.12。临时容器检验 pg-boss 原子回滚、重复提交、权限、取消保留、跨项目拒绝、并发账单重放、历史更正及超额后的准入。测试金额为合成数据。",
+    "Draft 2020-12、OpenAPI、状态迁移检查和运行时 AJV 涉及的 14 个预算与用量样例通过。没有重打安装包、执行付费模型、更新常驻服务或向真实项目收费。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/queue-m208-adjustments.json": "542155a7e517392587c7a0b617bf81a69ddb3a9ed9a7e66f93ce98e7c39ff343",
+    "m201-supervisor-http/queue-m208-adjustments.log": "8b5536e3e20d7d104fc6382ab092d4065f36333193b250d45ee5733a6c9ffbf4",
+    "m208-spend-adjust-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m208-spend-desktop.log": "f994b6e6bec6c0a1b1f3097a2570b1c4c171ab8138a85f57d48e979572c10d8a",
+    "m208-spend-renderer.log": "8b9d5129879f27aa8731073bcdf71903bac706a118ccd6a7b1da8c4325999e34",
+    "m208-spend-contracts.json": "4cc0995f8c11def791f901c964f83d5cf1e7ebeebef4d71c8e66b53ffbad3ad0",
+    "m208-spend-ajv.log": "b682d305fb2a8d9a3f78e4cd5d08506f8b05d685748f681ef80fd796d3e84380"
+  },
+  "remaining": [
+    "金额策略需由运维显式启用。固定预留用于准入，实际在途消耗可高于预留。账单明细由运维核实后导入，尚无自动拉取供应商账单。",
+    "AC-04、AC-22、AC-28 的指定环境全链路、真实延迟账单、异常恢复和并发压力待集中验收。",
+    "执行步数与完整 token 约束仍待开发。评分和批量重试的跨任务归集按 M6/M7 交付。"
+  ]
+}

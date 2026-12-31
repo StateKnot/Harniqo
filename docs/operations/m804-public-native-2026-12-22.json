@@ -1,0 +1,26 @@
+{
+  "task": "M8-04",
+  "source": "81b5cbe055b4d115218b214d955ec767be04c902",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[源码检查](../../scripts/release/README.md)按精确提交检查 Windows 用户目录、签名令牌与 PostgreSQL 地址，可不生成归档。[离线清单](../../deploy/private/README.md#离线交付材料)为 Node、npm 和 wheel 组件登记原生文件的路径及摘要，列出需要人工复核的依赖。",
+  "checks": [
+    "macOS arm64、Python 3.12.13 源码 3 项、离线清单 8 项回归通过。对 81b5cbe0 的 1192 个 Git 文件和提交元数据执行只读检查通过。",
+    "先复现 Windows 用户目录和令牌等样例漏检。精确核对四个本地 PostgreSQL 字面量，包括两个隔离测试及两个部署插值模板，仅按路径和匹配值集合摘要登记。",
+    "使用临时 Git 仓库核对导出还原和拒绝行为。使用受控 tar 与 wheel 检查原生文件归属、摘要及未归属拒绝。"
+  ],
+  "private_report_sha256": {
+    "m804-source-prescan.log": "d3db6f889a04802d6d2157767a9ed9f452e76cb3426e4ac23c5a80abf0d7f672",
+    "m804-public-red.log": "0737d611c5bc893ac9f8fd4041150015c1cadefb4d85d7665d5704b9afc62efc",
+    "m804-source-delta.log": "8675d2e33466337b18349ce9c3c91d05139b5dcb0b4df6c763d3dc8576940049",
+    "m804-public.log": "f96c42178ceb5ba3a5bad11c01f936f5bea56e0c40afe264826e2a1b32fc7b86",
+    "m804-commit.log": "f1747273ace2da49105c58f0b095a0a245d02b0243098b7970d93829970f35ab",
+    "m804-native-red.log": "89f0d39525a7783007eccb08f3018860fef803cdbda2c1870b75a71147da4df1",
+    "m804-native.log": "bea41a3bb3d9dd675e918ac2318a23319434a4e674950f8968fc8fd9356d78db",
+    "m804-native-source.log": "b55143be4b693465e12def160b8f752be1b76c26dd50c70e5d65b82432b17df0"
+  },
+  "remaining": [
+    "只检查指定提交快照，不覆盖历史或所有用户内容。工具保留 approved_for_distribution=false。",
+    "未生成真实发行包。既有镜像 792 条缺许可名、实际依赖与链接源码义务、原生签名和分站权限、出网及隔离仍需集中复核。"
+  ]
+}

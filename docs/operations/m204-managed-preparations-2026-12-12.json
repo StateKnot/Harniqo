@@ -1,0 +1,72 @@
+{
+  "task": "M2-04",
+  "code_commit": "a78eaf73a1ec2dbae01b377710fcd5376c2ce0b5",
+  "status": "IMPLEMENTED (dedicated-host preparation slice); parent IN_PROGRESS",
+  "user_flow": "Project managers can prepare a published Hermes configuration for an eligible member of an existing deployment. The member can submit after native connector and worker checks succeed. Managers see diagnostics, retry the same instance and retire it while preserving Run history.",
+  "environment": "Development on macOS arm64 with Node 24.22.1, loopback PostgreSQL 17.11 and HTTPS/mTLS; zero model calls. The designated Linux server and installed desktop were not used for this slice.",
+  "checks": [
+    {
+      "scope": "Canonical contracts and generated OpenAPI: 187 positive/negative fixtures and 15 lifecycle cases.",
+      "private_log": "m204-managed-preparations-2026-12-12/contracts.json",
+      "sha256": "308c6fffb9108b27b8e3c15635186bd0c73b7ba2d1b28dd8c333dad1d95259e1"
+    },
+    {
+      "scope": "HTTPS/JWT, PostgreSQL 17.11, real mTLS connector and production worker with zero initial targets. Queue a preparation, verify its scoped identity/configuration, discover a new personal target, submit an instruction, observe the controlled native reply and digest, clean it and read its history. The host and native Hermes response are fixtures.",
+      "private_log": "m204-managed-preparations-2026-12-12/route-managed-epoch-retired.log",
+      "sha256": "3843015671536d5b4ed33f5e48598cf62fb676ba83b1d783d09be6f1ddf26a1b"
+    },
+    {
+      "scope": "PostgreSQL 17.11 scoped preparation, authority, replays, revocation, replacement grant and epoch, concurrency with admission, draining of an accepted Run and scoped cleanup.",
+      "private_log": "m204-preparation-store/store-managed-final.log",
+      "sha256": "a34f7ebfa3fd2f1941885f44e539d3ce28887b37efa6f4d052b49063445ea761"
+    },
+    {
+      "scope": "Install through the regular bootstrap, approve a configuration and register a host. Verify idempotent grant, epoch rotation, stale revoke, revoke and replay via the production CLI.",
+      "private_log": "m204-preparation-store/bootstrap-host.json",
+      "sha256": "c504cf1e3e2f686c1b3e9b900992ce86299bf658bfc4b8868fd510abd0039065"
+    },
+    {
+      "scope": "Host driver with a real temporary filesystem and local ledgers; Docker, host mount inspection, service manager and the connector probe are controlled for this regression. Prepare, resume and refuse unsafe cleanup before releasing the slot.",
+      "private_log": "m204-managed-preparation/host.log",
+      "sha256": "36a3bef8c2c5dbe60f56e7105c4678edfbea640c05adb51c2d08fa2350fb66a5"
+    },
+    {
+      "scope": "Stopped disposable Docker container: validate real CLI bind-mount paths and full network ID. No Harness or model start.",
+      "private_log": "m204-managed-preparation/docker-arguments.json",
+      "sha256": "f96802150e58d8b4e816a9d3a39f91305ca86a5656cadb065c5a3e1c013a750b"
+    },
+    {
+      "scope": "Private worker registry on a real filesystem: retired target replay, binding mismatch, and independent handling of damaged entries.",
+      "private_log": "m204-managed-preparation/managed-targets.log",
+      "sha256": "5a290a0efd599283e8671aa6dd6bdec31e06b3fbb87c44bcde8a2ccc5e1fb1f8"
+    },
+    {
+      "scope": "Isolated Electron renderer and controlled API; prepare and recover a lost receipt, observe the instance, request cleanup and follow its result.",
+      "private_log": "m204-preparations-2026-12-12/desktop-editor.log",
+      "sha256": "12dec6b51638b543fe34b0221e4683de86ca4f675bfe74a5f91516ba7c0e927c"
+    },
+    {
+      "scope": "Scoped desktop IPC, pagination and permission checks.",
+      "private_log": "m204-preparations-2026-12-12/desktop-preparations.log",
+      "sha256": "d547a971bfd88d345b5298c3a5dd1b39b22549db743657126c989f9aef8a1133"
+    },
+    {
+      "scope": "Control-plane TypeScript build-time checks.",
+      "private_log": "m204-managed-preparations-2026-12-12/control-types.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    },
+    {
+      "scope": "Electron main and renderer TypeScript build-time checks.",
+      "private_log": "m204-preparations-2026-12-12/desktop-types.log",
+      "sha256": "0b24ffc58fa06621cc9fe7e2cb4863804207a8156ba220c54e9e2f95eb095712"
+    }
+  ],
+  "remaining_implementation": [
+    "First deployment and member entitlement setup in a new project (M2-04). This backend operates an existing deployment with operator-approved options, an entitled member and dedicated Linux slots.",
+    "Production Runner enrollment, mTLS identity revocation, capacity, task pull/leases (M2-01) and per-workspace VM allocation, isolation and recovery (M2-02)."
+  ],
+  "consolidated_acceptance": [
+    "Apply migration and private host/worker configuration on the designated server. Exercise real disk limits, Linux Docker and systemd supervision, interrupted operations and service restart.",
+    "Use the installed client to publish, prepare and send an actual model instruction, retry and retire the instance, and open its original history; run the applicable cross-platform and isolation cases."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "task": "M7-02",
+  "source": "422f42c6c720150c887dfe49dbcb244dee771cea",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[拓扑工具](../../deploy/saas/fleet.md)分阶段生成入口、API、Runner API、独立调度和分角色执行网络配置。按组织和物理宿主核对资源及 N−1 容量。补齐模型网关的独立 MCP 目录及成员授权投放。",
+  "checks": [
+    "macOS arm64 的 3 项拓扑和 3 项执行配置回归通过。单组织示例移除任一故障域后清单剩余 100 个 SSE、8 个 VM 槽位，属于静态估算。",
+    "覆盖错误主机复用、少报余量、服务地址交叉、配置越界、错误站点与槽位、两阶段一致性、成员授权与网关网络分离。独立 Worker、入口、管理与身份检查见同任务此前记录。"
+  ],
+  "private_report_sha256": {
+    "m702-fleet.log": "04b672557712f3a5291591dd4fc125f2fa158e14889e2d5d565c20c1a9b3bb77",
+    "m702-execution.log": "98b40eb1d66a9ae6b9c97a5ccfa92bc122981b9648a27807976f3bdabe5a62ae"
+  },
+  "remaining": [
+    "11 服务器 SSH 未恢复，本轮未运行 Linux systemd 校验、cgroup BPF 实网检查、登记或启停。M7-01 的控制包与站点实装单列。",
+    "AC-13、AC-23、M7-08 和 M8 按冻结目标集中验收跨组织权限、过载与资源公平、10 个组织及各自两个项目、控制及数据服务 HA、活跃任务故障与 N−1 实际容量。开发记录不证明生产可用性。"
+  ]
+}

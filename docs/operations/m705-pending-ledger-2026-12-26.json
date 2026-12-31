@@ -1,0 +1,57 @@
+{
+  "task": "M7-05",
+  "related_tasks": [
+    "M6-08",
+    "M7-06"
+  ],
+  "cases": [
+    "AC-22"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "source": "5a6fca4a73527780d2274e6b7ae9e2ac838d0b20",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 on temporary storage, isolated Electron 45.2.1 with synthetic IPC.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "before": [
+    {
+      "case": "Account awaiting count was shown alongside the ledger amount and an empty ledger displayed a zero total.",
+      "log_sha256": "4c7cc9503c06bf71e151d84db9dbaca74377c30f70fe39ff934c08ed35a96d10"
+    },
+    {
+      "case": "A structured response implying a negative ledger count passed the desktop parser.",
+      "log_sha256": "8712a2682b3ea60afc9690d3a6e7c1a64d2920b3ff052872c6dda0cf5edc52ff"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "The private distribution image digest was missing locally. Called the existing exercise function with the cached PG17 image instead. No distribution configuration change.",
+      "log_sha256": "5cb2fc6ddda897604c62ff8ea3d4098bd56b2b4cddbf84bb2d0280afa299df4c"
+    }
+  ],
+  "commands": [
+    "deploy/workbench/test_reconcile.py check with deploy/private/test_recovery_plan.py exercise using postgres_image",
+    "deploy/workbench/test_limits.py TEST with HARNIQO_TEST_DESKTOP_RECOVERY=1 via the same exercise and cached image",
+    "node --test apps/desktop/.test-build/tests/workbench.test.js",
+    "node scripts/test-configuration-editor.mjs in apps/desktop"
+  ],
+  "results": {
+    "database": "A started Run cancelled in the fixture retained its original 5-unit hold as pending after policy change. One pending entry, no imported bill. A repeated settlement was counted once, the hold cleared, and a 0.000000000001 overrun was preserved. Stored corrections, storage charges and a deliberately inconsistent account were checked.",
+    "bridge": "Compiled desktop code read five unmodified Fastify injection responses using a fixture transport and real PG17 roles. Includes drift, budget overrun and a revoked administrator. Cross-project and cross-organization access denied.",
+    "workbench_tests": 45,
+    "desktop": "The parser rejects inconsistent totals, retries exceeding the execution subtotal and unreported account drift. Reported discrepancies remain visible. The renderer distinguishes a missing statement from an imported zero and shows the ledger count separately from a divergent account count."
+  },
+  "log_sha256": {
+    "pending-pg17": "3b30370a8ef94ca5054759b2722c16a22f25459f981901afe894074e0711589d",
+    "desktop-pg17": "d931128b757ac15392b4795358dcc71ff0f31aa2f00372f74b39c1b95bd90f5e",
+    "client-main": "78d5744a742870f53b3b95f367581ac944a5e6d9788851845f3dcf5037e49640",
+    "client-types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pending-green": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9",
+    "statement-green": "be4c9e6dc4dc3414dbc7847dc02e5b31dc7dfdd89c8c9ccb248bc77f5f4adcbc"
+  },
+  "remaining": [
+    "No live provider, bill, paid retry or production restart was exercised. Cross-host in-flight holds and release after stop remain open.",
+    "Private distribution image, installed clients and the designated server remain unqualified."
+  ]
+}

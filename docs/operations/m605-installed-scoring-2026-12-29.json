@@ -1,0 +1,101 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": {
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "cases": [
+    "AC-20",
+    "AC-21"
+  ],
+  "phase": "集中验收，原始输出复算及安装版显示",
+  "source": "f41dc5d5c4f924890680becaccd14cb910b8f581",
+  "qualification_passed": false,
+  "new_trials": 0,
+  "new_model_calls": 0,
+  "environment": "macOS 26.6.2 arm64，Node 24.22.1。临时安装工程版，独立用户目录和系统文件选择框。未升级日常安装或常驻站点。",
+  "before": [
+    "普通脱敏报告只有人审时才核对附加评审。修改真实报告副本加入计划外评审，重新计算冲突总数后仍被接受。将需要文件的代码任务标为交付已核验而没有文件编号，也会被接受。",
+    "在线报告可以把文档检查项附在精确文本通过记录上。已通过原客户端测试复现。"
+  ],
+  "after": [
+    "客户端按清单检查主评分版本、是否应有第二份评审、产物关联、归档状态。在线结果和评分证据另外核对原因及检查项类型。导出文件内的一致性不能证明文件来源或交付物现时仍可下载。",
+    "普通原件可读取。计划外反对或赞同、无代码文件却通过、人工任务冒用自动评分、模型主评缺少策略共 5 份变体均被拒绝。受控样本保留主评失败与评审通过的冲突，评分器错误保留计划分母且不入有效样本。"
+  ],
+  "replay": {
+    "source_evidence": [
+      "m607-installed-fixed-rerun-2026-12-29.json",
+      "m607-installed-save-2026-12-29.json"
+    ],
+    "experiments": 3,
+    "receipts": 5,
+    "observed_attempts": 9,
+    "unique_grades": 9,
+    "matching_primary_scores": 9,
+    "method": "按既有证据索引核对原件文件哈希。由已安装客户端的原始回执读取订单回复，复算 paid 订单合计。核对原清单的评分程序与规则摘要，用既有 Trial、Attempt 及评分 ID 在本机 Python 隔离子进程按原文本规则复算。无写回、无新评分任务、无新 VM。三种预览候选均为探索实验。",
+    "expected": "East=55,West=60",
+    "scorer_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "controls": "故意将 West 改为 59 得 0 分。保留正确文本但摘要不一致时为 OUTPUT_INTEGRITY，无分数。"
+  },
+  "installed": {
+    "asar_sha256": "68ea91d68918208d2c15081b9d8ae2e222b55fa44dec09b4a2522cdf005ec0f0",
+    "documents_sha256": {
+      "01-orders.json": "95f9424b9db9f2aab84671909841216691fc12ce054ad47b1e34c51b553b6660",
+      "02-judge.json": "b43e7e5b005d10358f80ccbcaf40ff6e85d1c6f0e1ce223650a8a1b90bc4e6f6",
+      "03-code.json": "0542ed8015305162077946f96d4e2c8eff5dbfafbc8a7a6443b66495c2c63532",
+      "04-audit.json": "17722998d34620c603421c8ddd4ed5c052113ed9b1aec4048c6e1175f757728e"
+    },
+    "checks": "验签、构建清单、原生启动通过。用系统选择框依次打开真实普通报告、计划外评审副本、缺代码文件副本及真实对账报告。两份错误副本均被拒绝且无旧分数。恢复读取后逐项比对三个主评分 ID、15 个阶段耗时和交付状态。原始评分回执的真实性仍需依靠受控来源及归档。",
+    "purpose": "exploratory",
+    "planned": 3,
+    "valid": 3,
+    "passed": 3,
+    "delivered": 3,
+    "display": [
+      {
+        "harness": "hermes",
+        "primary_score": 1,
+        "execution_ms": 18176,
+        "grading_ms": 43935
+      },
+      {
+        "harness": "openclaw",
+        "primary_score": 1,
+        "execution_ms": 15214,
+        "grading_ms": 44524
+      },
+      {
+        "harness": "opencode",
+        "primary_score": 1,
+        "execution_ms": 10972,
+        "grading_ms": 44202
+      }
+    ]
+  },
+  "local_tests": {
+    "typecheck": "client, desktop main, renderer, tests",
+    "ledger": 9,
+    "desktop": 245,
+    "recovery_and_report": 34,
+    "electron_renderer": "passed, controlled responses, Vite chunk size warning"
+  },
+  "limits": [
+    "指定局域网平台和 SSH 超时，远程入口在握手前关闭。未再次访问上游、重新下发或确认上一轮临时站点回收。",
+    "生产分权、隔离、故障恢复和真实模型评审仍待联合验证。未核准正式组合，未运行 180 项正式基线和独立可靠性实验，跨平台安装和实际结算仍待验收。"
+  ],
+  "logs_sha256": {
+    "desktop-final.log": "294acce25aa2b783e4a55b5f08e8ae8493c1fd940d632e0d687a277d025ceb81",
+    "desktop.log": "9c807966eeb6ac1e5199c10ab9eee0eaf7796dae32eef0730558918257fede19",
+    "grade-replay.json": "f19b84d36280c69fc043382e5d76b52486aa7920263e381e67ad126b626e949a",
+    "installed-check.json": "c2521854a395464360c8978f7d0160494ffc5c058dbd0ad1b7a21dc5369cd3b6",
+    "ledger-final.log": "807e65466cf8a6a275c7e5a791e66dffcbb6b62d4b03b1595dd48449e3675c4a",
+    "ledger-red.log": "e22eb44d20d174ece2c0b51ab2160ca4d33baf94fe5cba2044d99c16ad7818cf",
+    "live-green.log": "ef582cef75ebecd23c7ed632d53a2e2f20fd12c3288440de57e89ba116eb83ce",
+    "live-red.log": "4d9cf5ebf15b6020d7d46b0932a0c499ed3b1b8d5003f7dd46d8c961ee33730a",
+    "real-after.log": "ba30ce8398498a8567ec6b366125e20b93c4e4251b9791ef8f23c40c521acb3c",
+    "real-before.log": "18d9b972090d7a86dd34345052d3275f667c977422f0cada8c555287159f9693",
+    "recovery-final.log": "4042e5a3c7d78172086eb74d8abb38156c44c7bd2651831d49067f2fd25e3114",
+    "renderer.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  }
+}

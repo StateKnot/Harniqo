@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "plugin-soat",
+  "version": "1.0.0",
+  "protocol": "json",
+  "path": "/api/v1/agents/REPLACE/generate",
+  "health": "/api/v1/agents/REPLACE",
+  "wait": true,
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "$prompt"
+      }
+    ]
+  },
+  "result": "output.content"
+}

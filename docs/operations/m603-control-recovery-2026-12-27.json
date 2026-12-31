@@ -1,0 +1,57 @@
+{
+  "task": "M6-03",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "7d3f4068e5b651e98bc5ef99167dbfdd2515e8f5",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-18",
+    "AC-22"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, desktop main process, isolated Electron renderer, local HTTPS control plane and disposable PostgreSQL 17.11.",
+  "regression": "A missing control reply left the experiment at its previous state. After a lost response the client now reads progress once. An unchanged revision requires manual refresh before a new command.",
+  "results": [
+    {
+      "scope": "M6-03 lost pause receipt",
+      "calls": [
+        "GET",
+        "POST",
+        "GET"
+      ],
+      "state": "paused",
+      "revision": 2,
+      "planned": 180,
+      "originalRunPreserved": true
+    },
+    {
+      "scope": "Harbor terminal recovery",
+      "nativeAttempts": 1,
+      "reissued": 0,
+      "receipt": "confirmed"
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "checks": {
+    "desktop_focused": 2,
+    "https_and_monitor": 2,
+    "types": "passed",
+    "renderer": "Unconfirmed start, explicit refresh and confirmation, lost IPC after start, pause with a transport failure, normal resume, missing cancellation response. No auto-resend. Delegated stop remains explicit.",
+    "denial": "Permission and authentication denials do not trigger a follow-up read. A failed or denied recovery read terminates the attempt."
+  },
+  "limits": "The pause response was dropped after the HTTPS transaction committed. The start and cancellation faults were injected at the renderer boundary. No real baseline, live model billing, installed-client qualification or site-wide restart.",
+  "private_log_sha256": {
+    "m603-control-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m603-control-desktop.log": "faf24eeb5325d14f3b4821e3617256c17cf8e5f5f1e2671d3cae07ff1edb8052",
+    "m603-control-ui-red.log": "ba8a9eefaeddf7a3863775538074575aaca87ec87c64f8a2302845f1bb5a7c57",
+    "m603-control-ui-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m603-control-https.log": "08610fc9b1eccba4a3c3ed8a325f6ee37807c00e6c5a87c09f2909c6b424c673"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "task": "M8-03",
+  "related": [
+    "AC-06",
+    "M2-05",
+    "M8-02"
+  ],
+  "source": "c40b117fcb596681d4e82034a866f907a815cce6",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64，Node 24.22.1，临时 PostgreSQL 17.11，回环 HTTPS 控制面，注册的 Supervisor、SQLite、mTLS Connector 和独立桌面主进程。原生 Hermes 输出受控。另用 Electron 隔离窗口检查交互。",
+  "before": [
+    "工作台断线后只按计时器退避，未响应联网事件。点击立即查看状态会重建订阅，相同状态的历史刷新也可能重建订阅。",
+    "首次测试脚本需改为 Uint8Array。原测试配置预览限额 512 字节，运行停在序号 91。长流模式单独使用 32 KiB 测试输出额度，还需允许测试客户端以 POST 查询任务。界面用例修正了第二轮未结束时提前返回成功的历史数据，复现联网后没有立即读取。"
+  ],
+  "checks": [
+    "仅对断线且等待重试的读取立即恢复。保持原订阅、已收到的预览及游标，合并并发点击。状态变化时仍从服务端更新待办或终态。",
+    "由受控原生端输出 1,001 段中文预览，通过实际 Runner 和 API 持久化。桌面首次读取在第二段的多字节字符中断，按最后完整事件的游标和 Last-Event-ID 补取。逐字比对全部预览，未将预览当作正式回复。耗时从再次调用桌面 follow 至完整预览恢复。",
+    "随后同一运行通过控制面取消。确认写者退出前保持待定，确认后状态为已取消且费用可复读。两个原生运行合计只启动两次。路由与监控 2 项通过。",
+    "独立 Electron 环境中核对第二轮对话的历史刷新、联网、立即查看状态、重复点击和最终回复。控制面、桌面类型和源码清单通过，Vite 提示部分产物超过 500 kB。"
+  ],
+  "controlled_result": {
+    "scope": "M8-03 desktop stream",
+    "cursors": [
+      0,
+      5
+    ],
+    "lastSeq": 1005,
+    "elapsedMs": 283,
+    "previews": 1001,
+    "replayed": 1000
+  },
+  "remaining": [
+    "指定服务器两条 SSH 路径超时，现场版本与迁移尚未核对。单路回环时间不能证明正式负载下 5 秒达标。真实多组织、多 VM 和 Harness 负载、生产故障与容量、安装版断网仍需集中验收。未获发行批准。"
+  ],
+  "private_report_sha256": {
+    "m803-stream-chain.log": "7b72c3bcff761cc36a4cfa41bbeb7a13394862d6bc93006096af66ce5fbf157d",
+    "m803-stream-limit-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-stream-quota.log": "f58fbca61a75f733d425dea5cd4bc60a8fea957842e3aedf3efb570db6fb8442",
+    "m803-stream-replay.log": "165a5554c9a407606a2deaca463870ac2bc42fd7e17fa050d3c4972c84e1785d",
+    "m803-stream-run.log": "ed960f657c6191007a9d0cc651119005b0a9462746f0455f94b11cdc98b30654",
+    "m803-stream-source.log": "ab87895374364fd88fb1d6fe1aa6996046191ba0c4181852e9864c8fb369150d",
+    "m803-stream-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-stream-ui-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m803-stream-ui-history-red.log": "bea8c8d90bc6b869bfc51134a20c238e172bd6516a0b4aa891573e6e545fa6fa",
+    "m803-stream-ui-reconnect.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m803-stream-ui-red.log": "626d9429d7aeeb93c3290649ef6e2b7bb6e9bfafd0ef9e76d204aa1ac6958fed",
+    "m803-stream-ui-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-stream-views.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

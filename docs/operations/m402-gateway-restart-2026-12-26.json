@@ -1,0 +1,96 @@
+{
+  "task": "M4-02",
+  "related": [
+    "M4-01",
+    "M4-07"
+  ],
+  "criteria": [
+    "AC-09",
+    "AC-15",
+    "AC-10"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "8202be7b6bb8b3036704f08ad92497ecaf7822d8",
+  "result": "PASS (scoped)",
+  "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad",
+  "adapter_sha256": "3543f3ab30df0aaf09c1e83717f1e439d0bfe406e52009058fc1af7c0f95261d",
+  "environment": "macOS arm64. Docker Linux amd64 pinned Gateway with isolated workspace, ephemeral ledger and local scripted HTTPS provider, no external network. Separate workbench run with Node 24.22.1, PostgreSQL 17.11, HTTPS test identities, mTLS connector and simulated Gateway.",
+  "command": "bash scripts/qualification/openclaw_native.sh",
+  "reproduced": [
+    "Reattachment accepted an empty transcript with unchanged session identifiers. A stale transcript containing any user turn was sufficient for the original presence check."
+  ],
+  "observed": [
+    "After stopping both Gateway and adapter, the relaunched Gateway supplied the last turn for the same device and physical session. The repeated command reached the provider with the prior response. Replay added no call. Lost start recovery, deny, one-time allow, file bytes and cancellation were checked in the same container.",
+    "Network checks ran before and after the native exercise. Docker networking was disabled. Only loopback had addresses and routes. The Linux kernel's known dormant tunnel devices had to be down and without IFF_UP.",
+    "Adapter regression rejected a missing, old, incomplete, altered or unrelated final turn, including rollback between attach and send. Restoring the correct transcript allowed the unsent command once.",
+    "Both simulated Gateway profiles completed two turns and refused a third after transcript rollback. No extra chat.send or session creation. The API returned failed, native_session_unavailable, no output, no retry, and retired the unstarted attempt once. Separately the desktop workbench showed refusal as status, not a model response.",
+    "41 execution, adapter, provision and compatibility checks, the desktop history refusal check, two workbench tests, TypeScript and release pin checks passed."
+  ],
+  "native": {
+    "gateway": "2026.10.8",
+    "provider": "scripted",
+    "restart": "gateway+adapter",
+    "continued": true,
+    "replay": true,
+    "recovered": true,
+    "deny": true,
+    "allow": true,
+    "stopped": true,
+    "requests": 8
+  },
+  "controlled_sessions": [
+    {
+      "scope": "M4-02 session",
+      "approval": false,
+      "rollbackRefused": true,
+      "retirements": 1,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "lost_receipts",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    },
+    {
+      "scope": "M4-02 session",
+      "approval": true,
+      "rollbackRefused": true,
+      "retirements": 1,
+      "turns": 2,
+      "creates": 1,
+      "sends": 2,
+      "recovered": "delayed_history",
+      "tokens": [
+        10,
+        20
+      ],
+      "foreignEvents": 0
+    }
+  ],
+  "test_setup": [
+    "Initial native launch stopped on dormant Linux kernel devices. Replaced the directory-name-only assertion with explicit link, address and route checks, retaining network=none.",
+    "Execution checks required a separate temporary database. The two-turn test budget refused the added third request with HTTP 409. Increased only the fixture to three requests per profile."
+  ],
+  "private_log_sha256": {
+    "resume-red": "12118b2c23cf3845143b56e5294b0a63f3fcbddc573d46a002b6f210d262a7cf",
+    "manifest-check": "41992191ff662ae97dda48162ef601265ed6085fe51eecf6f40cfb028b4b0974",
+    "pinned-native": "8bbb1aaf7841bc379a232a402698feca9413a4452d099857549cfa885359e83c",
+    "gateway-restart": "f531d8c2fb3a033941c4d6652facdf42a27f563f10921bcd88e7ac948c9812ca",
+    "gateway-restart-b": "2a4e643a14f3e1aec51ea03b81b7b1700564326b805214ee6cd504b51f1f63cb",
+    "compatibility": "7d47c5acf7ea96c92f64191c3b7b6927da8a7dc4ee66d87741738c07976701f9",
+    "compatibility-db": "e9d39b25ab7abd9763f484104aa4f593c41d27b3479f947ecb07e76d80e35109",
+    "types-final": "951a64ccc5fb9278a1c8a777f5fcf5c105e4aee6664f8f22ea741b1986cfe701",
+    "refusal-client": "2d23b0babbbeba25244e0cf574f2c2af0670f54a8e85836a2a5fc679bdfae7c9",
+    "rollback-route": "e10fe3284ba8fe561e8e08a4993df306bd7155c14bdee52c32a0a9b97edbad40",
+    "rollback-route-b": "f6a39649e30d193e52b83017208e852d79e2aad6260b7f584350405e4da52daa"
+  },
+  "limits": [
+    "No provider credentials, no installed-client to real Gateway end-to-end run, no production VM isolation or multi-host qualification. SSH unavailable on both designated server routes. OpenClaw remains preview.",
+    "Only the last turn is matched. A compacted history without enough evidence cannot automatically continue. This test covers idle restart between turns, not mid-execution process restoration."
+  ]
+}

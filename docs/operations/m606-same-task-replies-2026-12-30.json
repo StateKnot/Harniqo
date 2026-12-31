@@ -1,0 +1,102 @@
+{
+  "dateUTC": "2026-12-30",
+  "milestone": "M6-06",
+  "status": "IMPLEMENTED",
+  "source": "70ac7ca19fc741f0225377c13f7f93404555de93",
+  "scope": "Desktop comparison of authorized final replies in one experiment. Local controlled providers and test grading broker. No live gateway, isolated grading VM or designated-server acceptance.",
+  "package": {
+    "os": "macOS arm64",
+    "method": "Private copy of the app from the expanded engineering PKG. Local ad hoc signing. The everyday installation was not modified.",
+    "sourceDirty": false,
+    "sourceInputHash": "160582d7cf43a43e71b65077db2c6c3f90ee9793ce44328aa968670fa1d081f0",
+    "asarHash": "d5807ecfae40746dcdf2ac5b69a6fdd3893496caa5973cb6e0ad7520928b8b81",
+    "notarized": false
+  },
+  "installed": {
+    "phases": [
+      "save",
+      "start",
+      "read"
+    ],
+    "sameExperimentAndManifest": true,
+    "counts": {
+      "experiments": 1,
+      "commands": 1,
+      "runs": 2,
+      "scored": 2
+    },
+    "sideBySide": true,
+    "archiveReads": 2,
+    "controller": "Temporary HTTP discovery, browser login and HTTPS API, PostgreSQL 17",
+    "rows": [
+      {
+        "controlledProvider": "openclaw",
+        "pass": false,
+        "matchingColumnAndDetail": true,
+        "runReads": 2,
+        "archivedOutputHashMatched": true
+      },
+      {
+        "controlledProvider": "plugin-mixed-test",
+        "pass": true,
+        "matchingColumnAndDetail": true,
+        "runReads": 2,
+        "archivedOutputHashMatched": true
+      }
+    ],
+    "distinctReferences": [
+      "trial",
+      "run",
+      "agent attempt",
+      "grade",
+      "archive"
+    ],
+    "realModelCalls": 0
+  },
+  "checks": {
+    "desktopTypes": [
+      "main",
+      "renderer",
+      "test"
+    ],
+    "smokeTests": 25,
+    "defaultElectronSuite": true,
+    "controlledRendererCases": [
+      "opt-in reads only",
+      "same task and repetition across all candidates",
+      "retained incompatible candidate",
+      "retry and conflicting secondary review",
+      "late responses on task change",
+      "snapshot changed and mismatched deployment",
+      "history removed",
+      "offline recovery",
+      "access withdrawal",
+      "open individual trial"
+    ],
+    "fixtureOnly": "The 180-row fixture exercised sample selection. No full-scale batch was dispatched."
+  },
+  "initialFailures": [
+    "The first full renderer check lost its frame. Focused and serial checks passed, followed by the unmodified Electron suite with its original timeout.",
+    "Temporary local issuer was not ready in 90 seconds. Fixed the private fixture copy to load the original realm file. Issuer was ready after 127 seconds within a longer local setup deadline. Application timeouts and assertions remained unchanged."
+  ],
+  "remaining": [
+    "Direct and forwarded SSH to the designated server timed out. Deployment and installed-client acceptance with actual upstreams remain pending.",
+    "Prior live single-turn coverage remains 24/26. No new harness qualification."
+  ],
+  "privateEvidenceSha256": {
+    "full-smoke.log": "2990c74a63f86910318eb16008b889f230f7b7d62648cf210cfd2c46e88cd56c",
+    "ui-first.log": "6b848676cc8e204fe67b6501b60adbb15e1dd616dcbdeb81b0a965214c848c92",
+    "ui-isolated.log": "7110194c71b46bc5c7ee89e426786db72be7865f63a7e92355ab26c881629f41",
+    "ui-full.log": "5ebb47125053b3805458110c78b7882e206bf49da21c5e6d95dc6436df1097a4",
+    "ui-default.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "ui-layout.log": "7110194c71b46bc5c7ee89e426786db72be7865f63a7e92355ab26c881629f41",
+    "columns.png": "dafe0667df3c83543e14c82695bfe6eef32fa326e1379156a867b41c74cff0ba",
+    "receipt.json": "2907e85ac147c067ac2a8529acb08893ca3cf1ad75eea4fbe8f20642c806b57b",
+    "installed-site.log": "f407fd09bc7c4d2b590df6f4f8e299cf1a58a38e231f09a3cdbcdb768c62994b",
+    "retry-site.log": "ad80d84a5dff075f1c27f013741b685b811dd215e72e9a1c4c138ceaeeb57b09",
+    "packaged-site.log": "9b470aefe299d64974d2fa4b296f2a9812bffcf75b3e5b153c294dc23fc58c26",
+    "packaged.log": "a405ebd63491cde53f637ff08cab27a8394f1f3842103c0718263a4b1a9a122c",
+    "packaged-result.json": "bd500415edc1ab630fb0bb67275c95589831aa0ffe9cb6c7369432a8cc8cc755",
+    "packaged-requests.json": "af4c0d7ebc2aeaff1e0edc2a2449421498c1be52984d1c6529c56af94150c035"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "task": "M5-06",
+  "source": "de20520da28a6a839720a21125b6f41e328363a7",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[公共执行清单](../../apps/control-plane/workbench-store/execution-manifest.ts)统一比较预检、实验规划和实际 Run 的能力判断。按文件摘要、文档或代码评分时，检查候选的产物写权限、文件协议和所需人工审批。旧实验在暂存附件与占用工作区前复核。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 公共执行清单与报告 7 项、三类离线输入契约和控制面类型检查通过。",
+    "修复前，写入被禁用时按产物摘要评分仍计划执行两次，文档和代码任务在实际生成 Run 时缺少输出能力核对。修复后，禁写、文件协议不可用和审批不可用均不计入可执行试验，保留原分母及原因。",
+    "读输入与写产物分别判断，覆盖无需附件的产物任务、仅输入任务、普通文本、文件身份变化和审批能力。"
+  ],
+  "private_report_sha256": {
+    "m506-requirements-red.log": "f0f2094f6403ceb9bfa6687190982c010ccfb360fca9ddcddaf8290145e1b220",
+    "m506-requirements.log": "afc79b8fa050ada9625f5158c8d75f1e6cb544c543779439460f3484dc6a439e",
+    "m506-requirements-final.log": "b91b74d377387579cf0f1e8e230aabcccd3d36c891ae39c2490ef3c7f0a8b253"
+  },
+  "remaining": [
+    "原任务是纵向验收项，三类任务与真实部署、原始事件、审批、产物、费用及导出身份仍须集中核对。未执行实际模型或 180 Trial 基线。"
+  ]
+}

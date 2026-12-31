@@ -1,0 +1,106 @@
+{
+  "task": "M2-02",
+  "related_tasks": [
+    "M0-05",
+    "M2-07"
+  ],
+  "date": "2026-12-24",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "6e280c1e2d85489d833b96d2bd463f102b63e0d3",
+  "environment": "Designated Ubuntu Noble amd64 host, KVM via qemu:///system, Docker 29.9.0, Node v24.22.1. Disposable workspace and controller with a scripted HTTPS provider. No external model credentials.",
+  "before": {
+    "source": "a8ed14e0f4c39f6806038dd132af799091915afe",
+    "base_sha256": "374c6e659036822f578425322ce17d4cb9aefa2ce6324e8a0a427385a1ea1678",
+    "image_id": "sha256:75bb26db4828c79a92565bcf00b61ea40d4da35d807007f50a9f91fe7ffb7e52",
+    "phase": "open",
+    "ready": true,
+    "foreignDenied": true,
+    "requests": 0,
+    "passed": false,
+    "diagnostic": "The Guest service reached running. Docker started Hermes, which exited with code 2 without OOM. The previous launcher lacked tool_policy, tool_step_protocol and harniqo_read_input. Neither installed copy matched the release. The updated admission rejected the old disk with guest_release_mismatch.",
+    "log_sha256": "e6ebf15171b6272d2e9e520e11aadcf658e2584afe476c4b689d8d3565971d79",
+    "diagnostic_sha256": "f4f2c465de8fadf317fb23afa0583fdae0492e48e545b84a96fe0ba49460714f"
+  },
+  "build": {
+    "upstream": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "frozen_wheels": 74,
+    "launcher_sha256": "b72800a55e84500719a69c282e12d6ca9af658179884de0c9e6131721067d3d5",
+    "image_id": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "archive_bytes": 658834432,
+    "archive_sha256": "7fed9a9acefee172bd185c3c78a4df6590591a594876ce572d19d325178b1c97",
+    "comparison_log_sha256": "20b3cfef5b41f1c0fba47104749070268c6d9be04c16c50ffcd852f98ee4a1aa",
+    "kernel": "6.8.0-147-generic",
+    "base_sha256": "1d967fe1866a9c04b4513e2e58c352c72ea65f7b37872f2a9ae45d2999be3bd2",
+    "manifest_sha256": "095495e1c1bccbb700155adadb6df925d986840426cd24a31ee46a0a4644c720",
+    "observations": [
+      "The container check matched both installed copies before sealing. The 16 GiB disk is mode 0400. The inventory retained all 16 previous entries and added one archive plus one sealed disk.",
+      "BuildKit warned about an empty default for PYTHON_BASE. The build supplied the pinned linux/amd64 digest. libvirt reported the temporary builder domain gone on shutdown. The independent seal was present."
+    ],
+    "receipt_sha256": "53bbeebafb1de27730ac235978b9d88d5a0d79ace780a81e6053f9a04d13306b",
+    "log_sha256": "3848014c2ef016b3efe7b8c8b45ff1e239ea821d41b8f860957e92e1686b6f6e"
+  },
+  "local_checks": "macOS arm64, Python 3.12 and Node 24.22.1. Guest installer shell syntax, 14 archive tests and 13 workspace tests passed.",
+  "tool_meter": {
+    "phase": "inspect",
+    "status": "failed",
+    "passed": false,
+    "requests": 2,
+    "steps": 0,
+    "foreignDenied": true,
+    "receiptRecovered": true,
+    "log_sha256": "1a5aebc392d3f6a90bfdec36d5a1de456980885c27e858f81ef08cad2f374872",
+    "diagnostic_sha256": "3cee8f405b46340cc3c93e038fc18ace0477ad984e8c36541c4338dd05237b5d",
+    "diagnostic": "workspace_step_denied. TLS certificate_unknown at the peer. The temporary CA passed basic verification but failed openssl verify -x509_strict with error 92 (missing CA key usage). Added leaf and CA extensions and strict purpose and server IP checks before boot."
+  },
+  "strict": {
+    "source": "3c2ff6a4c9fe3ecd523e24fc1af3614f0a17d303",
+    "passed": false,
+    "status": "completed",
+    "phase": "stop",
+    "toolRead": true,
+    "replyMatched": true,
+    "writerExited": true,
+    "requests": 2,
+    "steps": 1,
+    "rejected": {
+      "get_models": 3,
+      "get_other": 6,
+      "post_other": 2
+    },
+    "log_sha256": "e1fc30611580b036ff83dceadca86b69708f12e4db933a020bef1d46ddbf9b7e",
+    "diagnostic": "All 11 rejected calls matched the pinned Hermes metadata probes. Confirmed method, path, presence of assigned credential, absence of query and request size in a separate disposable diagnostic run. The scripted peer now denies those shapes with HTTP 403, checks the exact show body, enforces per-path ceilings and fails any other rejection. Production egress policy unchanged.",
+    "diagnostic_sha256": "d6f59e9dbd8cc3bbb1c9573153223ad4ec8a80cb7d57b87bd33b6c73eb181b97"
+  },
+  "limits": [
+    "No paid model call or provider model metadata. No live model gateway, installed desktop, signed Broker stop or production upgrade in this check.",
+    "Separate acceptance required for cross-tenant files and memory, same-workspace persistence, host and management access limits, network, quotas, failure recovery and artifact delivery."
+  ],
+  "pair": {
+    "source": "1be3d4c4a7cc92950b6f01086652baaa6c2d9cae",
+    "log_sha256": "4048ec55afc7fb5219a8a090da00c2425e6efd464b4c2013cb9129ff8e2cf5c4",
+    "base_sha256": "1d967fe1866a9c04b4513e2e58c352c72ea65f7b37872f2a9ae45d2999be3bd2",
+    "deniedDiscovery": 10,
+    "finished": true,
+    "foreignDenied": true,
+    "modelReported": false,
+    "passed": true,
+    "phase": "done",
+    "provider": "scripted",
+    "receiptRecovered": true,
+    "replyMatched": true,
+    "requests": 2,
+    "status": "completed",
+    "steps": 1,
+    "toolRead": true,
+    "writerExited": true
+  },
+  "cleanup": {
+    "released_domains": 2,
+    "domain_inventory_unchanged": true,
+    "domain_inventory_sha256": "1c09047fb64226c4903f44dcdccbf31ec8138adca5abf9679765174cf71dbd8b",
+    "control_plane_api_worker_pids_and_states_unchanged": true,
+    "service_inventory_sha256": "3e5dadfd914a1a46b9dffd1eb96ab8a87c8254443a8396df431afe95101de659"
+  }
+}

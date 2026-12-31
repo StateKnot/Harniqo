@@ -1,0 +1,71 @@
+{
+  "task": "M6-07",
+  "related_tasks": [
+    "M6-08"
+  ],
+  "cases": [
+    "AC-19"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "source": "efbd4875b0f6ed75c033ba55406a31cd5786ed0b",
+  "parent_status": "IMPLEMENTED",
+  "scale_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 on temporary storage, Harbor 0.30.0. Separate Electron 45.2.1 renderer with synthetic IPC.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "command": "HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts",
+  "before": [
+    {
+      "case": "A memory limit change alone had no indicator for the affected deployment.",
+      "log_sha256": "889790b66b7fb3c5393dfc746c30e3daaeb9b471b004f9fc9f3f10a34746b32d"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "The test transport blocked the handshake before the project directory request. The repeat passes the handshake and preview through and loses only the first successful save response.",
+      "log_sha256": "6a537f4da57037f5f421a1a6e3e3ddde09b9abd2b1aa682ed6838864bdaa9732"
+    }
+  ],
+  "results": [
+    {
+      "scope": "M6-07 desktop drift",
+      "fileSupportChanged": true,
+      "saves": 0
+    },
+    {
+      "scope": "M6-07 desktop fixed rerun",
+      "saves": 2,
+      "sameKeyAndBody": true,
+      "distinctTrials": 360,
+      "priorUnchanged": true,
+      "state": "planned",
+      "admitted": 0
+    },
+    {
+      "scope": "fixed rerun",
+      "planned": 180,
+      "distinctTrials": 360,
+      "priorUnchanged": true,
+      "modelCalls": 0
+    }
+  ],
+  "desktop": "A new ID and direct parent ID and digest were checked. Dataset, tasks, platform, initial memory, candidates and trial plan matched. A third confirmation was rejected locally. Both reports were read back. The child was never started.",
+  "renderer": "The changed deployment row identifies memory limits, policy, skill and adapter differences. A changed exclusion reason is reported. Balance consumption and object key order do not create condition differences.",
+  "checks": {
+    "workbench_and_offline_passed": 47,
+    "https_and_monitor_passed": 2,
+    "renderer_passed": true,
+    "typecheck_passed": true
+  },
+  "log_sha256": {
+    "history-green": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9",
+    "main": "7e0b9a3cd6d786c22d6633857e4cad377f8f7cbdea3597ecb5a4fe84c3bd8c85",
+    "receipt-https": "7920071b84ea4e8e0ba307633f1253647df64e9eee8606e66af45e5e90cdba32",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "remaining": [
+    "The controlled exploration plans exercise storage and identity only. No real model call or paid baseline rerun was made.",
+    "Installed clients, reconstruction on the designated server, a live change during execution, real baseline, fault samples and provider billing remain open."
+  ]
+}

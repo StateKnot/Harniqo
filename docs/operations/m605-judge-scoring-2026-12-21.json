@@ -1,0 +1,25 @@
+{
+  "task": "M6-05",
+  "source": "c4e694b4f8cf399a9c46b9f1846e2549f7b23ad5",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "任务集可单独使用模型评审，或在客观评分旁增加模型意见。实验计划固定评审配置、模型、标准摘要和程序版本。发布者可在任务集详情查看标准。专用评分服务向批准的模型请求逐项判定，离线程序校验结果。客户端分开展示两份记录、异常与冲突。已记录供应商返回的用量，未定价时阻止有金额限制的评审实验。",
+  "checks": [
+    "macOS arm64 上完成控制面与桌面类型检查、513 个契约样例、23 项 Supervisor 测试、7 项槽位检查、临时 PostgreSQL 17.11 和隔离 Electron 回归。",
+    "临时数据库验证发布权限、评审独立身份、错误分类、客观失败与评审通过并存、用量重放和预算阻断。Electron 验证示例、逐项结果和冲突提示。",
+    "本机 HTTPS 合成评审服务与 Python 程序验证项目绑定、材料摘要、通道认证、严格解析、回执丢失恢复后不重复请求。没有调用真实模型或启动生产 VM。"
+  ],
+  "private_report_sha256": {
+    "m605-judge-contract.json": "9135d55a48d464804a52fa18d23c01860e8dce46ce7560521968e3129ac64aea",
+    "m605-judge-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-judge-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-judge-db.log": "3b2ade343b38d845a37cb626bf4792aa326e398fa82ed1299252ba9b95a55997",
+    "m605-judge-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m605-judge-runner.log": "611eb5c148102002680a4213cbf2809ea5f35fe7675f0096a31538581d8c9fa9",
+    "m605-judge-slots.log": "3d4f392423ac2118f2053f44b4702ebbd5cb8ee2f4ef57d84e46a9b0067f4307"
+  },
+  "remaining": [
+    "抽样人审、证据归档、M6-03 评分成本预留和结算。当前一个项目使用一个固定评审配置，缺少可用槽位时等待评分。",
+    "指定服务器 SSH 直连超时，转发连接在握手前关闭。分支待同步。集中验收仍需真实评审模型、安装版、Linux 评分 VM、隔离、故障、容量及费用核对。"
+  ]
+}

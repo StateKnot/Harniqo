@@ -1,0 +1,16 @@
+{
+  "platform": "518bfd49-a514-470a-91ba-f17af9c13448",
+  "epoch": "90aae591-9026-42cb-891f-efad4ff04ed0",
+  "custody": "7478fe67-2bec-48ef-bbdb-f938d67149ec",
+  "images": "/srv/harniqo/images/backup-input",
+  "snapshotScratch": "/srv/harniqo/volume-snapshots",
+  "spool": "/srv/harniqo/snapshots",
+  "controlSha256": "replace-with-control-release-sha256",
+  "runnerSha256": "replace-with-runner-release-sha256",
+  "resourcesSha256": "replace-with-exported-resources-sha256",
+  "snapshotToken": "/run/credentials/harniqo-snapshot/token",
+  "runners": {
+    "47ae4ec9-9170-4087-ab31-282728d96a09": "harniqo-snapshot-a",
+    "8e7399c1-4585-4aa1-bc28-63ce2e93a797": "harniqo-snapshot-b"
+  }
+}

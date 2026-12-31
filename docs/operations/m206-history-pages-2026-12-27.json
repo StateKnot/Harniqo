@@ -1,0 +1,33 @@
+{
+  "task": "M2-06",
+  "related": [
+    "M8-03",
+    "AC-06"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "related_status": {
+    "M8-03": "TODO"
+  },
+  "source": "ca1feda52c266af3ed4dab4222e18672d645c772",
+  "environment": "macOS arm64, Node 24.22.1, Electron 源码窗口和受控桌面接口，另测主进程。",
+  "before": "翻页请求失败后网络恢复仍需手动重试，首次窗口回归在恢复同一页处失败。代码检查还发现已结束的详情不随列表清理刷新，旧页边界变化时需手动跳回首页。",
+  "verified": [
+    "161 条记录。首页与后续页断线后恢复，键盘及手动重试保留位置。页重叠与服务端游标过期均重取首页。",
+    "重新加载旧页、选中记录在首页之外、当前记录清理三种情况下，均重新查询详情，未显示原指令及回复。等待中的读取未重复启动，保留草稿，零新指令。",
+    "渲染和测试 TypeScript 编译通过。主进程首次在沙箱中运行时个人 MCP 回调失败，允许本机回环后相同构建 56/56 通过。源码检查通过，未批准发行。"
+  ],
+  "remaining": [
+    "指定服务器两条 SSH 入口均超时，未部署。真实模型、三端安装版重开、长会话网络负载和容量仍待验收。",
+    "打包测试报告已有大于 500 kB 的分块提示。"
+  ],
+  "private_report_sha256": {
+    "m803-long-history-red.log": "9da20ea8e837b977ccd11e99eda85550cf2fc98f069ce9019e81ee5134a1ce05",
+    "m803-long-history-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m803-long-history-pages.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m803-history-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m803-history-main.log": "8d0f794a43cfc8fe9839a3478a2af8a20852ca7635e7e0c03d0f267533eace46",
+    "m803-history-main-loopback.log": "e71fb4f40347c61cd1f55a5f0104ed4be1bc9a349eed9d4be917795648857337",
+    "m803-history-source.log": "c115495a9ae967e3dd63eac8aa3bb561ab1f3d902d227d209e8433efb0d9777b"
+  }
+}

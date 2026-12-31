@@ -1,0 +1,30 @@
+{
+  "task": "M4-04",
+  "acceptance": "AC-16",
+  "status": "IMPLEMENTED",
+  "source": "bb2c5f7df45e449a8d0f66718a9bab17f07300e6",
+  "date": "2026-12-27",
+  "environment": "macOS arm64. Offline Python trace fixtures and Docker linux/amd64 emulation with Python 3.14.10, Octop Harness 1.0.5, network disabled, no provider credentials.",
+  "base": "python@sha256:faf7953db05ee8e060aa9fda8a389e5779cdba26a22e1363379861023e910830",
+  "new_model_calls": 0,
+  "checks": [
+    "Verified hashes on all 93 locked wheels and installed offline with pip check. A truncated pip show version listing resulted in a broken pipe warning. Three native SDK tests passed for empty checkpoint history, approval configuration and cancelling blocked iteration.",
+    "Reproduced unbound requests, duplicate JSON keys, conflicting charges and cross-layer reuse. 34 fixture tests passed after correction. The CLI retains failed native verdicts, refuses unbound charges and leaves missing amounts unknown. Reapplying a bill to the same reconciliation result is idempotent.",
+    "Checked recipe and release pins and source inventory."
+  ],
+  "private_log_sha256": {
+    "ledger-red": "cb7190e70856e675426bec1ce60d02fa66eca1417a1da7e9d69985a72cd403dd",
+    "ledger-cli-red": "9de14b3ee1907ae585b4421e075062b589841d54be24e31d9ea2f81d3538528e",
+    "ledger-later-red": "76aece354e3522915556323983445d05d07e0083fa350638023d2b11355090c8",
+    "ledger-green": "dd8403ec1faf0630877cdcc2b612ef869012e628488172f5189e3ad9aaa1ea24",
+    "ledger-pins": "000ea9b9d9f35421ce9078b2bea315c54b0336560843aaf1068171617eee05eb",
+    "ledger-source": "feae55217be5be9f74cbb87deb4eca260d17560ea9cc7446edba9a7d2698d07b",
+    "sdk-native": "2dca7c4f05e47ab3027325714e8bf834592124e241fde8b5eb52a572f8a16c0f",
+    "sdk-wheels": "023b0dd19e3d93bb44f64f35bec4df52c8aa5383b128f28e71dda888f70e2468",
+    "sdk-base": "e77e8309a079458577f93cbe44146b192bc63a279b5eb30766eaab71404cc80b"
+  },
+  "remaining": [
+    "No raw delegated attempt available here for replay. Recheck the retained trace on the designated server without another paid attempt. No real bill verified.",
+    "Live SDK persistence across restart, approval and cancellation during execution, full service and native delegation each require separate acceptance."
+  ]
+}

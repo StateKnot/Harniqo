@@ -1,0 +1,32 @@
+{
+  "task": "M6-07",
+  "related_tasks": [
+    "M6-08"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "f9bd54a111cab04a307401becca0916191a564e1",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-19",
+    "AC-21",
+    "AC-22"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, DesktopWorkbench fixtures, exported files and offline scale suites.",
+  "regression": "Desktop accepted a rehashed plan with a reduced hold. The offline reader accepted an understated grade count and matching total or duplicate deployments.",
+  "checks": {
+    "desktop": "Main and test compilation passed. 46/47 passed in sandbox. Sole MCP callback failure passed on isolated retry with loopback permission. Rechecked desktop export against the final reader.",
+    "scale": "Four tests passed including synthetic baseline, isolated replay, five fault points, pricing precision and rejection of duplicate deployments.",
+    "rules": "Only eligible trials enter reservations. A primary judge replaces the objective grade. A supplementary judge adds a grade. Recompute with decimal units. A blocked preview is visible but not confirmable. Retain historical plan support."
+  },
+  "limits": "No live charges or 180-trial baseline. HTTPS rerun evidence was collected before the budget changes. The new checks used local fixtures. M6-08 remains IN_PROGRESS.",
+  "private_log_sha256": {
+    "m607-budget-desktop-red.log": "b8037e1f1ee4f0af3b902b0e9ef8a385560c1ec9595c934d1c22dff20f1a1de9",
+    "m607-budget-scale-red.log": "5d480b4cba735226ddbabfb1a3dfc835734b053f81d1a91aea8ce52b207cbc21",
+    "m607-duplicate-red.log": "7a12e89296ac6ffe4d6f423a94abd478c32cd063a68a10fc0f3c759ffc31c856",
+    "m607-budget-main-final.log": "174b1af5e1b82598a2848740bb45b7240d7acfd084c444d9b43ff700cf2ad0c5",
+    "m607-budget-loopback.log": "b2d7cf116d5c9bd94f399535a60e16f4aed3e8548949768b6b8580f2b13299e3",
+    "m607-scale-green.log": "6ccfd6be341c087f0c4959246fcb441e7e9e4bce1b59f07d691435fa502d4c61",
+    "m607-exchange-green.log": "dc541d4c575da8092a041051430abe7f0b45d3fe0328189f749bdbfa79934760"
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M3-02": "IMPLEMENTED",
+    "M4-01": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "scope": "Installed macOS engineering build with six independent browser logins on a temporary Linux project at the designated site. Three real interactive text Runs. No experiment or scoring.",
+  "desktop": {
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "arch": "arm64",
+    "sourceCommit": "1d6cd5145cfb6818e780eb08bfad2439e6840f37",
+    "sourceDirty": false,
+    "signingMode": "ad-hoc-local",
+    "notarized": false,
+    "installedAsarSha256": "58335499a8124dd9fbf9539ca73f299593d5409e25b9137e0fbf0388cc5926bf"
+  },
+  "serverSource": "0669096babc58cb284b728b39ad562ed0b8de6e4",
+  "earlierAttempts": [
+    {
+      "phase": "accept",
+      "desktopError": "HARNESS_HANDOFF_RECEIVE",
+      "runs": 2,
+      "issue": "Missing engine module in the private launch directory. The second Run failed before entering the SDK. Verified and linked the pinned module for subsequent fresh projects.",
+      "privateSiteReceiptSha256": "772c18cfe18c03c1be053d87953a129b710b222a325a4116d85cf51783512210",
+      "privateClientLogSha256": "85caa5992528cbd74f2a3a344e1bfd7f3946e45f2f9dd7a54941ce5076d7938f"
+    },
+    {
+      "phase": "followup",
+      "desktopError": "HARNESS_HANDOFF_FOLLOWUP",
+      "runs": 2,
+      "issue": "The two-trial seed allowed two total Runs at both scopes. HTTP 409 before third admission, both earlier reservations finalized. Started a fresh project with three admissions. No existing quota or role changed.",
+      "privateSiteReceiptSha256": "7f63b3ddcd772bf15abd60fcb8d9dc0cc7ef04cd3fb972f9bd5575ab83ac0436",
+      "privateClientLogSha256": "bd8039ac8dc5ddc97b868a9300536b6a59eb83f817c3d234a048778ddbe74f82"
+    }
+  ],
+  "verifiedHandoff": {
+    "modelRoute": "qwen3.8-flash",
+    "launches": [
+      {
+        "phase": "source",
+        "runOrdinal": 1,
+        "newRuns": 1
+      },
+      {
+        "phase": "offer",
+        "runOrdinal": 1,
+        "newRuns": 0
+      },
+      {
+        "phase": "accept",
+        "runOrdinal": 2,
+        "newRuns": 1
+      },
+      {
+        "phase": "trace",
+        "runOrdinal": 2,
+        "newRuns": 0
+      },
+      {
+        "phase": "followup",
+        "runOrdinal": 3,
+        "newRuns": 1
+      },
+      {
+        "phase": "reopen",
+        "runOrdinal": 3,
+        "newRuns": 0
+      }
+    ],
+    "runs": [
+      {
+        "ordinal": 1,
+        "harness": "openclaw",
+        "version": "2026.10.8",
+        "sessionOrdinal": 1,
+        "instruction": "Return the sum of 17 and 7 as digits.",
+        "displayedReply": "24",
+        "state": "succeeded",
+        "modelRequests": 2
+      },
+      {
+        "ordinal": 2,
+        "harness": "plugin-langgraph",
+        "version": "1.3.6",
+        "sessionOrdinal": 2,
+        "instruction": "24\n\nAdd 1 to the number above. Reply with digits only.",
+        "displayedReply": "25",
+        "state": "succeeded",
+        "modelRequests": 1
+      },
+      {
+        "ordinal": 3,
+        "harness": "plugin-langgraph",
+        "version": "1.3.6",
+        "sessionOrdinal": 2,
+        "instruction": "【引用的回复】\n25\n\n【本次指令】\nDouble the quoted number. Reply with digits only.",
+        "displayedReply": "50",
+        "state": "succeeded",
+        "modelRequests": 1
+      }
+    ],
+    "workspaces": 2,
+    "attempts": 3,
+    "reservationsFinalized": 3,
+    "admissionLimitEachScope": 3,
+    "branches": 1,
+    "sourcePromptIncluded": false,
+    "files": 0,
+    "nativeReadTools": 1,
+    "modelRequests": 4,
+    "distinctGatewayCallsSameRoute": true,
+    "retries": 0,
+    "fallbacks": 0,
+    "experiments": 0,
+    "semantics": "The edited summary went to a fresh deployment session. The follow-up explicitly quoted the previous output in a new text request. The two plugin Runs share a Harniqo session, with no claim of native model memory."
+  },
+  "privateEvidenceSha256": {
+    "source": "1fe37c53a8174f07e5c1924b49bd3129585a9b7c6d535d7277ed0ba78e4e3d24",
+    "offer": "6728f140749da9fca445cc252a5dda2c93633b4b014ec3c1fe165e0d71dbad29",
+    "accept": "24b8245169d5c1e42bde9dd175f72dd661313a79bded3b277e1543602fb85345",
+    "trace": "e550f107968f9466cf77e26475db532885adbab6b5253deec547ce7c7db58879",
+    "followup": "86c4f1bbe09f59738b593ec11a52c947a8668d1f3bbc63f60ff0c3961620c0ac",
+    "reopen": "7bd08aa835b4e99f65f71af5e00e0594da71a6934d996bc6fb9b9987b3203593",
+    "checked": "1ee56d6dd702d769090d3f5fbe6fde4f5fe6d71ab20a0de3a3eebdedac231221"
+  },
+  "regression": {
+    "desktopTests": 256,
+    "typeChecks": [
+      "main",
+      "renderer",
+      "test"
+    ]
+  },
+  "cleanup": "Temporary services and local forwarding stopped. Test container IDs and test network absent. Daily desktop and persistent deployments unchanged.",
+  "limits": [
+    "24 of 26 restricted single-text plugin checks remain recorded separately. Tencent and OAO deferred.",
+    "No general tool, attachment, cancellation, permission or recovery qualification across plugins. No signed release or Windows and Linux coverage for this live flow."
+  ]
+}

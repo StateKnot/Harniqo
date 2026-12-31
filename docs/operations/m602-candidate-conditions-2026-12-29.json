@@ -1,0 +1,133 @@
+{
+  "date_utc": "2026-12-29",
+  "source": "f368761283e178e87a45e83da47302f79c0ed90a",
+  "tasks": [
+    "M6-02",
+    "M6-06"
+  ],
+  "phase": "集中验收 · 计划条件与结果解释",
+  "cases_partial": [
+    "AC-18",
+    "AC-21"
+  ],
+  "related": [
+    "m607-ubuntu-picker-2026-12-29.json",
+    "m407-model-execution-2026-12-29.json",
+    "m602-installed-matrix-2026-12-29.json"
+  ],
+  "new_model_calls": 0,
+  "new_baseline_trials": 0,
+  "new_scores": 0,
+  "qualification_passed": false,
+  "ci": {
+    "run": 52576997292,
+    "job": 162683716591,
+    "head": "f368761283e178e87a45e83da47302f79c0ed90a",
+    "source": "5dc19dde5ef98a416cb7ff68d47ad80cdb7cbd04",
+    "version": "0.1.0-1",
+    "installerSha256": "451f317b6e2d3e437795eff14d23074471ad09ccad11fecafc726b6e67435d24",
+    "asarSha256": "2f7470f9b1d6d39387f17afa69728e3038b30cc662273426b095d4175c384f07",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "picker": [
+      "matched",
+      "rejected",
+      "cancelled"
+    ],
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false,
+    "matrix": {
+      "phase": "matrix",
+      "revision": "5dc19dde5ef98a416cb7ff68d47ad80cdb7cbd04",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "conditions": {
+        "models": 1,
+        "endpoints": 2,
+        "networks": 2
+      },
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true
+  },
+  "related_ci": {
+    "mac_intel": {
+      "job": 162683716422,
+      "scope": "macOS 15 x64 工程包安装与启动隔离，未测分组操作"
+    },
+    "windows_x64": {
+      "job": 162683716537,
+      "scope": "Windows x64 内部包构建，未测安装版分组"
+    },
+    "contract_checks": [
+      52576997210,
+      52576997247
+    ]
+  },
+  "installed_checks": [
+    "在 GitHub 临时 Ubuntu x64 上从测试签名源安装应用。独立身份与数据库环境仅配置预览候选，使用专用示例模型名和无凭据的端点引用。",
+    "Hermes 和 OpenClaw 共用端点引用，Hermes 和 OpenCode 共用网络策略。安装版实际展开预检条件表，按部署名称、计划模型、端点、参数、环境和网络策略逐对核对显示分组与清单，检查同名模型的端点差异提示。数据库确认三种部署及交叉分组。",
+    "验证正式预检排除全部预览项。保存 180 项探索清单后预检并保存独立的固定重跑，三次预检均检查条件表和六页试验。未启动任务，未产生评分或预算预留。"
+  ],
+  "local": {
+    "os": "macOS arm64",
+    "desktop_tests": 245,
+    "scale_tests": 9,
+    "typechecks": [
+      "client",
+      "main",
+      "renderer",
+      "desktop tests"
+    ],
+    "renderer": "隔离 Electron 界面回归。核对同名模型不同端点、仅网络策略不同、配置相同、缺失配置和条件变更后的显示。候选组表不展示原始端点引用及网络摘要。打包工具提示渲染模块较大。",
+    "history": {
+      "archived_experiments": 3,
+      "verified_exports": 6,
+      "archived_grades": 9,
+      "traces": 7,
+      "events": 92,
+      "groups": {
+        "model": 1,
+        "endpoint_ref": null,
+        "parameters": 2,
+        "environment": 3,
+        "network": 1
+      },
+      "checks": "核对历史摘要，使用本地读取器读取普通报告和对账报告各三份及已有轨迹。离屏渲染既有结果，两种报告的候选条件一致。各轮各 3 项评分，未将两份报告重复计分。脱敏报告没有端点引用，界面明确标示未知。"
+    }
+  },
+  "findings": [
+    "原预检和结果表未对比端点与网络，已补齐。脱敏导出协议保持不变，本地只读投影补充已有的网络策略摘要。",
+    "首次新增端点断言在旧界面失败。复验另发现登录流程的回归脚本在可选部署出现而尚未选中时点击了任务能力入口，现等待实际选中和控件可用，保留原超时及焦点、下发断言。"
+  ],
+  "remaining": [
+    "指定服务器局域网不可达，备用 SSH 握手超时。未在日常安装上联调。未重新确认上一轮临时资源回收。其他原生系统的端点分组操作待验。",
+    "计划分组不能证明实际模型、端点或默认参数。三种候选仍是预览。恢复后先复核独立上游记录，按 M4-07 核准正式候选，再按 M6-08 完成自然基线、固定重跑、故障实验及结算。"
+  ],
+  "private_sha256": {
+    "ci-summary.json": "626538d1af3a6dfd4cfdc3dbe93f8aece0c0dfc42fce693e3e1fbb2b86de045c",
+    "desktop-final.log": "86830b837b08c37b77336d480a430a7805a80701e0bf5eccb847b1ee1895c6cc",
+    "renderer-red.log": "4ce0dd66cd32408ed5acefc24d566cd91e9f96cea320813bed60b5968059c3e7",
+    "renderer-final.log": "9f2abd131d3ea0690bad0abb83f5457057a3ff5dc74015a09558d98a6d03d160",
+    "renderer-ready.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "ledger.log": "7a8b34d4c114761c9822bfbff1a48180280b78a44004ddb9942be250d1e134c0",
+    "checked.json": "ee6bbe9a8d3ae5143596d33139cc206c3fbfba4a01ec2bf2892f584f6e4b2fa9",
+    "verified-rows.json": "a54b430f41ba6df344b8d060386ab1b2d30a4b5586f9fd81b383efbea6a48b60",
+    "conditions.png": "e5625608035cd219fd3853a372dbad61e862b52887a7f0b4f4653409fbf95307"
+  }
+}

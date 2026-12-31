@@ -1,0 +1,50 @@
+{
+  "task": "M8-01",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "e366c0c6fe6654421991972e66f852ef8535163b",
+  "date": "2026-12-27",
+  "cases": [
+    "AC-25"
+  ],
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1. Temporary preview policy. No installed client modified.",
+  "before": [
+    "Same-version replacements accepted on a later sequence. A conflicting installed version could displace a valid cache.",
+    "Startup lacked recovery guidance. An offline check dropped the interrupted download marker."
+  ],
+  "commands": [
+    "Desktop main, renderer and test TypeScript checks, node --test for update, distribution, macos-release, windows-release, installed-smoke",
+    "node scripts/test-configuration-editor.mjs",
+    "Local HTTPS interruption drill with compiled updater, temporary certificate and synthetic package",
+    "HARNIQO_UPDATE_CONFIG=<temporary-public-config> node scripts/macos-release.mjs --check"
+  ],
+  "checks": [
+    "28 tests passed. Same-version renewals, withdrawal and reissue, partial files, offline retry and damaged installers covered.",
+    "Isolated Electron with a test bridge showed pending package before manual recheck, simulated rejection then deferral, login and workbench interaction. Vite warned of chunks over 500 kB.",
+    "Killed test downloader after 16246 bytes of 524288. Fresh process saw interrupted, downloaded again and simulated OS refusal. Next process reused intact file after confirmation. Withdrawal during final confirmation prevented handoff. Seven manifest requests and two package requests total.",
+    "Clean commit, ad hoc signed macOS app. PKG built, expanded, metadata and archive checked. Temporary stage removed."
+  ],
+  "package": {
+    "checkOnly": true,
+    "notarized": false,
+    "cpu": "arm64",
+    "asarHash": "e38a8a1efddbddd5d91371739a6cb587af687e6a449d5ea2528b3c0a8b024cb3",
+    "sourceInputHash": "752b6c556ad9373233a47a71b591fb47ca148aa7717c1602462ba30bc5aa5ee0",
+    "packageFormat": "pkg",
+    "version": "0.1.0",
+    "noticeSha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+    "sbomSha256": "3fef6df29ba58f635a53879e54058ace5d4e5c28cadee495f4b9bbabb065709a"
+  },
+  "remaining": [
+    "Production signatures and notarization, real channel, native launch, installation and recovery on all four supported targets, live task continuity and rollback pending."
+  ],
+  "private_log_sha256": {
+    "reissue-red": "f3ef550e7da643ebd69e6efb56894b6a1cb3e22aea488d96d291de651f31b7b4",
+    "offline-red": "200f5c870da7a22a22027c4bfe9e433e69b6d254c2d6a0920233097d37026faf",
+    "restart-ui-red": "b5da063183e668c099eb5bdfadd63645b58029f72b11a1215b3b7f28d10d0b06",
+    "recovery-final": "66339d793c8581c0884874806facf4186de4f287144d741ccb64e911a305ecc2",
+    "restart-ui-final": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "process-final": "656ed8de788a232dcc47d8a46e7b8a8f8001980704954e384ada2f488a080be8",
+    "pkg-final": "564e6a5d4af92e4bdfe2b98d83bfa6dd33471d7a36750090081a0ebd3408ce88"
+  }
+}

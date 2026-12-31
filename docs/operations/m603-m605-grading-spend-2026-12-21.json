@@ -1,0 +1,29 @@
+{
+  "task": "M6-03",
+  "related_task": "M6-05",
+  "source": "7fff11ae345c75ccc9ac410cd78936a287491f4b",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "新实验分别预留执行、客观评分与模型评审额度，组织和项目运行配额仍以逻辑 Run 为单位。试验准入同时检查项目与实验金额，按停机及终态证据释放未使用额度，按评分身份导入和更正实际账单。客户端按试验展示模型、环境和待结算金额，并核对执行与评分合计。未定价或用量未知的记录不按零计算。",
+  "checks": [
+    "macOS arm64 上控制面和桌面类型检查、527 个契约样例、临时 PostgreSQL 集成、pg-boss 队列事务、桌面主进程及隔离 Electron 界面回归通过。",
+    "首次数据库回归在有活跃运行的项目首次发布金额策略时被正确拒绝。改为在临时事务预置旧版本再升级，新版本通过。保留原失败日志，未放宽生产准入。",
+    "PostgreSQL 17.11 临时库使用受控回执和可回滚的试验数据验证双评分预留、项目与实验超额回滚、取消释放、等待停机、跨项目拒绝、重复结算、旧版冲突和账单更正超额。限额场景直接调用准入触发器使用的数据库函数。另测未定价 180 项计划，未执行真实 180 项批测。",
+    "主进程验证金额合计、试验与评分类型归属、单次运行三张待结算账单。隔离 Electron 以受控接口验证预检、评分分项、更正历史及翻页合计。构建仍有超过 500 kB 的分块提示。",
+    "专用测试输出清理后 df 可用空间增加 500 KiB。保留在用工具链 .state/toolchains 和验证缓存 .state/qualification/m604。"
+  ],
+  "private_report_sha256": {
+    "m603-grade-contract.json": "5d9fa7e787d5133741d81fff724abaad89cf5991d0236d461be7efa9fb48a27f",
+    "m603-grade-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m603-grade-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m603-grade-db.log": "559afdce3e0422e77355154401a8a058eb6b56251c73ccb391779c0a4b85cd4f",
+    "m603-grade-db2.log": "69b9469bd7ee3378a97bed4b635637cf63de7ebc6c605d95d2cbf834dfc6a8e1",
+    "m603-grade-queue.log": "c86d8c70f480c786ff8f810ffa054f64b8dbefd25337ba5fe7e7038503fc5e3b",
+    "m603-grade-main.log": "755ab77581f60f65c2f337405d1932eb9a1453de1838064316e490803b9f9d84",
+    "m603-grade-electron-final.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662"
+  },
+  "remaining": [
+    "集中验收实际限额项目从桌面预检到调度与评分对账的完整链路、并发与恢复、真实 VM 和模型、隐藏数据隔离、人审、备份恢复、供应商迟到账单与三端安装包。",
+    "已启用金额策略的项目升级需发布含 per_verification_hold 的修订并重新规划后续实验，历史未定价记录仍为未知。账单由运维按证据导入，金额预留不能保证外部收费硬封顶。存储与组织运营汇总归 M7-05。"
+  ]
+}

@@ -1,8 +1,5 @@
-"""Qualification-only observation of actual native SDK sends; never log secrets.
-
-This module does not resolve, rewrite, retry, or forward inference requests. The
-native HTTP client still performs its original send. Only a bounded model hash,
-actual final URL hash and classified response outcome enter private evidence.
+"""Record bounded request metadata. With the launcher's pinned model,
+validate the response before passing any text or tool arguments to the SDK.
 """
 from __future__ import annotations
 
@@ -13,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import stat
+import uuid
 
 WORKSPACE = Path("/data/workspace")
+HOME = Path("/data/hermes")
 FILENAME = "qualification-transport.jsonl"
 MAX_LOG = 256 * 1024
 MAX_BODY = 2 * 1024**2
@@ -31,7 +30,7 @@ def _is_inference(request):
     return request.url.path.rstrip("/").endswith("/chat/completions")
 
 
-def _model_hash(request):
+def _parse(raw):
     def unique(pairs):
         value = {}
         for key, item in pairs:
@@ -39,12 +38,16 @@ def _model_hash(request):
                 raise ValueError("duplicate_json_key")
             value[key] = item
         return value
+    return json.loads(raw, object_pairs_hook=unique,
+                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite_json")))
+
+
+def _model_hash(request):
     try:
         raw = request.content
         if not isinstance(raw, bytes) or len(raw) > MAX_BODY:
             return _hash("<unobserved-model>")
-        payload = json.loads(raw, object_pairs_hook=unique,
-                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite_json")))
+        payload = _parse(raw)
         model = payload.get("model") if isinstance(payload, dict) else None
         if not isinstance(model, str) or not 1 <= len(model) <= 200:
             return _hash("<unobserved-model>")
@@ -100,11 +103,131 @@ def record_send(request, response=None):
                    "network_error": response is None})
 
 
+def response_model(data, content_type, expected):
+    # Return only a label parsed from the response. Configuration is
+    # solely a constraint, never a fallback for omitted metadata.
+    observed = None
+
+    def matches(raw):
+        nonlocal observed
+        value = _parse(raw)
+        observed = value.get('model') if isinstance(value, dict) else None
+        return isinstance(observed, str) and observed == expected
+
+    if len(data) > MAX_BODY:
+        return None
+    try:
+        text = data.decode('utf-8-sig')
+        if content_type == 'application/json':
+            return observed if matches(text) else None
+        if content_type != 'text/event-stream':
+            return None
+        seen = finished = in_event = False
+        for line in text.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+            if not line:
+                in_event = False
+                continue
+            if line.startswith(':'):
+                continue
+            if finished or in_event or not line.startswith('data:'):
+                return None
+            in_event = True
+            part = line[5:].strip()
+            if part == '[DONE]':
+                finished = True
+            elif matches(part):
+                seen = True
+            else:
+                return None
+        return observed if seen and finished else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def active_attempt():
+    # A sealed pointer is installed by the connector before dispatch.
+    try:
+        fd = os.open(WORKSPACE / 'harniqo-active-attempt.json',
+                     os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return  # Standalone qualification without a Workbench assignment.
+    with os.fdopen(fd, 'rb') as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_mode & 0o222 or info.st_size > 256):
+            raise ValueError('invalid_model_attempt')
+        attempt = _parse(source.read(257))['attemptId']
+    if not isinstance(attempt, str) or str(uuid.UUID(attempt)) != attempt:
+        raise ValueError('invalid_model_attempt')
+    return attempt
+
+
+def _observation_attempt():
+    try:
+        return active_attempt()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _write_marker(directory, name, payload):
+    temp = directory / (name + '-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temp.open('x', encoding='utf-8') as output:
+            os.fchmod(output.fileno(), 0o600)
+            json.dump(payload, output)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temp, directory / (name + '.json'))
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def mark_failed_attempt(attempt):
+    if attempt and attempt == active_attempt():
+        _write_marker(WORKSPACE, 'harniqo-model-rejection', {'attemptId': attempt})
+
+
+def record_response_model(attempt, model):
+    # A single sealed attempt owns this dedicated runtime at a time.
+    # HOME survives the worker process but is outside the tool workspace.
+    if attempt and attempt == active_attempt():
+        _write_marker(HOME, 'harniqo-response-model', {'attemptId': attempt, 'model': model})
+
+
+def _mismatch(request, attempt):
+    import httpx
+    try:
+        mark_failed_attempt(attempt)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass  # Reject even when no diagnostic can be persisted.
+    return httpx.Response(422, request=request, json={
+        'error': {'message': 'harniqo_model_mismatch', 'type': 'model_mismatch'}})
+
+
+def _verified(response, data, expected, attempt):
+    import httpx
+    kind = response.headers.get('content-type', '').partition(';')[0].strip().lower()
+    observed = response_model(data, kind, expected)
+    if response.status_code != 200 or not observed:
+        return _mismatch(response.request, attempt)
+    if not response.history:
+        try:
+            record_response_model(attempt, observed)
+        except (OSError, ValueError, KeyError, TypeError):
+            # Missing optional metadata must not cause a paid request to retry.
+            pass
+    return httpx.Response(200, content=bytes(data), request=response.request, headers={'content-type': kind})
+
+
 def _sync_wrapper(original):
     @functools.wraps(original)
     def send(client, request, *args, **kwargs):
         if not _is_inference(request):
             return original(client, request, *args, **kwargs)
+        expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        attempt = _observation_attempt() if expected else None
+        if expected and _model_hash(request) != _hash(expected):
+            return _mismatch(request, attempt)
         try:
             response = original(client, request, *args, **kwargs)
         except Exception:
@@ -115,7 +238,17 @@ def _sync_wrapper(original):
         except BaseException:
             response.close()
             raise
-        return response
+        if not expected or not response.is_success:
+            return response
+        data = bytearray()
+        try:
+            for chunk in response.iter_bytes():
+                if len(data) + len(chunk) > MAX_BODY:
+                    return _mismatch(request, attempt)
+                data.extend(chunk)
+            return _verified(response, data, expected, attempt)
+        finally:
+            response.close()
     setattr(send, _INSTALLED, True)
     return send
 
@@ -125,6 +258,10 @@ def _async_wrapper(original):
     async def send(client, request, *args, **kwargs):
         if not _is_inference(request):
             return await original(client, request, *args, **kwargs)
+        expected = os.environ.get("HARNIQO_EXPECTED_MODEL")
+        attempt = _observation_attempt() if expected else None
+        if expected and _model_hash(request) != _hash(expected):
+            return _mismatch(request, attempt)
         try:
             response = await original(client, request, *args, **kwargs)
         except Exception:
@@ -135,7 +272,17 @@ def _async_wrapper(original):
         except BaseException:
             await response.aclose()
             raise
-        return response
+        if not expected or not response.is_success:
+            return response
+        data = bytearray()
+        try:
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > MAX_BODY:
+                    return _mismatch(request, attempt)
+                data.extend(chunk)
+            return _verified(response, data, expected, attempt)
+        finally:
+            await response.aclose()
     setattr(send, _INSTALLED, True)
     return send
 

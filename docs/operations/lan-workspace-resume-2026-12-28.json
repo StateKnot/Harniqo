@@ -1,0 +1,208 @@
+{
+  "date": "2026-12-28",
+  "task": "M0-05",
+  "related_tasks": [
+    "M0-07",
+    "M1-07",
+    "M2-02",
+    "M2-07",
+    "M7-04"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "d01fd78ce3b4e28b6fc5e27ba67a44cc64364f32",
+  "qualification_and_desktop_source": "df07c8a7b5459213994558e2ea618fee909f88e4",
+  "environment": "Designated Ubuntu amd64 host, qemu:///system, Node 24.22.1, Docker engine payload 29.9.0. Separate checkout. Existing site remained online.",
+  "build": {
+    "image_id": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "archive_sha256": "7fed9a9acefee172bd185c3c78a4df6590591a594876ce572d19d325178b1c97",
+    "adapter_sha256": "189e49a908aee0c7724097cf162dd0aa085549078318002c9a55a8c4b773e1cf",
+    "base_sha256": "d104c3669f413ec30f728c4719314b0bd3456c2aa5272d28ebfbc46832c5ab75",
+    "manifest_sha256": "277624019fd6ae5b2c5f4ac5fd883b5cac86f56c2277ce5665d6b51fe46de5b9",
+    "bytes": 17179869184,
+    "mode": "0400",
+    "previous_inventory_preserved": 18,
+    "new_inventory_count": 19,
+    "receipt_sha256": "db1c033294d4011c9a23204042c40bfe76b56aad8c14dd8faf75c004595d210c",
+    "note": "libvirt reported the transient builder absent on shutdown. The independent sealed disk receipt and both copies verified."
+  },
+  "pair": {
+    "command": "python3 -IB scripts/qualification/workspace_pair.py --images-root \"$IMAGES\" --receipt \"$PRIVATE_BUILD_RECEIPT\"",
+    "provider": "scripted",
+    "passed": true,
+    "requests": 2,
+    "steps": 1,
+    "deniedDiscovery": 10,
+    "modelReported": false,
+    "foreignDenied": true,
+    "foreignInputDenied": true,
+    "changed_fields_tested_individually": [
+      "organizationId",
+      "projectId",
+      "principalId",
+      "workspaceId"
+    ],
+    "conflictingReplayDenied": true,
+    "resumedAt": 17,
+    "toolRead": true,
+    "replyMatched": true,
+    "receiptRecovered": true,
+    "status": "completed",
+    "writerExited": true,
+    "released_domains": 2,
+    "domain_inventory_unchanged": true,
+    "service_pids_and_states_unchanged": true,
+    "log_sha256": "23cac9ff4207368ddb60a48364b82ea31f8f12b8469665d7ae859669046a7ff4",
+    "base_tests_passed": 13
+  },
+  "lan": {
+    "first": "Mac TCP timeouts on all three listeners. Local discovery returned HTTP 200. Existing firewall rules allowed LAN traffic but reply routes selected the tunnel.",
+    "scope": "Temporary return routing to the test Mac only, no firewall edits. No durable connectivity claim.",
+    "http_discovery": 200,
+    "https_unauthenticated_api": 401,
+    "https_oidc_discovery": 200,
+    "tls_verified": true,
+    "after_cleanup": "Temporary reply rules and timers removed. VPN route selected again. Only SSH connectivity remains verified without those rules."
+  },
+  "desktop": {
+    "arch": "arm64",
+    "osVersion": "26.6.2",
+    "osBuild": "25G83",
+    "sourceInputHash": "0dea6ed1fd51cfad7c5022756b3a4e2e5f3c64216ce9990a35fcab7debb62aef",
+    "signingMode": "ad-hoc-local",
+    "installedAsarSha256": "a364228117518cece732d4d639e0fd9d0a1962653093099c757d69ea1d66ee46",
+    "developerIdSigned": false,
+    "notarized": false,
+    "receipt_sha256": "d0521932b71a726114f07084f083687d2f1d734e2aced05b34809d6e38db7da8",
+    "probe": {
+      "userActionRequired": true,
+      "httpDiscovered": true
+    },
+    "temporary_bundles_removed": true
+  },
+  "migration": {
+    "database": "PostgreSQL 17.10",
+    "method": "Read-only logical dump piped into a disposable local tmpfs database. Used independent role passwords, original seed and the candidate bootstrap twice. No production migration or service cutover.",
+    "source_applied": 6,
+    "pending": 130,
+    "applied_after": 136,
+    "applied_after_repeat": 136,
+    "target": "095aa2acea9b93a2a76c7c85396e9cb3f2564c4cfaf4c5d1f7597be33199e947",
+    "history_comparison": "Run ID, session ID, state, prompt and event ID, Run ID, sequence, platform and source matched before, after and after repeat.",
+    "runs": 3,
+    "events": 20,
+    "live_fingerprint_unchanged": true,
+    "temporary_database_removed": true,
+    "log_sha256": "2fe3d0062055cbb70bda2fd4ba16f333ba3afb7b2297e3d32fa9075e102a2fea"
+  },
+  "storage": {
+    "source": "f79ee11243d8fa710fed3bff9204f937a0e29052",
+    "task": "M2-07",
+    "host": "design",
+    "observed": "2026-12-28",
+    "storage": "chrislusf/seaweedfs@sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485",
+    "kind": "isolated loopback HTTP on designated host",
+    "log": "5022249fe2bcb07f4707cdfa6e8a325660ce77c0d2ba65b074e4532e4de28cf4",
+    "script_sha256": "d9f17a4bab7e17f243eedb9c8f04b10a38fb91c65ad401e85ac33b3a0c118c13",
+    "readback_bytes": [
+      0,
+      67108864
+    ],
+    "duplicate": [
+      "conflict",
+      "conflict"
+    ],
+    "both_digest_matches": true,
+    "maintenance_delete_then_get_not_found": true,
+    "temporary_stack_absent": true,
+    "installed_client": false
+  },
+  "workspace_capacity": {
+    "source": "f79ee11243d8fa710fed3bff9204f937a0e29052",
+    "method": "Two independent verified raw disk copies. Guest services provisioned production Hermes containers with distinct synthetic organization, principal, project, workspace and runtime IDs. Isolated loopback UDP sinks. Qualification helper started containers directly inside the VMs and ran a filesystem probe as the container user. No model requests, cloud grants or Broker dispatch.",
+    "volumes": 2,
+    "ext4_backing_bytes_each": 8589934592,
+    "uid_each": 10001,
+    "readonly_container_root": true,
+    "overlap_guest_wall_ms": 11795,
+    "same_relative_paths": [
+      "/data/workspace/same-name.txt",
+      "/data/hermes/same-name.txt"
+    ],
+    "private_markers_matched_in_both_guests": true,
+    "per_guest_bytes": {
+      "free_before": 8327610368,
+      "preallocated": 8293187584,
+      "remaining": 34418688,
+      "extension_rejected_ENOSPC": 67108864,
+      "after_unlink_allocated_and_read": 67108864,
+      "free_after": 8260378624
+    },
+    "recovery": "Both guests verified the new file length, marker and zero-filled remainder after reclaim, then rechecked their own original files. No evidence of model/worker behavior at full disk.",
+    "transient_domains_released": 2,
+    "host_domain_inventory_restored": true,
+    "temporary_directories_removed": true,
+    "probe_sha256": "b2843326332578c284d10ad31bfda3abfc5d4fe23a68860b2089f34a5b96fb5a",
+    "log_sha256": "8af1ad8772e8496a8f8cbad1bac2db1c4387ea0c041142d216eab79f1eb0c73f",
+    "failed_before_pass": [
+      {
+        "log_sha256": "45c0d7dd0975af3c1d342ee655294357154999884e459fb0cb29a2b39a20f326",
+        "observed": "Both guest probes stopped at docker exec. Shell line only."
+      },
+      {
+        "log_sha256": "eda14a8eb08a5d30fdb1dc954c3a08e737ab494c877c8c1c08f3eb31f29b4673",
+        "observed": "Both probes compared an entire 64 MiB preallocated file to its short prefix. Corrected the byte check in the private probe. No runtime changes."
+      }
+    ]
+  },
+  "broker_host_stop": {
+    "source": "919a03fbb76df070c565e47a68d2c34f3bfd79f5",
+    "method": "Real ResourceBroker with independent disposable issuer and journal keys, direct Python calls, one preallocated disk, production workspace profile on KVM, transient isolated /30 network and a per-VM nwfilter. No worker or user requests. The two launches share a workspace and resource UUID.",
+    "lease_seconds": 24,
+    "first_generation": 1,
+    "watcher_after_broker_reopen": true,
+    "expiry_cause": "lease_expired_during_observation",
+    "absence_observed_after_expiry_ms": 1144,
+    "next_generation": 2,
+    "distinct_domain_runtime_ids": true,
+    "repeat_ensure_kept_domain_each_time": true,
+    "limits_checked_each_time": true,
+    "late_first_stop": "assignment_conflict",
+    "second_domain_remained_running": true,
+    "second_stop": "stop_intent",
+    "proof_method_both": "libvirt_destroy_then_absent",
+    "identity_and_signature_checked_both": true,
+    "proofs_replayed_after_reopen": true,
+    "private_proof_sha256": [
+      "0e20d87bbe2938bd963a129f46ae80980c641e84affc6578bcb71ab3db1a9173",
+      "8b8cd34ea330184c17f53a46eb72607ceda7048160431865b986dbd84425ae47"
+    ],
+    "domain_network_filter_inventory_restored": true,
+    "preflight_failure": "First disposable seed lacked the required broker read ACL. Rebuilt with the production prepare_seed_access helper before boot. No permission checks were disabled.",
+    "preflight_log_sha256": "c89abfd381cf0627688124366e7bc6b2ec3fc2f3778f622f1204ff2051748ff3",
+    "probe_sha256": "30a0db1d78df50158da22426fff11af3aa2c6677c532d58143d2e8b5e93b4478",
+    "log_sha256": "547bbf0530932a425dae4924eebab56b92d3324c6ddc249c24907bf132e70326"
+  },
+  "remaining": [
+    "Separate probes cover a controller/workspace file transfer, local filesystem separation and capacity of two independent guests, and a real Broker expiry and same-workspace reassignment. Managed cross-organization authorization, controlled production model egress and Supervisor-to-platform stop proof handling still require integrated verification.",
+    "No live model or installed file submission. The existing site still runs its original release without the new file API. The macOS internal install verified HTTP discovery only.",
+    "A migration rehearsal is not a coordinated recovery point, rollback or production upgrade."
+  ],
+  "contracts": {
+    "local_source": "919a03fbb76df070c565e47a68d2c34f3bfd79f5",
+    "mac": "arm64 macOS 26.6.2 Python 3.12.13, hash-locked requirements, scripts/contracts/validate.py",
+    "result": "passed",
+    "fixture_count": 631,
+    "transition_cases": 15,
+    "report_sha256": "7e2ad75e647a3b727fd13136c0781c3e091b902b0cf620498bdf0f6fca8b9ee0",
+    "previous_ci": {
+      "source": "f79ee11243d8fa710fed3bff9204f937a0e29052",
+      "desktop_run": 52199721289,
+      "desktop": "success",
+      "contract_run": 52199721307,
+      "contract": "failure",
+      "details": "Windows and Ubuntu passed. Hosted macOS 15 job 161418477735 was cancelled before runner acquisition. Local evidence does not replace the hosted result."
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "task": "M2-06",
+  "related_tasks": [
+    "M3-02",
+    "M1-06"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "cases": [
+    "AC-04",
+    "AC-06"
+  ],
+  "source": "711c8691b444307fcce8547d5caa2c0dee62f674",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, TypeScript 6.0.3",
+  "checks": [
+    "Electron 渲染器回归使用隔离窗口、真实 Workbench 和受控桌面接口。重建工作台后，原版能显示分支回复，却仍绑定主会话并提示历史只读。",
+    "修复后重新读取分支。确认已有运行且无主会话草稿时，历史与新指令使用原分支，续发只带新文本。原交接附件、摘要和来源参数没有再次提交。主会话有草稿或分支查询被拒时保持历史只读。分支仅可读时禁用空白输入和下发。",
+    "原版提交结果未知且重新确认遭拒时，界面未重新展示本机待核对记录。修复后同键确认，重新加载待核对状态，保留原草稿并阻止再次下发。",
+    "桌面主进程使用真实临时目录和受控 HTTP 响应。重查被拒后原记录保留，阻止新命令，恢复权限后找回原运行，读取结果后释放记录。一次提交，两次查询。"
+  ],
+  "commands": [
+    "cd apps/desktop",
+    "node_modules/.bin/tsc -p tsconfig.renderer.json",
+    "node scripts/test-configuration-editor.mjs",
+    "node_modules/.bin/tsc -p tsconfig.test.json",
+    "node --test .test-build/tests/submission-recovery.test.js"
+  ],
+  "observed": {
+    "rendererTypecheck": true,
+    "rendererSuite": true,
+    "receiptTestsPassed": 10,
+    "receiptTestsFailed": 0
+  },
+  "private_log_sha256": {
+    "branch-red": "00bca35491e707fe2690a2100728796982cdfe9e6405c1097ee178faff36debd",
+    "reconfirm-red": "f475cd700fd101d9cdfe48c38f3d47a4890a957ed426ecace08e75f963de7463",
+    "reconfirm-types": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "reconfirm-green": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "reconfirm-main": "8b6c41a78430c36376751991e9a292b98e2e338e4788b83485a1c1801cc0f3af"
+  },
+  "remaining": [
+    "两个套件分别覆盖渲染器和桌面业务进程，未执行同一安装版跨进程联调。",
+    "指定服务器恢复同步后，以真实部署核对重启、分支原生身份、权限变化及上游调用次数。Windows、Linux 安装版和 AC-09 仍待验证。"
+  ]
+}

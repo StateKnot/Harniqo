@@ -1,0 +1,60 @@
+{
+  "date_utc": "2026-12-28",
+  "tasks": [
+    "M7-02",
+    "M7-08",
+    "M3-04"
+  ],
+  "phase": "集中验收 · AC-23 子项",
+  "parent_status": {
+    "M7-02": "IMPLEMENTED",
+    "M7-08": "TODO",
+    "M3-04": "IMPLEMENTED"
+  },
+  "base": "300b7c5c99e061b70bb50e7c0a5115b12c9c065d",
+  "source": "ecec75929bf7d69455c647693d2290f9b151a0f2",
+  "environment": [
+    "macOS arm64、Node 24.22.1、Docker Desktop 回环环境。两个独立 SaaS 站点，各有两个 HTTPS API 进程、独立 PostgreSQL 17.11 临时数据库和 SeaweedFS 存储。对象服务使用 amd64 模拟。",
+    "同一临时 Keycloak 26.8.2 开发实例、同一合成用户，两个不同公有客户端与受众。浏览器 PKCE 登录，调用实际桌面主进程 DesktopWorkbench，未更新日用安装包。"
+  ],
+  "observations": [
+    "两组从空库完成迁移、配置、绑定及激活。A 预检代码任务集，B 在 A 已限流时预检办公任务集。首次不存在时发布，复验时复用，分别在另一副本核对唯一版本与摘要。",
+    "A 限额调整为每分钟 1 次、突发 3 次。两个副本各并发请求 6 次，合计放行 3 次、拒绝 9 次。B 完成预检和回读后 A 再读仍返回 429。修复前批次中的 9 次被误归为运行额度耗尽，另一个附件测试误归为存储不足。",
+    "修复后重启四个 API，重新登录。9 次均识别为 organization_rate_limited，连同 B 回读后额外一次共 10 次带 organization-requests 标记。两轮暂停 A 均在两个副本拒绝访问，B 的两个副本仍能读取四项。恢复每分钟 1200 次、突发 100 次并重新启用 A 后，两副本均读回一项。",
+    "独立 SQL 核对 A 修订从 6 到 10，B 保持 2，均 active。两轮每库仅一个 v1，Run 均为 0。"
+  ],
+  "datasets": [
+    {
+      "organization": "A",
+      "count": 1,
+      "sha256": "0faed84d28010df700d5d7483558da60b27a2ef4e9b0a8c71013a638df0fd02c"
+    },
+    {
+      "organization": "B",
+      "count": 4,
+      "sha256": "3eb345ad566f8203a402756d14453b805db2887a9d6d3ca488b479619380fb59"
+    }
+  ],
+  "regression": [
+    "控制面、桌面测试和渲染器 TypeScript 检查通过。HTTPS discovery.test.ts 8 项通过，包括相同 429 正文仅组织请求限流带作用域。",
+    "workbench-files.test.ts 与 workbench.test.ts 83 项通过。受控响应中两份附件各传一次、快照一次，首次下发明确被限流后可继续。另测首个 POST 回执丢失、首次查询又限流，禁止改动，重查原任务，整个过程仅一次 POST。",
+    "隐藏 Electron 配置编辑器回归通过，核对限流文案、附件文本保留、返回编辑与继续。使用受控桥接。"
+  ],
+  "cleanup": "临时数据库、存储、网络、登录实例与两套合成站点凭据已回收。仅保留本地检查脚本及记录。",
+  "remaining": [
+    "同机验证不覆盖独立故障域、网关转发、生产身份与跨组织执行资源隔离、容量、Worker、模型或 VM。",
+    "附件与丢回执路径待指定环境真实安装版复核。M7-08 仍需双模式完整核心流程与故障演练。"
+  ],
+  "local_sha256": {
+    "rateRed.log": "c2600ad82c8728021a08383d086549ee465c0b5df58e16b036af277d74679293",
+    "rateRed.db": "46d4bc2305da83007801b7ce33b1826d33482ce4c28c003ec64deaf003015389",
+    "rateGreen.log": "6168dc1357cd24dc193a88463f89709a329f0f44bcdbb33bbfa350fbccd423bb",
+    "rateGreen.db": "7db4389492eebd07975fe84fd91746bf29e121a628c97ed9886ad5400e8dd6ae",
+    "saas.mjs": "2f9f85a1dc5b3ba5fec59dae4e01adfeb5ef9b055acfa3bc67d1696e8b74605d",
+    "setup.py": "9a8fd178297b4fa3494d9413e533e4ac8ac32fe37251e7bd6d317e8f0878448b",
+    "file-red.log": "bbb5e6c5909be55f455ced7ef874f4e5d2033f430499019381b2e3ec3ad91ae4",
+    "admission.log": "333ff9ff06850a6b484a0d349e3b1da1a4d53c5a3f34ad89830d09dc959dee39",
+    "desktop.log": "61e80a16282fad052684c9def86b1321999169d056b717d709f937e3aab0806f",
+    "editor-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+  }
+}

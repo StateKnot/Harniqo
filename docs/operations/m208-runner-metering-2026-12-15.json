@@ -1,0 +1,20 @@
+{
+  "task": "M2-08",
+  "source": "665c18def3c114a0ff817be8b1a6361160652c05",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "Runner 按原生运行归属回传实际模型和 token 计数，取消后保留已确认的部分用量。工作台用量明细区分缺失和有值。",
+  "checks": [
+    "PostgreSQL 17.11、HTTPS/mTLS 和受控原生端核对成功、取消部分计数、模型已知而计数未知、冲突回滚与同一终态重放。",
+    "控制面类型、6 个 Supervisor 回归和 238 个契约用例通过。测试计数来自受控夹具，无付费模型请求。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-runner-metering.json": "7bd2a50b2e3778fbb94b09a3d62c21635435fd8133b57f66af23dbe502fba5d2",
+    "m208-runner-metering.json": "484ea42ca00334ec00f066ebafbdb1b2364d9f5cb988cba756bbf34c138a3568",
+    "m208-supervisor.log": "04e3892a6ec3fe75d8f77bd65a50dd417a73237bcdddd9bf39b8e7fd46991450"
+  },
+  "remaining": [
+    "实际模型、取消竞态和延迟供应商计量待集中验收。",
+    "环境用量、价格、强制限额及结算仍待实现。"
+  ]
+}

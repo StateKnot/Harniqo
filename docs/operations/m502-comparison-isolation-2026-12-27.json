@@ -1,0 +1,35 @@
+{
+  "task": "M5-02",
+  "criteria": "AC-17",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "69bf707d4a25396fcca14d213bf01288d20aa6af",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, HTTPS workbench and mTLS connector with controlled OpenClaw Gateway",
+  "checks": [
+    "Control plane type check, workbench monitor and HTTPS integration tests 2/2 passed",
+    "Three concurrent admissions, distinct branch workspaces outside the original sessions, identical prompt and input snapshot",
+    "Single candidate cancel through API while OpenClaw active. Final states failed, cancelled and succeeded in original order",
+    "Start and cancel replay return unchanged progress. One OpenClaw send. Output readable after Worker shutdown, nonmember denied."
+  ],
+  "observations": {
+    "scope": "M5-02 concurrent comparison",
+    "workspaces": 3,
+    "sharedInput": true,
+    "controlledTerminals": [
+      "octop",
+      "opencode"
+    ],
+    "worker": "openclaw",
+    "sends": 1,
+    "outputRetained": true,
+    "replay": true
+  },
+  "limits": [
+    "Octop and OpenCode terminal states supplied by fixture. OpenClaw uses production Worker and adapter against controlled Gateway. Text only, no live provider.",
+    "Three formal Harnesses with real model, file and memory isolation, changed preset rerun and installed clients pending. Site SSH unavailable."
+  ],
+  "private_log_sha256": {
+    "m502-trio.log": "24039a689b4710d91c34854bfd6c1d4bce08f5313156d6d56fbb8ca1e9cb6d8a"
+  }
+}

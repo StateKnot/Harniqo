@@ -1,0 +1,118 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-08"
+  ],
+  "cases_partial": [
+    "AC-18",
+    "AC-20",
+    "AC-21",
+    "AC-22"
+  ],
+  "source": "7956374940840e1a2faada64fd5e5642ae69a800",
+  "phase": "集中验收 · 执行与评分预留释放、评分原件抽查和安装版错误提示",
+  "qualification_passed": false,
+  "new_model_calls": 0,
+  "new_scores": 0,
+  "new_baseline_trials": 0,
+  "related": [
+    "m605-report-evidence-2026-12-29.json",
+    "m607-installed-save-2026-12-29.json"
+  ],
+  "findings": [
+    "修复前，合成基线第六页第 180 项已有执行尝试或评分通过。分别改成释放执行预留或评分预留并同步修改小计与总计，报告读取和批测对账仍然接受。修复后两种情况均拒绝。",
+    "按 035-project-spend.sql 与 101-verification-spend.sql 的结算语义，有尝试的执行不能标作未使用。已绑定的评分若已经通过、任务失败或产生模型用量，就不能释放为未使用。保留未下发的评分器错误路径。主评分和附加评审分开核对。",
+    "提供独立评分文件时，核对试验、规则、停止方式以及模型评审用量与账单是否一致。批测工具分别返回报告内记录数和配对的评分文件数，缺失原件不计为已核对。未定价与零金额分开。"
+  ],
+  "historical": {
+    "experiments": 3,
+    "ordinary_and_audit": 6,
+    "executions_unpriced": 9,
+    "grades_unpriced": 9,
+    "unknown_amounts": 18,
+    "selected_score_files": 0,
+    "verified_events": 92
+  },
+  "archive_scope": "复核历史 macOS 安装版 Hermes、OpenClaw、OpenCode 三轮探索实验的普通报告和对账报告。9 条均有交付与通过记录，7 份轨迹共 92 个事件，明细摘要与此前索引相同。执行、评分共 18 笔金额未知，不能据此认定实际已结算。此次未取得独立评分原件。",
+  "ci": {
+    "run": 52585171508,
+    "job": 162712063995,
+    "head": "7956374940840e1a2faada64fd5e5642ae69a800",
+    "source": "52b6df36e3be435bade8bc676052436157c3008c",
+    "version": "0.1.0-1",
+    "installerSha256": "a7ed065496c183f07f7222e1c882ae494f06791fedbc2e28ff7cb76d60eefc8a",
+    "asarSha256": "f3e378c38fe700e30c4ad38aa5420d2e9ce3dc5b6e175f9d070e31a3f5a97885",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "picker": [
+      "matched",
+      "wrong-trial",
+      "wrong-rule",
+      "grade-release",
+      "cancelled"
+    ],
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false,
+    "matrix": {
+      "phase": "matrix",
+      "revision": "52b6df36e3be435bade8bc676052436157c3008c",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "conditions": {
+        "models": 1,
+        "endpoints": 2,
+        "networks": 2
+      },
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true
+  },
+  "related_ci": [
+    "同一工作流的 macOS Intel 和 Windows x64 内部构建成功。未用其证明文件选择或真实实验，macOS arm64 作业未计通过。",
+    "同一提交的 Multi-Harness contract and fault regression 工作流 52585171576 成功，未计作正式候选准入。"
+  ],
+  "installed_checks": "Ubuntu 24.04 x64 测试签名安装包通过 GTK 系统选择器读取公开样例。匹配的报告、评分和轨迹正常打开，拒绝错配试验、错配规则和已通过却标记释放的评分。第三种冲突显示“试验 1 · 评分结果或用量与已释放的评分预留不符”。取消不加载结果。安装版仅预检 180 个位置和固定重跑，未调度真实试验。",
+  "local": {
+    "desktop_tests": 245,
+    "scale_tests": 15,
+    "types": "shared client, desktop",
+    "renderer": "macOS arm64 离屏 Electron 受控回归",
+    "receipt_validation": {
+      "accepted": 5,
+      "rejected": 15
+    },
+    "scale": "合成 180 个基线位置、独立重跑和五类故障样本。第 180 项的两种总额仍然平衡的冲突均被拦截。样例中的独立文件抽查覆盖基线 1/180、重跑 0/180、故障 1/3。"
+  },
+  "remaining": [
+    "本轮指定局域网 HTTP 发现、SSH 连接和备用 SSH 握手超时，未在指定站点新建实验、调用模型或独立评分，也未修改日常安装版。临时站点、容器与评分盘的回收情况待核实。",
+    "M4-07 仍待确认实际模型、上游与正式组合。M6-05 需从安装版导出真实独立评分原件比对。M6-08 仍需自然基线、关联重跑、独立故障实验以及实际费用和在途消耗核对。"
+  ],
+  "private_sha256": {
+    "ci-summary.json": "b85b9add64e8ab4d79999ee97302c7adf7a1a936b2fb5b257a0eeb244425867e",
+    "release-red.log": "cfb848feb2ac2aa36a9b754a04e771e85b121dc601e414691e187b6587934ee4",
+    "stop-red.log": "7c336fb8404eb0f4ff304794294fafa78c0276ad0b5de589f9f3e7c9c7902072",
+    "samples-red.log": "42400cfc8fd32a3855503c9881b2be9a317a4952098555f6d01b3afdad003c83",
+    "scale-green.log": "260452d79f2831c738f9887893b8b9fc2759e1ad232852c364bc025f86aed398",
+    "desktop-final.log": "f905f8d998d8073144aad23d331f9ebbe3f76edbefbf42f14f4de44398036253",
+    "renderer.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "verified-rows.json": "a54b430f41ba6df344b8d060386ab1b2d30a4b5586f9fd81b383efbea6a48b60",
+    "real-charge-state.json": "cf4694b9f3e0c4d295df1ed3394d8c7285188388a30ce41308d23ce7b15a192b",
+    "picker-inputs.log": "4b3c51f2d6a3d71fb39f445f09778e9c860c6448331e74b02eeeef3dad9bc92b",
+    "receipt-check.log": "bd1b866f2a9f98c6722563bbed788cdcc7588fd63a113008b5259dc218357d88"
+  }
+}

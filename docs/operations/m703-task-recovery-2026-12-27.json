@@ -1,0 +1,51 @@
+{
+  "task": "M7-03",
+  "related_tasks": [
+    "M2-07"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "e42097add6059b058f2628926adb60bb119dd796",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-24"
+  ],
+  "environment": "macOS arm64, Docker Linux amd64, Node 24.22.1, Python 3.12, PostgreSQL and SeaweedFS temporary volumes, loopback HTTPS and test JWT issuer.",
+  "images": {
+    "postgres": {
+      "manifest": "sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+      "config": "sha256:7296f210ae81031ec955dbad9a67a84fe958572a2153b8d0826a647522904dc1"
+    },
+    "seaweed": {
+      "manifest": "sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485",
+      "config": "sha256:b39b5647985c72a7186fdefacffd024f7f2f5b3d94bcbff6a49cd0895fab3886"
+    }
+  },
+  "regression": "A successful reply and a single valid artifact masked loss of all original attachments. The original drill completed despite the missing input.",
+  "checks": {
+    "drill": "30 passed. Pre-backup capture downloads every attachment and artifact. The recovery probe compares the manifest and content before experiment preview. Failed input, output, scope and provenance checks prevent dispatch.",
+    "storage": "Control plane and desktop tests compiled. An authorized request captured a real HTTPS file task. PostgreSQL physical and object cold backups restored to new volumes after removal of the temporary source. A fresh signer issued test tokens. HTTPS capture matched the original, including reply, input and artifact. Both unshared downloads returned 404 for a second project member.",
+    "result": {
+      "scope": "restored file task",
+      "scan": {
+        "inputs": 1,
+        "artifacts": 1,
+        "bytes": "68"
+      },
+      "snapshot": true,
+      "attempt": true,
+      "restoredHttpsHistoryAndFiles": true,
+      "otherPrincipalHttpsDenied": true,
+      "otherPrincipalDenied": true,
+      "maintenanceRoleRequired": true,
+      "bytesMatched": true
+    }
+  },
+  "limits": "Same Mac, temporary local media, controlled worker and identity, no external model. Scoring and timing tested with fixtures only. No installed desktop, independent backup site, target scale, real recovery-time or recovery-point qualification. Both SSH paths timed out.",
+  "private_log_sha256": {
+    "m703-attachment-red.log": "2e0b4f23b8dfbc0baf04dd0f51fef1b4eb871353ea78fbae86bf79d60a56400d",
+    "m703-attachment-suite.log": "19cc05ca218fb917ef3dbd3120fa41937e025bd6ccd1fb2892f0112d83797795",
+    "m703-attachment-restore.log": "727144b16a10c0c1f56b3c4bad39201be3a2087a1ca921ffb7846c461c370287",
+    "m703-attachment-image.log": "c523dd2853781c4543a43750485519ee870d29d525cb7aac0ba5634caf7c0a2d"
+  }
+}

@@ -1,0 +1,175 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-07",
+    "M4-02",
+    "M4-03",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "116e182d07c38558830037e2b30f565fefc7835e",
+  "fix": "2b5b33efbe0a31c9ff416bb7e2803f44f165b2d6",
+  "scope": "Workbench API input-file subcase. Single uploaded snapshot. One independent Run per deployment, in sequence. No Comparison, desktop export or release promotion.",
+  "environment": {
+    "server": "Designated Ubuntu amd64, isolated HTTPS workbench, temporary PostgreSQL and object storage, dedicated Docker deployments, preview catalog. Permanent service unchanged.",
+    "pins": "deploy/workbench/runtime-support.json",
+    "model": "AgentOS gateway, approved virtual route qwen3.8-flash-group. Buffered relay. The response label cannot verify the underlying model or original token arrival time.",
+    "versions": {
+      "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+      "opencode": "1.19.5",
+      "openclaw": "2026.10.8"
+    }
+  },
+  "input": {
+    "source": "examples/evaluation/comparison/tasks.json#file",
+    "file": "examples/evaluation/comparison/orders.txt",
+    "size_bytes": 89,
+    "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "expected": "East=55,West=60",
+    "expected_sha256": "cbb721a48b9b48b2d65c1132d1f10b70434d714b82e0d09640ab4c83e7124c71"
+  },
+  "prior_attempts": [
+    "Removed a 125 s fixture setting above the 120 s connector ceiling before any Run. Used 115 s.",
+    "The compact listing returned false for all three deployments after upload. A separate bounded wait for the same capability expired. Neither preflight submitted any work.",
+    "After the query fix, a stale prompt assertion in the test relay prevented forwarding. Hermes reached its deadline. Stopped the fixture driver during OpenCode provisioning. Excluded both Runs. Both relay checks now require the public file prompt.",
+    "The macOS database test lacked a PostgreSQL fixture URL. Ran the database suites in dedicated PostgreSQL 17 containers on the designated server."
+  ],
+  "regression": {
+    "macos_arm64": "Node 24.22.1. Control-plane tsc --noEmit passed. Offline comparison check passed for file, code and approval inputs.",
+    "ubuntu_amd64": {
+      "node": "24.22.1",
+      "postgres": "17-alpine",
+      "store": {
+        "passed": 6,
+        "skipped": 0
+      },
+      "https_workbench": {
+        "passed": 1,
+        "skipped": 0,
+        "desktop_recovery": false
+      },
+      "scope": "Both listings for a file-enabled target, disabled legacy targets, expired bindings, authorization, submission and readback."
+    },
+    "opencode": {
+      "source": "1e971f317c3cc10aff0bff560f6f2e6001e8add9",
+      "result": "The exact path assertion failed before the connector change. The local sandbox initially denied a loopback listener. With the required local listener, 42 file, lifecycle and OpenCode tests passed, none skipped. Control-plane typecheck including connector sources passed.",
+      "private_log_sha256": "e02929d554aba2f804fd827ae5d2c85998d7964462ea1cd07e19636f4e51e690"
+    }
+  },
+  "private_driver_sha256": "5f06aa912957a96f1179681d6288b54e16ab61ca29769e606d76d219fae5b039",
+  "initial_group": {
+    "source": "116e182d07c38558830037e2b30f565fefc7835e",
+    "exact_matches": 2,
+    "inputs": {
+      "distinct_sessions": 3,
+      "distinct_workspaces": 3,
+      "distinct_runs": 3,
+      "distinct_frozen_snapshots": 1,
+      "upload_hash_verified": true
+    },
+    "per_target_checks": [
+      "Both directory forms showed can_upload true for the bound session.",
+      "Submission without permission returned 403. Authorized submission and replay returned 202 and the same Run ID.",
+      "Verified native session and workspace binding, release, ordered events, terminal output and history via scripts/qualification/runtime_runs.mjs.",
+      "One authorized native attempt, one release, one model usage row. No approval rows or published artifacts."
+    ],
+    "http_200": 12,
+    "inline_order_rows": false,
+    "results": [
+      {
+        "harness": "hermes",
+        "state": "succeeded",
+        "events": 16,
+        "seconds": 26.17,
+        "gateway_responses": 4,
+        "tools": [
+          "harniqo_list_inputs",
+          "harniqo_list_inputs",
+          "harniqo_read_input"
+        ],
+        "all_rows_observed": true,
+        "exact": true
+      },
+      {
+        "harness": "opencode",
+        "state": "succeeded",
+        "events": 14,
+        "seconds": 27.29,
+        "gateway_responses": 4,
+        "tools": [
+          "read",
+          "read",
+          "read"
+        ],
+        "all_rows_observed": false,
+        "exact": false,
+        "output_bytes": 1067,
+        "output_sha256": "4d278df9b67e6fb9e6ea86b28c02c0edfa0afb00523c9012e70283cf40634f65",
+        "finding": "Manifest visible. The response included a not-found message. The original tool arguments were not retained. Counted as an incorrect answer."
+      },
+      {
+        "harness": "openclaw",
+        "state": "succeeded",
+        "events": 15,
+        "seconds": 78.69,
+        "gateway_responses": 4,
+        "tools": [
+          "read",
+          "read",
+          "harniqo_write_output"
+        ],
+        "all_rows_observed": true,
+        "exact": true,
+        "note": "Additional unsolicited write tool call observed. No output approval or published artifact. Entered reconciling before successful final readback. No second Attempt."
+      }
+    ],
+    "private_sha256": {
+      "run_log": "948b306b9d03f1268f0a981e42234fb905f43c1e881a7899a999f80614070610",
+      "tool_checks": "96cbf4777aead07e699710688219a7e945137be26422c283c58c51a3b7bc2139",
+      "responses": "486df78387bb3caf5351ba58aad0a5be10b367115a30ba72c5873d617535301f",
+      "database": "da54a7de3ebdb4e8042a80c9e982a6616abae94ce4010274db67a68914105d4f"
+    }
+  },
+  "opencode_recheck": {
+    "source": "1e971f317c3cc10aff0bff560f6f2e6001e8add9",
+    "scope": "Fresh isolated site, same public prompt and file bytes, new snapshot. Only OpenCode repeated. Supplied sealed paths built from the attempt and validated upload IDs. No display names or file contents interpolated into the connector hint.",
+    "state": "succeeded",
+    "seconds": 19.06,
+    "events": 12,
+    "tools": [
+      "read",
+      "read"
+    ],
+    "explicit_path_used": true,
+    "display_name_as_path": false,
+    "inline_order_rows": false,
+    "all_rows_observed": true,
+    "http_200": 3,
+    "exact": true,
+    "history_verified": true,
+    "unauthorized_submission": 403,
+    "same_key_same_run": true,
+    "attempts": 1,
+    "released": 1,
+    "usage_rows": 1,
+    "approvals": 0,
+    "published_artifacts": 0,
+    "private_sha256": {
+      "driver": "af536ece43f5c56130d9088ecd8163dbfe0a1ff0c9932e3d07254feb1f263027",
+      "run_log": "55d4c01b6ace099ba7b57fc5473f6357eacad0a8f9dc6e5eb0897db79a5b2475",
+      "tool_checks": "43090eb2326f003b0396ae48b281ec797ec7923881cff831dbf72b859fb6fce5",
+      "responses": "cbec9f3bdcdd1abfbd6077d387883fabb5fce5fa92c529f2fb4d6083956b436f",
+      "database": "68790707f0156dc5cf97bd78926c15b2fff31453c572f05ab8e79bdf44266a11"
+    }
+  },
+  "remaining": [
+    "Check the installed client and investigate the unsolicited OpenClaw write request separately. No proof of physical isolation or external service behavior here.",
+    "Independent model and configuration verification, three stable combinations and the complete M5-06 comparison workflows remain outstanding."
+  ]
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Stage a verified Harniqo site for an approved recovery drill
+
+[Timer]
+OnCalendar=*-*-01 02:17:00 UTC
+Unit=harniqo-backup@restore-drill.service
+Persistent=yes
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

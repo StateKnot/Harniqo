@@ -1,0 +1,169 @@
+{
+  "date": "2026-12-28",
+  "phase": "consolidated_acceptance",
+  "task": "M2-07",
+  "related_tasks": [
+    "M2-05",
+    "M2-06",
+    "M3-03",
+    "M3-05"
+  ],
+  "cases": [
+    "AC-03",
+    "AC-05",
+    "AC-06",
+    "AC-08",
+    "AC-10",
+    "AC-11",
+    "AC-31"
+  ],
+  "source": "88f3a238348cfcef8e4081a8217469b8c713dd21",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "desktop": "macOS arm64, Node 24.22.1. Recompiled the desktop test entry using the pinned TypeScript project. Called DesktopWorkbench from an independent process, with private picker callbacks and HTTPS verification. No Electron UI or system file dialog.",
+    "server": "Designated Ubuntu amd64 host. Isolated loopback candidate API, Worker and dedicated Hermes connector over mTLS. Fresh PostgreSQL 17 on tmpfs, frozen migrations, preview runtime catalog, pinned SeaweedFS, disposable TLS issuer and isolated test subjects. SSH local port forwarding, no LAN firewall or permanent routes.",
+    "image": "sha256:2df3fbe289a623f21b7cee4fb99b57f7127280e7b135a2e7deb03248e0a3d31c",
+    "adapter_sha256": "189e49a908aee0c7724097cf162dd0aa085549078318002c9a55a8c4b773e1cf",
+    "hermes": "a382af23f4c067d23463b5781958684c2cda82bc",
+    "storage": "chrislusf/seaweedfs@sha256:58259df0b7271a0143c8e98f0faf0326a6049d8791cb26bb93457d13fab8c485"
+  },
+  "initial_findings": [
+    "Control-plane-only dependency install omitted the model egress workspace. Included both packages with production frozen offline install. API and Worker imports passed.",
+    "The original direct-provider native Run failed before approval. Model listing returned 401 with both original configurations. No changes to either key. A separate scripted upstream allowed native tool checks before the authorized gateway became available."
+  ],
+  "gateway": {
+    "selection": "Operator-authorized per-instance AgentOS virtual key resolved inside AgentOS using its current-profile API. Private temporary HTTPS relay with synthetic files only, no export of the instance credential to Harniqo.",
+    "requested_route": "qwen3.8-flash-group",
+    "returned_route": "qwen3.8-flash-group",
+    "underlying_model_confirmed": false,
+    "production_gateway_qualification": false
+  },
+  "native_preflight": {
+    "upstream": "AgentOS",
+    "http_statuses": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "verified": [
+      "Read the random marker from a sealed file",
+      "Approval bound to attempt, file, media type, length and digest",
+      "Reply and output bytes match",
+      "Native stopped writer proof",
+      "Frozen output acknowledgement"
+    ],
+    "used_for": "Temporary preview catalog only"
+  },
+  "mac_workbench": {
+    "upstream": "AgentOS",
+    "http_statuses": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "observed_states": [
+      "accepted",
+      "provisioning",
+      "running",
+      "waiting_approval",
+      "running",
+      "succeeded"
+    ],
+    "file": "input.txt",
+    "output": "result.txt",
+    "bytes": 12,
+    "sha256": "c4e1e5b30695e4f94c60cc74c161104ec4f4496268ccb3330e6a2edd718ab632",
+    "prompt_excluded_random_marker": true,
+    "changed_local_file_after_selection": true,
+    "downloaded_input_byte_identical": true,
+    "one_time_approval_verified_before_allow": [
+      "run",
+      "runtime",
+      "project",
+      "attempt",
+      "filename",
+      "media_type",
+      "size",
+      "content_sha256"
+    ],
+    "reply_matched": true,
+    "artifact_download_byte_identical": true,
+    "authorization_denied_http": 403,
+    "confirmed_run_count": 1,
+    "confirmed_same_run_and_attempt_in_database": true,
+    "temporary_resources_removed": true
+  },
+  "private_evidence_sha256": {
+    "initial_failure": "055454618ee7038fba53cd4e68dd01e15eb25c0a5c190c903312873a2e6c1d38",
+    "scripted_native": "7e23468d9096d8475ddb18607e5a7c2a9cd1deff4c23bd74bc76fec8691294a7",
+    "actual_native": "327146acbd7ee1180b6576d9976edc8cd5afbcee79b6ceade7e4ef82a49b3989",
+    "gateway_statuses_per_successful_run": "6273bded3b6b8c520136e55f4a5df09f3dc844a182001d1bf65960ea69c4bd55",
+    "site_driver": "a8732cf4cd7d8a8fc5887e2e974757fd9eb22ae3d09e7a2639a8b6f1e4b213e3",
+    "desktop_workbench_js": "6c5b18219e376586516838322de7c12a6782ea0c35ec72295019668346b71a1f",
+    "desktop_driver": "e5b4e13a284a9986ff48d7bf41e0541e3724782919ed2ca217ee9f2afd6ebfad"
+  },
+  "reopen_cancel": {
+    "upstream": "Scripted HTTPS model responses, native Hermes, real dedicated connector, Worker, PostgreSQL and object store. No paid inference.",
+    "processes": 2,
+    "session": "First DesktopWorkbench process exited at waiting_approval. The second used a distinct short-lived token from the same disposable issuer and reloaded the exact instruction and approval from the server.",
+    "stop_command": {
+      "state": "stopping",
+      "stop_confirmed": false
+    },
+    "observed_states": [
+      "stopping",
+      "cancelled"
+    ],
+    "stale_approval": "approval_expired",
+    "native_run_present": true,
+    "attempt_released": true,
+    "confirmed_run_count": 1,
+    "container_running": false,
+    "container_pid": 0,
+    "artifact_count": 0,
+    "temporary_resources_removed": true,
+    "private_driver_sha256": "01e74f9ea426a79c831c6fe65dff0ad43f7ef7fd017545ce4615b51821526b30",
+    "private_site_sha256": "d5e752cd103d9e391df20d4f43b56897e482e3755787fd34b8c677045592dd8d",
+    "log_sha256": "42b97b38c8451f39e12e23ab44bba3354b5fed7695ec16a5e9c94202115cb3b0"
+  },
+  "remaining": [
+    "Installed app, real interactive identity, native file dialogs and manual decision display remain unverified on this candidate.",
+    "Dedicated trusted execution. Production managed VM, Supervisor, controlled model egress, direct LAN and existing deployment upgrade with rollback are separate gates.",
+    "No change to the existing user installation or persistent services. No full acceptance of the linked tasks or cases."
+  ],
+  "source_ci_runs": [
+    {
+      "id": 52202120426,
+      "name": "Contract verification",
+      "status": "success"
+    },
+    {
+      "id": 52202120383,
+      "name": "Qualification component regression",
+      "status": "success"
+    },
+    {
+      "id": 52202120379,
+      "name": "HTTPS upstream transport verification",
+      "status": "success"
+    },
+    {
+      "id": 52202120370,
+      "name": "Broker local IPC process qualification",
+      "status": "success"
+    },
+    {
+      "id": 52202120456,
+      "name": "Multi-Harness contract and fault regression",
+      "status": "success"
+    },
+    {
+      "id": 52202120381,
+      "name": "Desktop native build",
+      "status": "success"
+    }
+  ]
+}

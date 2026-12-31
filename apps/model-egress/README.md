@@ -79,8 +79,15 @@ routes). This Module does not issue a Secret permission or make a mock Secret
 provider into OpenBao. Request headers accept only `accept`, `content-type`,
 `anthropic-version`, `anthropic-beta` and `openai-beta`. Every other header,
 including Guest authorization, Host, hop-by-hop or proxy headers, is rejected
-before DNS or Secret access. Native HTTP 4xx/5xx bodies pass through; redirects,
-CONNECT and protocol upgrades are unsupported and rejected.
+before DNS or Secret access. Redirects, CONNECT and protocol upgrades are rejected.
+
+Native HTTP 4xx/5xx bodies use the same streaming checks as successful responses.
+When the host injects an authorization value or API key, the transport rejects
+non-identity content encodings and transfer encodings other than chunked.
+It blocks literal credential bytes in forwarded headers and bodies, including
+matches spanning chunks. A match after headers aborts the stream. Earlier safe
+chunks may already have reached the caller. Encoded or transformed copies are
+outside this check. Only use approved upstreams.
 
 A route freezes an HTTPS DNS-name origin and paired GET/POST + exact origin-form
 path/query operations. Arbitrary URLs, credentials in URLs, IP-literal origins,

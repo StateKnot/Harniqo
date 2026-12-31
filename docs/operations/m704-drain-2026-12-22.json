@@ -1,0 +1,28 @@
+{
+  "task": "M7-04",
+  "source": "db8c522d0c522b61f2c693a3c5127fdb81c0a121",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[平台升级接单控制](../../deploy/workbench/upgrade.md#暂停全站接单和核对在途任务)提供暂停、工作量查询、封存及恢复。迁移 106 保护普通指令、比较和批测等准入，已受理矩阵可继续转换为 Run。客户端收到全站拒绝时单独提示。",
+  "checks": [
+    "临时 PostgreSQL 17 的并发请求、任务身份、排空阻断和旧库迁移检查通过。",
+    "macOS arm64 开发环境，控制面、桌面与渲染层类型检查，桌面接单相关 5 项，契约 253 个正样本、297 个负样本及 15 个状态转换用例通过。",
+    "临时库使用真实控制角色、模拟已认证成员和 Fastify 注入。并发 HTTP 请求等待接单转换提交，随后返回 409 PLATFORM_DRAINING，未调用入队。验证接单权限、陈旧修订、暂停及恢复、Run 与尝试身份、单个已受理比较候选后续生成 Run 及待执行 Trial 计数。测试数据首次未完整提供序号及后续拆分事务丢失成员上下文，修正样本与会话上下文后通过。",
+    "迁移 000 到 106 完整启动，六类运行角色和队列检查通过。在临时库重建 105 的迁移状态，离线积压触发拒绝，106 事务回滚，清除合成积压后迁移成功。"
+  ],
+  "private_report_sha256": {
+    "m704-drain-contract.json": "d050d317ee3b05d825d73fab3cd8cc7c4a03ea44c4cfb048513f922766302f06",
+    "m704-drain-contract.log": "16c20541c80ead738caa20848722634bac6431bdb2153f3f20b067329e5fd7ae",
+    "m704-drain-db.log": "96516ffc8284988ac228e37adc36dc01c08bceda2303ea002a46abb4bd0df87e",
+    "m704-drain-db.log.1797902209": "d5ce06f188256d2171ac9b622a2f8b16382a82092e0fe32ccde05c111cfb616a",
+    "m704-drain-db.log.1797902307": "44b55a2b13049b15a5472235a46fafd5d18fd85ad2413319b604d618f5a6b999",
+    "m704-drain-db.log.1797902341": "1f4b4906e20005321655e290ce27daba8ebd81362fbcb104e899789f7fb9b9cf",
+    "m704-drain-final-types.log": "602e2680ad1385844b2ab3cc8c0c331788d8f8cd6d5b465cd837193640a9aad0",
+    "m704-drain-schema.log": "c3825cf499681d6896cfd8870b2f9b4e0ac207b4df7003b2b65dd418efedc11a",
+    "m704-drain-types.log": "4a6f320f68cc9a57baa7b67370129e8bf71f12019ec29749de145353d750e034"
+  },
+  "remaining": [
+    "灰度切换、匹配备份的回退前检及升级失败处理仍需开发。",
+    "AC-14、AC-24 待集中验收。未切换真实部署，未在实际多副本和安装版下跑在途批测、评分及实例准备、升级中断和数据恢复。"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "task": "M7-04",
+  "source": "2e63713eab582a3a85957053cc3450a3bc5365cc",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[控制机按恢复点生成逐节点切换票据](../../deploy/workbench/upgrade.md#切换托管工作区执行机)，[执行机原位升级](../../deploy/private/execution.md#执行机原位升级)复用登记、SQLite 身份与工作区，核查原进程、VM 停止证明及磁盘归属。晋级事务核对节点清单、作用域、版本、策略、证书、心跳与就绪工作区容量后按原封存修订恢复接单。",
+  "checks": [
+    "临时 PostgreSQL 17 晋级事务、控制节点切换回归、本地 Runner 身份与服务配置回归、Linux 运行单元静态检查和 Supervisor 恢复测试通过。",
+    "macOS arm64，隔离 PostgreSQL 17 真实执行接单事务，合成一台登记及心跳。无心跳、旧构建号、错误策略、过期心跳、预检后撤销均保持封存，匹配名单可恢复接单。测试中没有真实运行工作区，容量不足仍需在集中验收中覆盖。",
+    "控制切换用临时文件和模拟服务、注册与数据库，检查漏节点、改名单、晋级失败和回执丢失。首轮异常路径用例误加后续阶段调用，纠正后通过。执行机用临时角色配置与真实 SQLite 校验身份库缺失、独占锁、未完成指派、作用域、身份漂移、待核对请求保留及服务定义被改动。",
+    "指定 Linux x86_64 开发机临时源码，systemd-analyze 静态核对四个升级单元，Node 24.22.1 验证证书登记和轮换回执丢失、状态互斥、恢复防重复启动与事件确认。首次缺少 ajv，复用既有契约依赖后通过。未启动或替换活动服务。"
+  ],
+  "private_report_sha256": {
+    "m704-runner-roster.log": "940d1e0216870e2526f15873ddb453d4a508066bea39b88d679445860801b0d5",
+    "m704-runner-roster.log.1797904797": "940d1e0216870e2526f15873ddb453d4a508066bea39b88d679445860801b0d5",
+    "m704-runner-stage.log": "ff45ff870cca40cbece39d6cecb2ecdf63428694179dcbb99904eb50dbd862f1",
+    "m704-runner-stage.log.1797904742": "aae1a62fde34cf2fa28f6a6f1b813ea5f199df19b82cce94f4795dee958b4166",
+    "m704-runner-host.log": "17da6c52cc10e19f739a7f57bf41473e78642d07840952539a97c707079ab69d",
+    "m704-runner-linux.log": "0519fa403ae8a3c6900f210d2c21a096918d46708ad858218e43408dcce83eb0",
+    "m704-runner-linux.log.1797904943": "51c54a8ed678366b29f3efdce79b32d8e63feadf235c16987c8844f6cf9bc170"
+  },
+  "remaining": [
+    "本次原位切换适用于已有登记、基础镜像与槽位布局不变的私有托管工作区执行节点。专用评分和其他连接器独立部署。SaaS 按组织分批升级仍需接通。",
+    "AC-14、AC-24 双版本实装、真实 systemd 系统与用户服务、运行中 VM 与存量磁盘、完整 mTLS 心跳和容量、切换失败恢复及桌面跨版本业务验收待集中执行。"
+  ]
+}

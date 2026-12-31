@@ -1,0 +1,146 @@
+{
+  "httpPort": 10050,
+  "httpsPort": 10051,
+  "edges": [
+    {
+      "name": "edge-west",
+      "address": "10.20.1.2",
+      "failureDomain": "west"
+    },
+    {
+      "name": "edge-east",
+      "address": "10.20.2.2",
+      "failureDomain": "east"
+    }
+  ],
+  "sites": [
+    {
+      "edge": {
+        "organizationId": "0f532eb1-d751-443c-92f5-90af91515902",
+        "host": "alpha.example.invalid",
+        "apiName": "alpha.internal.invalid",
+        "requestsPerSecond": 120,
+        "ipRequestsPerSecond": 40,
+        "connections": 500,
+        "ipConnections": 100
+      },
+      "runnerName": "runner.internal.invalid",
+      "runnerPort": 10068,
+      "subscriptions": 100,
+      "minimumSlots": {
+        "interactive": 2,
+        "trial": 1,
+        "grading": 1,
+        "flex": 4
+      },
+      "controls": [
+        {
+          "name": "control-west",
+          "address": "10.20.1.5",
+          "failureDomain": "west",
+          "subscriptions": 100,
+          "port": 10051
+        },
+        {
+          "name": "control-east",
+          "address": "10.20.2.5",
+          "failureDomain": "east",
+          "subscriptions": 100,
+          "port": 10051
+        }
+      ],
+      "workers": [
+        {
+          "name": "dispatch-west",
+          "address": "10.20.1.6",
+          "failureDomain": "west"
+        },
+        {
+          "name": "dispatch-east",
+          "address": "10.20.2.6",
+          "failureDomain": "east"
+        }
+      ],
+      "execution": [
+        {
+          "name": "execution-west",
+          "address": "10.20.1.7",
+          "failureDomain": "west",
+          "slots": {
+            "interactive": 2,
+            "trial": 1,
+            "grading": 1,
+            "flex": 4
+          },
+          "cpu": [32, 28],
+          "memoryMiB": [98304, 88000],
+          "diskGiB": [1024, 800],
+          "diskPerSlotGiB": 24
+        },
+        {
+          "name": "execution-east",
+          "address": "10.20.2.7",
+          "failureDomain": "east",
+          "slots": {
+            "interactive": 2,
+            "trial": 1,
+            "grading": 1,
+            "flex": 4
+          },
+          "cpu": [32, 28],
+          "memoryMiB": [98304, 88000],
+          "diskGiB": [1024, 800],
+          "diskPerSlotGiB": 24
+        }
+      ],
+      "dns": ["10.30.0.2", "10.30.0.3"],
+      "modelIPs": [
+        "192.0.2.45"
+      ],
+      "dependencies": {
+        "postgres": {
+          "addresses": ["10.30.1.5", "10.30.2.5"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        },
+        "objects": {
+          "addresses": ["10.30.1.6", "10.30.2.6"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        },
+        "identity": {
+          "addresses": ["10.30.1.7", "10.30.2.7"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        },
+        "secret": {
+          "addresses": ["10.30.1.8", "10.30.2.8"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        },
+        "runnerIngress": {
+          "addresses": ["10.30.1.9", "10.30.2.9"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        },
+        "desktopIngress": {
+          "addresses": ["10.30.1.10", "10.30.2.10"],
+          "capacityPercent": {
+            "west": 100,
+            "east": 100
+          }
+        }
+      }
+    }
+  ]
+}

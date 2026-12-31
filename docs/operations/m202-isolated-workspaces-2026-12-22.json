@@ -1,0 +1,33 @@
+{
+  "task": "M2-02",
+  "source": "8a9a56057e70a9a75eabec048edf7fdd842e59a7",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[迁移 127](../../apps/control-plane/workbench-store/127-managed-execution-workspace.sql) 修复托管候选、Trial 的配置摘要与启用标志错位。名额不足时在准备期限内排队。独立调度循环为取消和终态任务排入清理，宿主确认前保留名额。复用[工作区 VM](../../deploy/runner/workspace-vm.md#comparison-and-trial-workspaces)的独立盘、执行身份和停机核对。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 控制面类型检查和 PostgreSQL 17.11 完整迁移执行集成回归通过。",
+    "先复现托管分配的 enabled 类型错误、终态任务未排入清理、名额占满时新 Trial 立即失败。迁移未改动已有步骤。测试中空队列经控制面数据库角色调用，隔离用例在回滚事务中使用迁移所有者与受控身份及模型响应。",
+    "检查源会话、候选和重复 Trial 的会话、工作区、输入及运行实例各自唯一，配置摘要一致。验证错误身份与错误领取凭据拒绝、重放、准备租约、未结束 Run 和未释放写者保护，源会话保留。",
+    "单名额受控数据库用例验证清理确认前排队，确认后沿用名额并分配新资源身份。测试模拟宿主和已签发的 Harbor 任务，未运行真实 VM。"
+  ],
+  "private_report_sha256": {
+    "m202-isolated-pg1.log": "37fdde81017da1b32840c7b522b2f665e63d5a57165bbe79c2e341150ee77545",
+    "m202-isolated-pg2.log": "13b8a58bd7174a6b4fa0897f7c01219506ca2e7a9d0930c053942290ebfb0c26",
+    "m202-isolated-pg3.log": "51f0a5acf8a9fd8ab06998d7040fe0a07e5d595adfd23e742253e25e90209d87",
+    "m202-isolated-pg4.log": "ac272b3f763885fdb8c2380ea543e075fab94eddeb2df5c95c942ec85198b04e",
+    "m202-isolated-pg5.log": "f9c5369bcd97bf953e1a3ec21932a8e88510b31086410e780fb6eca911b7b2a1",
+    "m202-isolated-pg6.log": "30c9aa33fd3e25401a862c48400abaef9a12d29296a115a12e353047b6c25019",
+    "m202-isolated-pg7.log": "b02e2a76ccb25418645b86c5ab62d58dd42f9b3af16deeb7801768a991773ee5",
+    "m202-isolated-pg8.log": "394b9b63907b054ec1c777884f840d9b616fd8e4309556b9c4747ba4168b237e",
+    "m202-isolated-pg9.log": "e4237439928fb1f88aa53d6b4f22ae73112464ee457b64e0868f2ee13e5270bb",
+    "m202-isolated-pg10.log": "df92b32e6371eb8c704a13aef1af273c045654c80706f9b170f9ddb28745544d",
+    "m202-isolated-pg11.log": "9051931b0f04a71acf0bdf32c38cca161e3db3cec7229ee23c0e9d72c31f22ce",
+    "m202-isolated-pg12.log": "d2cfd23c93fd21ae6a4f110f8fcacc31cb06aeebda7cb165011000354cdd4ecf",
+    "m202-isolated-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m202-isolated-types-final.log": "29175f12b3d66222dbac8814c2952e357a36620dbafc49ab58a842d527837860"
+  },
+  "remaining": [
+    "真实 KVM 文件和记忆隔离、网络边界、单写者、超限终止、停机证明、磁盘清理及故障恢复按原标准集中验收。",
+    "实际 Linux 服务、安装版、真实模型、三类比较和 180 Trial 未在本轮执行。"
+  ]
+}

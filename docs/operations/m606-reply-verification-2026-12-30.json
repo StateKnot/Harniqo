@@ -1,0 +1,99 @@
+{
+  "date_utc": "2026-12-30",
+  "source": "42640a6778f6bf1e75f51f536d7348e787c2e289",
+  "tasks": {
+    "M6-05": "IMPLEMENTED",
+    "M6-06": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS",
+    "M8-02": "TODO"
+  },
+  "qualification_passed": false,
+  "scope": "Compare and drill down into completed replies. Bind the selected trial, attempt and exact UTF-8 output to each available grading archive. Reading does not change scores or submit work.",
+  "local": {
+    "platform": "macOS arm64, Node 24.22.1",
+    "types": [
+      "control plane",
+      "desktop main",
+      "desktop renderer",
+      "desktop tests"
+    ],
+    "before": "With an otherwise valid primary archive, adding a trailing newline to the graded text still returned the unmodified reply as a successful trial read. The UI also lacked a binding indicator.",
+    "after": {
+      "desktop": {
+        "passed": 252,
+        "failed": 0,
+        "skipped": 0
+      },
+      "workbench": [
+        "Original reply accepted",
+        "Trailing newline mismatch rejected",
+        "Corrupt archive, service outage and access denial rejected"
+      ],
+      "renderer": "Isolated Electron UI with synthetic trial results. Both views identify matched primary output, supplementary judge status is separate, pending grades show no check, a judge mismatch hides only its column's text, and revocation clears the comparison."
+    }
+  },
+  "installed": {
+    "job": "https://github.com/StateKnot/Harniqo/actions/runs/52837881980/job/163563727525",
+    "workflow": "desktop.yml / workflow_dispatch / ubuntu_mixed",
+    "platform": "Ubuntu 24.04 x64, temporary runner, test-signed DEB under Xvfb, test OIDC",
+    "artifact": {
+      "id": 18276713235,
+      "name": "desktop-linux-x64-42640a6778f6bf1e75f51f536d7348e787c2e289",
+      "digest": "sha256:3aaae39adf4dbd904fae7630937145528383d1447a5cb4e9ea314e5c5949f770",
+      "created_at": "2026-12-30T21:01:15Z"
+    },
+    "receipt": {
+      "revision": "42640a6778f6bf1e75f51f536d7348e787c2e289",
+      "installerSha256": "84e509af75da97a0a670530e9973c09a734007ff645abc77d4a016d9440e3c1e",
+      "asarSha256": "e3c97bf9b3633d72a1c204ccb072e816537873d44c1d12cde3c85bf5ded928f8",
+      "phases": [
+        "save",
+        "shortage",
+        "start",
+        "read"
+      ],
+      "commands": 1,
+      "archives": 2,
+      "archiveReadsPerGrade": 3,
+      "recovery": {
+        "connector": "plugin-langgraph",
+        "states": [
+          "unknown",
+          "completed"
+        ],
+        "sameTurn": true,
+        "modelRequests": 1
+      },
+      "programs": [
+        "openclaw",
+        "plugin-langgraph"
+      ],
+      "model": "scripted-local",
+      "matched": [
+        1,
+        1
+      ],
+      "passed": [
+        false,
+        true
+      ],
+      "compared": true
+    },
+    "assertions": [
+      "OpenClaw returned 24 (0 points), LangGraph returned 25 (1 point) using a controlled loopback model.",
+      "The comparison and each trial detail display a matching primary archive regardless of score. Manual evidence review confirms the run, attempt, grade and reply digest.",
+      "One execution request, two distinct grades. Three reads per grade across the two reply views and manual evidence review."
+    ]
+  },
+  "site": {
+    "changed": false,
+    "reason": "LAN SSH and HTTP discovery timed out. Forwarded SSH closed before login on a longer attempt."
+  },
+  "prior": "m401-installed-plugins-2026-12-30.json",
+  "new_live_model_turns": 0,
+  "remaining": [
+    "Designated site, live model and independent VM grading, including an actual supplementary judge.",
+    "Recheck all available providers. Tencent authentication and OAO model setup remain deferred.",
+    "180-Trial capacity, reliability experiment and signed cross-platform release acceptance."
+  ]
+}

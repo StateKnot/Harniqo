@@ -1,0 +1,138 @@
+{
+  "date_utc": "2026-12-28",
+  "recorded_utc": "18:13",
+  "tasks": [
+    "M1-06",
+    "M1-01",
+    "M1-03",
+    "M6-01"
+  ],
+  "cases": [
+    "AC-04",
+    "AC-25"
+  ],
+  "phase": "集中验收",
+  "qualification_passed": false,
+  "parent_status": "IMPLEMENTED",
+  "source": "ed9ae63f34e4cee62beb86e41729d72cc2f977a9",
+  "ci_checkout": "96107082d83ee110674d8c6aba1c200e653433fd",
+  "same_tree": "ba45d8383caaaea436fc84f35cba0e7d9e07c350",
+  "source_input_hash": "f147eeefdac52a4662847d77cb431c8e62130fc4b1202e0901528ba549b1f224",
+  "prior": "m106-ubuntu-lookup-2026-12-28.json",
+  "workflow": "https://github.com/StateKnot/Harniqo/actions/runs/52354009445",
+  "ubuntu_job": "https://github.com/StateKnot/Harniqo/actions/runs/52354009445/job/161928674080",
+  "ubuntu": {
+    "task": "M1-01",
+    "source": "96107082d83ee110674d8c6aba1c200e653433fd",
+    "version": "0.1.0-1",
+    "installerSha256": "ea49d7357f5b46665a706046efbcd4baefcf627c4d819fb0ce18825bf023d371",
+    "asarSha256": "9449c256fea377bd4e9b1fc3b9c0cb5a7ec88e9a14a2693feb9740f827c856b5",
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true,
+    "external": {
+      "phase": "dataset",
+      "revision": "96107082d83ee110674d8c6aba1c200e653433fd",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2
+    },
+    "submissions": {
+      "restart": [
+        {
+          "phase": "submit",
+          "revision": "96107082d83ee110674d8c6aba1c200e653433fd",
+          "posts": 1,
+          "lookups": 0,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        },
+        {
+          "phase": "recover",
+          "revision": "96107082d83ee110674d8c6aba1c200e653433fd",
+          "posts": 1,
+          "lookups": 1,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "limited": [
+        {
+          "phase": "live",
+          "revision": "96107082d83ee110674d8c6aba1c200e653433fd",
+          "posts": 1,
+          "lookups": 2,
+          "commands": 1,
+          "runs": 1,
+          "events": 1,
+          "jobs": 1,
+          "holds": 1
+        }
+      ],
+      "incompatible": [
+        {
+          "phase": "version",
+          "revision": "96107082d83ee110674d8c6aba1c200e653433fd",
+          "posts": 0,
+          "lookups": 0,
+          "commands": 0,
+          "runs": 0,
+          "events": 0,
+          "jobs": 0,
+          "holds": 0
+        }
+      ]
+    },
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false
+  },
+  "private_log_sha256": {
+    "native-arm64/161928674080.private.log": "cea2fa701d9f13398c9d74ce0f1890cc960f9522790213b6bb7fb30173e96fea",
+    "native-arm64/161928674613.summary": "da725bad54c1d8ba0df138a6bf49c392e5f9d9cdd639a4b2476f7834a9624e21",
+    "native-arm64/161928674727.summary": "1dbc292867c76e75620fc713a408909e736d2d2c870789e43596cf8a3b549558"
+  },
+  "mac_arm64": {
+    "scope": "macos-arm64-user-bundle-install",
+    "osVersion": "26.7.3",
+    "osBuild": "25G342",
+    "source": "96107082d83ee110674d8c6aba1c200e653433fd",
+    "asar": "6612ac48c9545a6392ac8af1e0082e17d8fc25182429c75a3e3bf27d4dcee971",
+    "signing": "ad-hoc-local",
+    "rendered": true,
+    "sandbox": true
+  },
+  "checks": [
+    "核对 PR 检出版本与开发分支的 Git 树相同。沿用上次相同的 150 个桌面输入，三份新构建的输入摘要一致。安装包各自绑定检出的提交。",
+    "Ubuntu 24.04 amd64 测试签名安装与卸载通过。自有身份在 HTTP 和 HTTPS 发现后登录，退出本机。外部 OIDC 登录后发布两个任务集版本，重新查看 v1，未创建实验。",
+    "三个临时项目分别验断连重开、限流恢复和最低版本改变。核对查询次数、命令、Run、事件、作业和预留。无模型和执行器，检查到控制面受理。",
+    "macOS 26 arm64 托管作业 161928674727 测试 234 项通过，临时签名工程包安装、渲染和沙箱检查通过。Windows Server 2025 作业 161928674613 打包启动通过，测试 232 项通过、2 项跳过。兼容作业 161928665451 通过。"
+  ],
+  "queue_followup": {
+    "completed_utc": "2026-12-28T18:19:35Z",
+    "intel_job": "https://github.com/StateKnot/Harniqo/actions/runs/52354009445/job/161928674643",
+    "contract_job": "https://github.com/StateKnot/Harniqo/actions/runs/52354009409/job/161928672685",
+    "result": "两项均取消。GitHub 提示未能分配托管运行器，均为零步骤。此提交合计 9 项通过、2 项取消、1 项跳过。"
+  },
+  "limits": [
+    "原 Ubuntu 空回执故障未复现，原因未定位。受控终端能看到失败状态，托管作业日志没有显示新增的子进程就绪提示，未验证托管环境的失败行号输出。未降低时限，未增加重试。",
+    "截至记录时间，当前提交的 Intel Mac 与 macOS 15 契约作业尚在排队，手动 MSIX 跳过。保留先前同一桌面输入的 Intel Mac 工程版结果。无 Windows 11、正式签名、实站切换或真实模型验收。"
+  ]
+}

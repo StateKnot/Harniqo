@@ -1,0 +1,32 @@
+{
+  "task": "M7-04 / M7-08",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "d347de1d1e89d396e023832080b8a73f582b2fc5",
+  "parent_status": {
+    "M7-04": "IMPLEMENTED",
+    "M7-08": "TODO"
+  },
+  "coverage": [
+    "AC-14",
+    "AC-24"
+  ],
+  "environment": "macOS arm64, Python 3.12.13. Temporary directories, real file publication and fleet rendering. Controlled database, edge and service manager responses.",
+  "regression": "After publishing the immutable SaaS halt handoff and losing the progress checkpoint, the next invocation could drain an organization.",
+  "checks": [
+    "Reproduced with an interrupted progress write. A matching handoff now prevents mutations, exposes the halted state in status and permits an explicit halt to republish progress.",
+    "Six SaaS tests passed including a lost acknowledgement after admission reopened, an interrupted halt, a conflicting handoff, and isolation of the next organization.",
+    "Private cutover: the focused lost resume acknowledgement test passed. An already reopened site was not stopped.",
+    "Combined source inventory passed for this revision. Distribution approval remains false."
+  ],
+  "limits": [
+    "No change to a running service. Live dual-site rollout, independent restore, VM reconciliation and recovery time objectives remain open."
+  ],
+  "private_log_sha256": {
+    "m704-handoff-red.log": "db2299c1f4a2319d5f7eeafbedb46fbd37ff4b8a5006f093a346ee7b771d9c25",
+    "m704-handoff-fixed.log": "d6584ec944daa74d64e66ee8052e0d31bd85ee5472540d4f480ce67bc27baadc",
+    "m704-handoff-promote.log": "fc96071dcb80ed46bfa5118fdc0892b9bb564a45ceffae27e1bc24e829173d21",
+    "m704-private-resume.log": "1c17bfb8cbfadabb02d80d2f7e9b3b3fb6dd1745d2f1f6faf9d281ed60a02938",
+    "m704-handoff-source.log": "ac906f0730cb9e1f9a18ce30daaa6f9dfbe4cf2785cc87690a85618d2daf7cd7"
+  }
+}

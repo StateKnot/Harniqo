@@ -1,0 +1,61 @@
+{
+  "task": "M2-06",
+  "case": "AC-06",
+  "date": "2026-12-24",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "4f2375ff23022ceee8519857879ef89a3a8af15e",
+  "environment": "macOS 26.6.2 arm64, Electron 45.2.1, Node 24.22.1, TypeScript 6.0.3",
+  "scope": "Hidden Electron renderer with controlled IPC, 161 history rows. Separate desktop main-process tests with synthetic event streams.",
+  "reproductions": [
+    {
+      "failure": "Manual retry discarded a successful page away from the scrolling threshold.",
+      "log_sha256": "cada632dbc203cebf1ea3f40627a2fd69553446d8c5167e6e10bafac34237ea9"
+    },
+    {
+      "failure": "Refresh saw completion while a stalled reader still blocked the next command.",
+      "log_sha256": "767af540591d260971680627f3a13000d7d380773eef9443ce5d70150d5a263d"
+    }
+  ],
+  "checks": [
+    {
+      "command": "node scripts/test-configuration-editor.mjs",
+      "cwd": "apps/desktop",
+      "result": "PASS",
+      "log_sha256": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+      "observations": [
+        "Button retries in both directions, keyboard focus and scrolling retry keep the requested cursors.",
+        "The existing reader is released. Exactly one fresh read restores the selected reply. The draft survives, submission waits for detail and no command is replayed.",
+        "Another refresh keeps the result. Access revocation clears history and detail."
+      ]
+    },
+    {
+      "command": "tsc -p tsconfig.test.json && node --test .test-build/tests/run-follow.test.js",
+      "cwd": "apps/desktop",
+      "passed": 23,
+      "failed": 0,
+      "log_sha256": "7e4a0fbaca6ad6128f93c825ff809fd5a79a8ae86ddfb27af053c434f6661978"
+    },
+    {
+      "command": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json && tsc -p tsconfig.test.json --noEmit",
+      "cwd": "apps/desktop",
+      "result": "PASS",
+      "log_sha256": "b89f49d104c5bf4d382b90d3f3b0af08e512e7d935cf90f33d20eee486b04c4d"
+    }
+  ],
+  "intermediate": [
+    {
+      "issue": "The test inspected the previous list before React replaced it. Wait for the new list before simulating access revocation.",
+      "log_sha256": "521485ad052d210e9bef1ae140853c03269c1080a3befa8def754fa5fac64026"
+    },
+    {
+      "issue": "pnpm attempted dependency installation before type checking. Used the existing compiler directly for the same three checks.",
+      "log_sha256": "741b1eaf67b66d027adbd484bfebc6db01e17d18241ded7484d7f0975ba72697"
+    }
+  ],
+  "remaining": [
+    "Installed client and live API interruption, restart and reauthentication with real Harness execution",
+    "Cursor expiry and event retention, real permissions and approval recovery, memory limits under load"
+  ]
+}

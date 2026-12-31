@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-28",
+  "task": "M5-03",
+  "related_tasks": [
+    "M5-04",
+    "M4-07",
+    "M2-03",
+    "M3-04"
+  ],
+  "cases": [
+    "AC-05",
+    "AC-15",
+    "AC-17",
+    "AC-22"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "402e8e1eb3a39f4c4a84fd6f2c8836a34de32155",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "regressions": [
+    {
+      "scope": "macOS arm64 Electron 隔离窗口，开发构建，内置工作台数据",
+      "before": "运行时上报的路由名称被标成实测模型，缺失时只显示计划。新增断言在旧版失败。",
+      "after": "计划与上报分栏标注，断线前后分别验证缺失、不同、相同三类。模型组不等于实际执行证明。控制面、桌面渲染和测试类型检查通过。",
+      "other_failure": "重跑曾在移除附件时失败。测试把前一次重名提醒当作本次移除失败，提前点击了禁用的按钮。改为等拒绝文案及按钮恢复后再点击。完整窗口回归通过。",
+      "test_file_sha256": "9a12a9b3e44a3d2c3a8e385f48cad27b94183b006230c01abd333beabf488229",
+      "private_sha256": {
+        "red": "8d0c10f9d52e6a9eb94d39fd5fe61274f7b9f37055e8b6ea7d8083ed794a48dc",
+        "premature_retry": "41b942244d335d1b929da59df89dde6cd1079fea442c82cb6a76f90008ccae4f",
+        "passed": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5"
+      }
+    },
+    {
+      "scope": "指定 Ubuntu amd64 服务器，独立 PostgreSQL 17 与 HTTPS 工作台集成套件。使用受控记录及真实项目授权查询。",
+      "before": "首次基线没有应用新增用例，已排除该结果。核对复现文件摘要后确认旧版在 model without token counts 处返回空值。",
+      "after": "137 迁移后未上报、无计数时保留名称、晚到计数、冲突与只剩一个名称均按预期。成员查询一致。无计数时不补零，冲突时模型估算未知，环境费用保留。未核对实际账单。",
+      "migration_sha256": "eb98b7ce894b44f2ea7f1d6af960ca71ff351036634c16232fcfdc085b4d2efd",
+      "private_sha256": {
+        "red": "d34e0c8844e7f4fdbcd2002964fad4d44f078b60bc8ee0ebdd3e1d08b4738439",
+        "passed": "c6c20cd2f520a79e9197fffa7b1c3b5f7553196cc3168327d698ae4f81e1bfba"
+      }
+    }
+  ],
+  "native": {
+    "scope": "同一指定服务器，独立项目、测试清单、HTTPS 工作台与三套原生容器，使用受控模型流。成员通过用量接口查询并与按运行汇总的数据库结果核对。",
+    "requested": "qwen3.8-flash",
+    "each": {
+      "states": [
+        "succeeded",
+        "failed"
+      ],
+      "events": [
+        8,
+        6
+      ],
+      "contiguous": true,
+      "attempts": [
+        1,
+        1
+      ],
+      "matched_requests": [
+        1,
+        1
+      ],
+      "denied_http": [
+        403,
+        403
+      ],
+      "mismatch": "model_mismatch",
+      "mismatch_output_exposed": false,
+      "failed_turn_model": null,
+      "failed_turn_counts": null
+    },
+    "first_turn": {
+      "hermes": {
+        "source": "hermes_admission_usage",
+        "has_counts": true,
+        "has_reported_model": false,
+        "writer_matches": false
+      },
+      "openclaw": {
+        "source": "openclaw_history_usage",
+        "has_counts": true,
+        "has_reported_model": true,
+        "writer_matches": true
+      },
+      "opencode": {
+        "source": "opencode_message_usage",
+        "has_counts": true,
+        "has_reported_model": true,
+        "writer_matches": true
+      }
+    },
+    "private_sha256": {
+      "driver": "aa052e8bd37cda1ea44c6c8813b3d346d616642151e26fb94ca79db5ac03fa5b",
+      "setup": "f1eed89ad69b64de9f9d6143430e2ced56b6ac86e8e0c07e263d2eaa1aea677b",
+      "runs": "5d5e05a5840ee396f628e248d68d0e9003252702e075a28f8fd62e8a45c4400a",
+      "store": "c34c4714cf71ccd01a35f209f32cbd292973acfb3f5b4fea3b57801959a4e2db",
+      "provider": "2b624124f52a25c8e5a071af6bd1290859c25c852b000d56d9b741cbc6e90500"
+    },
+    "cleaned": true
+  },
+  "limits": [
+    "Hermes 的执行回执未确认请求模型，用量也没有模型名。未用配置、工作区标记或网关组名补全。",
+    "本轮使用受控响应，不证明真实供应商模型。缺同版安装包、真实上游的逐次调用证据、正式发布矩阵和三类真实比较。未升级常驻环境。"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "task": "M2-01",
+  "code_commit": "d41888f724ab7bc7430e0c2bc597ad830346442c",
+  "status": "IMPLEMENTED; pending consolidated acceptance",
+  "user_flow": "Operations assigns a Linux Runner to a project, target and pool. An authenticated member sends a text instruction through the workbench. The Runner pulls it via mTLS with a lease, verifies the configured Hermes runtime, acknowledges actual native start and reports the confirmed terminal reply or cancellation.",
+  "environment": "Development on macOS arm64, Node 24.22.1, OpenSSL and disposable PostgreSQL 17.11. The combined flow exercised real platform/Supervisor/connector processes or modules over loopback. The native Hermes response and host stop were controlled; no real model invocation or deployment to the designated server.",
+  "checks": [
+    {
+      "scope": "Normal workbench HTTPS/JWT submission backed by PostgreSQL 17.11. The real Supervisor enrolled, reported live target identity, claimed a scoped instruction and used the actual mTLS connector. Native Hermes and host writer proof were controlled. The original reply was read back from the desktop event interface and Run snapshot. A second Run stayed nonterminal after cancellation until the controlled host released its writer-exit proof. Revocation blocked further claims/New Runs and history remained readable. Includes scoped claim races, terminal replay and lease recovery.",
+      "private_log": "m201-supervisor-http/route-cancellation.log",
+      "sha256": "8c088bc4b7c4452411cf4093852a3644cc8e7d6a72dbcf9228b29273ebff076d"
+    },
+    {
+      "scope": "Real OpenSSL PKCS#10 signing and Runner leaf rotation, mTLS HTTP, real database roles, enrollment receipt replay, rejection after incompatible handshake, operator-only revocation and old credential denial.",
+      "private_log": "m201-runner/store-api-first.log",
+      "sha256": "b0b06ec81acaafa90e4a098d5b37edd3905d483dfd3b5ec4a32493d99d9e79b1"
+    },
+    {
+      "scope": "Real PostgreSQL registration roles and transaction locking. Covers crossed scopes, duplicate or expired tickets, committed rotations, capacity bounds and races with revocation. Signed leaf data controlled in this store suite.",
+      "private_log": "m201-runner-store/store-initial.log",
+      "sha256": "2fc87aee867edd71a68a5bac22fa9c087ae6aac89042c874869615948300ead0"
+    },
+    {
+      "scope": "Supervisor with real local files, SQLite key/CSR recovery across reopen, single supervisor ownership, interrupted native start recovery and writer proof. Payload limit and representability checks on terminal results.",
+      "private_log": "m201-supervisor/supervisor.log",
+      "sha256": "d7313523d4a65812b0dc9332216ed8f1769491a4b8400b48ebaab05fa4a1d28f"
+    },
+    {
+      "scope": "Disposable database using normal production bootstrap and migration replay, restricted enrollment ticket file, operator CLI revocation, actual Runner API process startup and shutdown, server-authenticated TLS and rejection of a missing client identity.",
+      "private_log": "m201-runner/bootstrap-api.log",
+      "sha256": "703e4c68897f276d3bd1613d278c473aac11d062f90d34b631cdb4855998efa1"
+    },
+    {
+      "scope": "Canonical draft2020-12 schemas, OpenAPI 3.1, 215 positive/negative fixtures and 15 lifecycle checks.",
+      "private_log": "m201-runner/contracts.json",
+      "sha256": "0e131fbf4f5575b897d65adf7820e2b0b940d685077cc731987e843b28416e55"
+    },
+    {
+      "scope": "Control-plane TypeScript compilation including the Runner API, persistence, dispatch and integration files.",
+      "private_log": "m201-runner/control-types.log",
+      "sha256": "8366207267355d3e3d5bf3bf6e8c94c5f93f6078c34f08973fa2b38cdda6cc92"
+    }
+  ],
+  "remaining_implementation_in_related_tasks": [
+    "M2-02 workspace VM backend, guest boundary, selective network access and per-resource physical enforcement. The dedicated Hermes connector is required by this release of the Supervisor.",
+    "M2-06 live remote incremental events, M2-07 file-bearing assignments and artifact transfer, and M2-08 metered usage on this Runner transport. The implemented user flow handles text instructions, terminal replies and cancellation."
+  ],
+  "consolidated_acceptance": [
+    "Actual installation on the designated Linux server and installed desktop, runtime enrollment, live model instructions and certificate rotation across service restarts.",
+    "AC-14 and related cases under production load, partitions, credential expiry/revocation, active Run and host restarts. Verify separation of Runner credentials from the real guest when M2-02 is installed."
+  ]
+}

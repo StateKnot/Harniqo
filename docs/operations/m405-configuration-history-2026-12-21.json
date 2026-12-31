@@ -1,0 +1,22 @@
+{
+  "task": "M4-05",
+  "source": "4444b82e62ffef5d70c912517535b4b77093d875",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "部署管理员在配置中心查看发布人、时间、不可变快照和相对当前配置的差异，确认后永久弃用本部署被替换的组合。当前发布与草稿受保护。模板重新同步保留弃用记录，旧运行、执行绑定与其他部署不变。",
+  "checks": [
+    "macOS arm64 本机控制面和桌面类型检查、364 个契约样例、8 项项目部署测试、Electron 界面回归及 PostgreSQL 17 受控 HTTPS 集成通过。",
+    "受控接口覆盖越权、跨部署游标、保护当前版本、并发同键重试、模板重新同步与快照核对。界面使用模拟 API，覆盖差异、取消与确认弃用。真实模型调用为零。"
+  ],
+  "private_report_sha256": {
+    "m405-history-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m405-history-desktop.log": "6ca40a83935e155dabaa25450f1b73530d5746b9105e256ccc92d6c4761d54dd",
+    "m405-history-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177",
+    "m405-history-contract-c.json": "cf89fb1c5c4db7bbc16787e7e31c1e7b8860f08ce2de4dbb21ff69af3068e939",
+    "m201-supervisor-http/route-m405-history-b.json": "aa00c404da54e3ef555855b8a4a10c0ea163ff0e211d63d293063fa6f9d3f979"
+  },
+  "remaining": [
+    "继续开发模型连通性与发布前验证、版本化技能、MCP、工具、审批和记忆，落实授权范围、依赖和运行时挂载。",
+    "集中验收在指定环境升级至 063 或更新迁移，核对安装版多角色权限、真实执行中切换版本、旧 Run 的配置及弃用后恢复。"
+  ]
+}

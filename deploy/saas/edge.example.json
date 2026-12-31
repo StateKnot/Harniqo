@@ -1,0 +1,48 @@
+{
+  "httpPort": 10050,
+  "httpsPort": 10051,
+  "organizations": [
+    {
+      "organizationId": "319eb84c-519f-4cbb-a056-782b90a1f0a0",
+      "host": "alpha.example.invalid",
+      "apiName": "alpha.internal.invalid",
+      "replicas": [
+        {
+          "address": "10.20.1.5",
+          "port": 10051,
+          "failureDomain": "west"
+        },
+        {
+          "address": "10.20.2.5",
+          "port": 10051,
+          "failureDomain": "east"
+        }
+      ],
+      "requestsPerSecond": 120,
+      "ipRequestsPerSecond": 40,
+      "connections": 500,
+      "ipConnections": 100
+    },
+    {
+      "organizationId": "319eb84c-519f-4cbb-a056-782b90a1f0a1",
+      "host": "beta.example.invalid",
+      "apiName": "beta.internal.invalid",
+      "replicas": [
+        {
+          "address": "10.20.1.6",
+          "port": 10051,
+          "failureDomain": "west"
+        },
+        {
+          "address": "10.20.2.6",
+          "port": 10051,
+          "failureDomain": "east"
+        }
+      ],
+      "requestsPerSecond": 120,
+      "ipRequestsPerSecond": 40,
+      "connections": 500,
+      "ipConnections": 100
+    }
+  ]
+}

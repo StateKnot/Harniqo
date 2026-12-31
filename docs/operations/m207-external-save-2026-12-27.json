@@ -1,0 +1,47 @@
+{
+  "task": "M2-07",
+  "related_tasks": [
+    "M1-03",
+    "M3-05"
+  ],
+  "cases": [
+    "AC-02",
+    "AC-11",
+    "AC-31"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "source": "6af3a588432d0c9edfe0eae60fd96c9510bf6a77",
+  "base": "07ffa739a059e09c62fbad4c28b8be1f2184232f",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, isolated Chrome, Keycloak 26.8.2 external realm, PostgreSQL 17.11, pinned SeaweedFS linux/amd64 via Docker. Loopback HTTP discovery, HTTPS workbench, signed S3 requests via a pausing loopback proxy.",
+  "command": "bash deploy/identity/qualify-session.sh --external-files",
+  "result": "passed",
+  "log_sha256": "49758eddc4d69a8ebb851ad8ec5f3c4ba5e96703fff80eaeba7991692e347a0c",
+  "input": {
+    "bytes": 753664,
+    "source_modified_after_selection": true,
+    "distinct_runs": 1,
+    "snapshot_sha256_verified": true,
+    "first_save_byte_identical": true
+  },
+  "withdrawal": {
+    "trigger": "Disable external identity in PostgreSQL while the renewed token remains valid. Times from start of update. In-flight bytes may arrive until recheck.",
+    "initial_staged_bytes": 4096,
+    "storage_connection_closed_ms": 884,
+    "desktop_access_denied_ms": 892,
+    "subscription_closed_upper_bound_ms": 1356,
+    "limit_ms": 5000,
+    "range": "bytes=12288-",
+    "if_range": "quoted snapshot SHA-256",
+    "resume_status": 403,
+    "new_get_status": 403,
+    "storage_body_reads_including_interrupted": 1,
+    "existing_destination_preserved": true,
+    "staging_removed": true
+  },
+  "remaining": [
+    "Real installed clients and system file dialogs, production isolation and storage on designated server. No Worker or model started. Accepted input only. Artifact revocation and successful Range replay have separate evidence."
+  ]
+}

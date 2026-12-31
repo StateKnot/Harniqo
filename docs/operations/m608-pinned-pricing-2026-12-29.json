@@ -1,0 +1,103 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M4-07",
+    "M6-08",
+    "M6-06"
+  ],
+  "cases": [
+    "AC-15 局部",
+    "AC-21 局部",
+    "AC-22 局部"
+  ],
+  "source": "03f70a5d40949ff96edc0ec4bf10711ff141c1ad",
+  "adapters": "00ef595982a2400db0835f16ebd5088e7ef37f52",
+  "native_price_run": "e2a6ffb356e95d6795574853b7acd577e2209268",
+  "qualification_passed": false,
+  "phase": "集中验收。预绑定候选用量拆分和版本化费用预估。",
+  "previous": "m606-installed-orders-2026-12-29.json",
+  "before": [
+    "前一安装版真实实验三个候选都有总量，只有 Hermes 有分项。固定原生服务均返回分项，两个旧适配器只保留总量。两项回归先复现 39 输入、11 输出丢失。",
+    "预绑定配置已固定，但普通价卡发布因没有已发布配置版本被拒绝，未派发实验。"
+  ],
+  "fixes": [
+    "逐个助手步骤核对正整数分项与总量，含工具步骤。分项缺失、缓存或单独推理用量不明确时只保留可信总量。",
+    "新增显式 publish-pinned 和 withdraw-pinned，核对组织、项目、部署、版本及根会话。迁移 140 保留已发布配置的外键约束，按根会话确定价卡并在准入时保存价格快照。"
+  ],
+  "native": [
+    "指定 Ubuntu x86_64。隔离网络内运行 OpenClaw 2026.10.8 与 OpenCode 1.19.5，使用受控模型响应。",
+    "两种服务均通过单轮 23 输入 / 4 输出和两步 46 输入 / 8 输出断言，覆盖续聊、重启恢复和文件审批。",
+    "隔离源码目录首次应用补丁时被父仓库跳过，已排除那次结果。重新核对两个适配器和两项脚本的完整文件摘要后复验通过。"
+  ],
+  "pricing": {
+    "environment_estimate": "0.042618",
+    "model_estimate": "0.001203",
+    "rows": [
+      {
+        "environment_estimate": "0.014758",
+        "environment_ms": 14758,
+        "harness": "hermes",
+        "input_per_million": "2",
+        "input_tokens": 100,
+        "model_estimate": "0.000225",
+        "output_per_million": "5",
+        "output_tokens": 5,
+        "total_tokens": 105
+      },
+      {
+        "environment_estimate": "0.021203",
+        "environment_ms": 21203,
+        "harness": "openclaw",
+        "input_per_million": "3",
+        "input_tokens": 120,
+        "model_estimate": "0.000402",
+        "output_per_million": "6",
+        "output_tokens": 7,
+        "total_tokens": 127
+      },
+      {
+        "environment_estimate": "0.006657",
+        "environment_ms": 6657,
+        "harness": "opencode",
+        "input_per_million": "4",
+        "input_tokens": 130,
+        "model_estimate": "0.000576",
+        "output_per_million": "7",
+        "output_tokens": 8,
+        "total_tokens": 138
+      }
+    ],
+    "currency": "CNY",
+    "environment_per_second": "0.001",
+    "amount_settled": null,
+    "scope": "测试价卡，受控流式响应，真实原生服务与工作台。未调用付费模型，未产生供应商发票。"
+  },
+  "checks": [
+    "macOS arm64，Node 24.22.1。类型检查、发布指纹检查和 102 项相关测试通过。",
+    "Ubuntu 临时项目发布三份独立测试价卡。通过工作台 API 连续提交相同启动键，1 个实验、3 个 Trial、3 个原生 Attempt。逐项复算用量、预估和版本，实验报告与用量 API 一致。",
+    "三张价卡各撤销并回放一次。合计六条版本记录，原三个运行的快照逐字节一致。已回收临时站点及数据库。",
+    "临时 PostgreSQL 上的 HTTPS 工作台回归通过。更新原来假定所有预绑定候选都未定价的断言。核对项目与候选隔离、预览按 60 项计划逐候选估价、旧版本冲突、撤销、已发布配置、历史快照及延迟结算。"
+  ],
+  "limits": [
+    "仅工程验收分支。未升级常驻环境、修改真实价格或追溯补价。未核验原有生产库升级。",
+    "本轮计价实验使用受控模型，不做评分复验。并未实测付费上游每个步骤都提供完整输入输出。历史未定价实验仍为未知。",
+    "预览候选未升级为正式候选。正式矩阵、独立的真实服务模型核验、实际账单、180 项基线和故障样本仍待验。"
+  ],
+  "private_evidence_sha256": {
+    "cards.json": "463928925702b90465f2bbb58520fad14e830665d7d07f4ba55b3f3d5888d427",
+    "counts.tsv": "546bf147ca49b5da98c7f45d15842a952be8408f0c0ff89dc38dd85badac97db",
+    "jobs.tsv": "e1b1682e5c1eafb0de4dea3a3ee9e01594c56a70c1894add4e0024c23cf159d2",
+    "meter.tsv": "b6eb36dd83910b1f6f675ac93de9e9324f3477b337c00103d4db89572263560a",
+    "pending-report.json": "34fa80a0621a1f3190a260f041d2c863f64cdcc6862d1f569c8595c91fddfa67",
+    "pending-usage.json": "c040b080fabb267b2a664bff8badaa154d91176b60aced38c0772e122ba3f858",
+    "plan.json": "e59e960761c9c5ee91653dd11b46b30ab8071a70a9490cb30843332c5e9474c4",
+    "red_local": "3f041edbc00a30d4b229cc2de60a8a0f20fcbdd35a73f4a5c978eca34f17cbf6",
+    "mac_suite": "c67281995c0b2d282459c9affbae08ccfd8cc27381c8935c785a59cdc291597c",
+    "openclaw_log": "c392b4244aae470ed546159d361ca68ab544d1e481fd811f81327cf8b9c72cb1",
+    "opencode_log": "1c497be9a1623ebd87433a5a1608187d51c05e06b2c8427816e817e417a53c42",
+    "legacy_publication": "c3c1b5ca96748d07dae5a1b1051d7e511956c8c26073a5efbc64a674e664bdb6",
+    "withdrawal": "6ba4ab70f04a626c44187a2f0ddcb1d6760248a7af4e69799c2b2fd6f356a019",
+    "first_routes": "9c09fff5c5c921e665bc0510c5e137c65ca487c0f06ccebcf1acf2a28d7075f1",
+    "final_routes": "4c7d57a5c7e0a39b43b90116f18e74d526b63005481ba43ffbbfc24b54b88b2c"
+  }
+}

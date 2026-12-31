@@ -1,0 +1,37 @@
+{
+  "task": "M1-04",
+  "cases": [
+    "AC-02",
+    "AC-03"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "source": "03f36512ac7780b321d567a6b7745f443fee1777",
+  "tree": "e7dcdc6a232f8a6ea823dc58826437ae6305df28",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, hidden Electron with controlled interface. Separate in-process Fastify team API with fixture principals, PostgreSQL 17.11 on a private socket relay to a disposable loopback container.",
+  "failures": [
+    "The collapsed panel retained the member list and did not recheck when reopened. A 403 on refresh left the old directory eligible for a change request in the desktop main process. The controlled transport accepted this request. No evidence of an unauthorized write to a real site.",
+    "The first panel fix reloaded on nested audit toggle. Restricted the toggle handler to the team panel. Initial test-only Promise helper exceeded desktop target, replaced with an explicit gate. Loopback-dependent MCP regression failed in sandbox and passed with loopback access."
+  ],
+  "checks": [
+    "Renderer and test TypeScript checks passed. 49 desktop workbench and project regressions passed. After a denial or out-of-order response there were zero confirmations and zero writes. Navigation labels remain independent.",
+    "Electron: closing removes roster and unsaved membership form, reopening after denial exposes no member identifiers or management controls. Refresh after permission restoration allows an invitation. Nested audit and viewer downgrade checks passed.",
+    "The team route test initially skipped without its database socket. With the isolated database it ran without skips. Revoked project member lost access to audit, cancellation, stop, events, artifact and inputs. Task lists no longer returned the shared task."
+  ],
+  "private_log_sha256": {
+    "red": "d41651559185315c82a4c5003137487e2d77775ead3510735c7573ffb27fcbc5",
+    "repro": "e1a7d486cf172cebd8eb5f750894d3b0ca17efd30dd0db6b1d8def354e3b4e88",
+    "ui-red": "069eff6e14cf812e4ae10af11d71396164586bc1974a88a5292c040459048308",
+    "pass": "4585a2816c6d7424ee75744df1ff5b0332ec2cd12d7c15ddb6a1b3da5089012a",
+    "loopback": "00c1e466ffbdba78c22d5a7142cd8058b10dbf264e0214db42864f88b59b5304",
+    "ui-final": "be0b8e73db2e3f65f4a100932c8beae59d89134306a9d992520789a1a23f27b1",
+    "ui-guard": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "live-pg": "87520d743d2c802c8a4c91840b54c2b63e8091140dde8355003205f9c3e26c4f",
+    "source": "37abe1dd5fe221df4a5f8b61f32cd57f2e89f48a5704fedefb5b02816c2f196f"
+  },
+  "remaining": [
+    "Real identities across two organizations, installed clients, open live subscriptions, active download and resume timing, deployment to designated environment. No claim of immediate invalidation in an idle open panel."
+  ]
+}

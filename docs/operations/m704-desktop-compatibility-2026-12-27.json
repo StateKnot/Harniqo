@@ -1,0 +1,44 @@
+{
+  "task": "M7-04",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "e5d16d3b85a0499f4db85dda2fe26490f5309ed5",
+  "date": "2026-12-27",
+  "coverage": [
+    "AC-14 (desktop refusal only)"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, temporary Docker PostgreSQL 17.11, loopback HTTPS, test JWT.",
+  "historical_control": "500ca395bb2375c1a950b0e9db908dc336d5f76f",
+  "method": "Historical 0.1.0 control with an isolated test driver, unchanged production handlers. Current compiled DesktopWorkbench supplied 0.1.2 test metadata, not a packaged release. Discover and select project, list authorized deployments, read session capabilities, submit one command and match Run ID in history.",
+  "before": [
+    "Project filter rejected with 400 VALIDATION_FAILED, preventing command submission.",
+    "Generic version error omitted the minimum.",
+    "Overlapping handshake allowed one submission despite the raised minimum in the controlled race."
+  ],
+  "after": {
+    "step": "oldControlPlane",
+    "acceptedAndReadBack": true,
+    "stats": {
+      "filtered": 1,
+      "unfiltered": 1,
+      "submissions": 1
+    }
+  },
+  "checks": [
+    "Desktop main, renderer and test TypeScript checks. 98 tests passed including rejection, scope checks, and zero submissions in the race.",
+    "Hidden Electron renderer with test bridge verified project notice, version feedback and retained command draft. Vite chunk size warning above 500 kB."
+  ],
+  "limitations": [
+    "Old directory exposes at most 100 authorized deployments before project filtering.",
+    "No live Harness execution or model. Installed builds on all three systems, site rollout, drain and failed upgrade recovery with compatible state remain unverified by this run."
+  ],
+  "private_log_sha256": {
+    "old-control": "b91a262d3cac7accdf6dbf4cc4cc9524d6992f961ab498800efae8b5404a987c",
+    "client-red": "fc9b448513ffa96c4280e3e2f5865b49ece0b5a3342e4b753505795cc06f3f76",
+    "inflight-red": "2e4406d12506e8e07837bfd9b3fa32c62f4933473735bc6a8aceb4a7b833b011",
+    "old-final": "1120ef1cf40db6c6eb38721d1d34f14a48276d3569d5de24290d1a756419441b",
+    "regress": "54af1e488e5bc0a88f169556f30714dac49099bafe75179cdc3a4ef105bf188d",
+    "ui-final": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "notice-types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

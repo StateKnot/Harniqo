@@ -1,0 +1,61 @@
+{
+  "task": "M3-03",
+  "related": [
+    "M3-04"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "02583eebd8253b33d3c8050256684a74651e4d65",
+  "date": "2026-12-23",
+  "case": "AC-10 审批恢复、绑定及文件副作用，AC-06 桌面待办并发刷新",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64、Node 24.22.1、Python 3.12、Docker linux/amd64 PostgreSQL 17.11 临时数据库。HTTPS/JWT 合成身份、桌面业务进程、独立 API 和 Worker、mTLS 连接器、Hermes Adapter 及项目注册的文件工具。受控原生 HTTP 网关、对象存储及模型配置。",
+  "reproduced": [
+    "先让刷新请求停在待处理快照，再提交操作。原桌面审批在收到回执后仍会接受迟到的待审批列表。澄清在原回答尚未收到回执时可发出第二个请求。复现用受控传输，不代表服务端执行了两次。",
+    "首轮桌面全文件测试在沙箱内有 1 项 MCP 回调取消。开放测试进程的本机回环连接后同一构建 41 项通过。补充分时序回归后重新编译，43 项通过。"
+  ],
+  "checks": [
+    "提交期间拒绝同一待办的并发响应和等待快照。提交结束后按待办类型丢弃在此之前发起的轮询。覆盖提交中和收到回执后两种次序。澄清丢回执仍允许原键重试。控制面、桌面主进程和测试类型通过。",
+    "工作台中断实测。Worker 停止期间，两次 API 进程中断分别发生在等待决定和提交决定后。桌面业务进程读取首次待办、核对拒绝结果并批准第二次请求。首次拒绝通过并发 HTTPS 请求提交。原键回读相同回执，改变决定返回 409。",
+    "注册的 harniqo_write_output 在连接器封存的工作区内运行。第一次明确拒绝，输出目录为空。第二次同名改内容后原参数返回 410，Adapter 拒绝旧提示和过期允许。新批准仅一次，文件正文与目标 28 字节逐字节匹配。核对每个请求的待处理、决定、下发和接收审计、审批人及命令 ID。两次决定只启动一个原生任务。",
+    "同一临时数据库中通过事务保存点模拟过期、停止、撤权后再授权、改参、替换活动 Attempt、原生代次变化。未发出旧指令，回滚后继续原流程。实际文件工具与工作台的完整 HTTPS 集成复验通过。"
+  ],
+  "observations": [
+    {
+      "scope": "AC-10",
+      "tool": "harniqo_write_output",
+      "gateway": "controlled",
+      "deniedFiles": 0,
+      "stalePrompt": "conflict",
+      "expiredDecision": "invalid_input",
+      "staleResponse": 410,
+      "writtenBytes": 28,
+      "auditedDecisions": 2
+    },
+    {
+      "scope": "approval process recovery",
+      "apiKills": 2,
+      "pendingRestored": true,
+      "cursorResumed": true,
+      "decisionReplayed": true,
+      "desktopApprover": true,
+      "starts": 1,
+      "deliveries": [
+        "deny",
+        "allow"
+      ]
+    }
+  ],
+  "logs_sha256": {
+    "first": "0efdbf4cf5d5fb884ef25f107df2052d70fa34476ef369bf6350f5459e517175",
+    "race-red": "0fd497d3d2a753874ef8420dabae103f80c2d882e5e2dde0770fec1f76ba0700",
+    "race-fixed": "fa6ccaa227439ba5ec39b9f719488dbbccf76461f7e03144acc6ef1ac7598813",
+    "desktop": "4d7970b8e2e739c8cb28f73dd916ea4ac0e6f1e561e6281b8662caf0a12dae5a",
+    "workbench-final": "56806980ab63b8021f64fc5ada12ab73a9afc633438e39060d3f8651bbb7b15e",
+    "final": "4ecc84f769c9a13d5586c70b85a916dc52a898ea1a1ff7d6522ac12c7bde7950"
+  },
+  "limits": [
+    "网关和上游 Hermes 注册环境由测试程序提供，不包含真实模型、完整 Hermes 发行版或 VM。未模拟真实时间等待租约自然过期或创建第二台执行实例。",
+    "指定服务器尚未同步，本轮未覆盖三端安装版界面与真实身份、其他正式 Harness 和生产审计留存。父任务仍待验收。"
+  ]
+}

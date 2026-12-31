@@ -1,0 +1,27 @@
+{
+  "task": "M7-07",
+  "source": "9206133569c571c08d43351fbae522735ebcc405",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[任务和会话数据管理](../../apps/desktop/README.md#清理到期输入和产物)支持按类别确认移除到期文件、查看待回收和存储已确认数量。输入快照失效后禁止当成空输入重跑。检查共享、评分、执行和结算引用，按对象键重试，存储确认后释放容量。[自动清理](../../deploy/operations/README.md#到期文件清理)独立启用。",
+  "checks": [
+    "契约、控制面和桌面类型、临时 PostgreSQL 17 与 Fastify、文件回收、站点作业、导出、5 项桌面回归和隐藏 Electron 交互检查通过。",
+    "macOS arm64，Node 24.22.1，临时库迁移至 114。合成数据覆盖输入与产物分别确认、其他任务与撤权拒绝、期限与暂停、写入保护、共享输入、同键并发、旧快照拒绝、产物读取失效和自动到期。模拟删除确认丢失，按精确键重试成功后才释放容量。",
+    "隐藏窗口使用模拟接口检查取消、输入重跑警告、产物下载警告、回执和重新预览。临时库导出经编译的客户端校验，Vite 提示部分分块大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-files-contract.log": "ea67c71d2baca0aef646008c99d05b24734955a4814a3dff478c99505110045c",
+    "m707-files-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-files-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-files-desktop.log": "124a8e31879cfd10474e463d3bb974253878a2f8c1c1387d49f029992daa2d4f",
+    "m707-files-db.log": "d42af3af98f0e021bb37601db5c79ba18364a273b36dcdf20a5b0f6b0137b0f4",
+    "m707-files-operations.log": "ae53dbd23000b00adaa9df9180a87019b5dc1773b40e38bf82a3433eb920d935",
+    "m707-files-retention.log": "e376c698a62a3f93928387e5bddeecb5839096726ac0e3170ed968678ee05627",
+    "m707-files-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-files-export.log": "bbef52cff1b88dc7227f97d29cf29acafda8a13f434a71500cc4891c38d636bb"
+  },
+  "remaining": [
+    "未操作真实存储、常驻服务或安装版。真实身份与对象服务、在途传输撤权、评分引用和高并发、备份回放及三端安装版留待集中验收。用户已保存的副本、工作区和独立备份不在本次清理范围内。",
+    "运行历史、报告和审批审计处置以及恢复后处理待开发。"
+  ]
+}

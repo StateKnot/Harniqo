@@ -1,0 +1,28 @@
+{
+  "task": "M1-04",
+  "source": "8f29ee4f6ce3bdcd0e2ca6221ca8be9d7583c818",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[组织、项目与邀请](../operations/IDENTITY.md#启用组织与项目管理)接入桌面工作台、控制面和[迁移 117](../../apps/control-plane/workbench-access/117-team.sql)。管理员显式指定首位所有者。支持转让、项目创建、绑定 OIDC 身份的邀请、组合项目角色与撤权。移出组织及邀请过期后，身份复查拒绝旧授权。",
+  "checks": [
+    "11 隔离 PostgreSQL 17.10 授权与控制面接口通过，Mac 桌面 36 项工作台回归及 Electron 界面操作通过。",
+    "控制面、主进程、渲染器、测试类型检查与 597 个契约样例通过。首次契约检查缺负例预期关键字，修正后通过。",
+    "在无网络临时实例以非超级用户执行迁移，验证双组织、错人接受、重放、过期、撤销、角色降级与 Owner 转让。移除成员后身份查询起初仍返回旧映射，新增 RLS 并通过原用例。",
+    "Fastify 注入使用合成 OIDC 身份与测试代理协议，生产代码执行真实 PostgreSQL 运行角色身份查询、迁移与种子重放。同一版本并发写入仅一项成功。Mac Electron 使用受控接口，验证组合角色邀请和查看者权限。"
+  ],
+  "private_report_sha256": {
+    "m104-server-types.log": "776c7ba79a76a31aaacafca83845f5125dc485c0d985b6f8e7cdd9481e51b8bd",
+    "m104-contracts.log": "b33e5bae02e81b9792836eb2dccee08e0e60820fe089f183722ee68f8bc5e0be",
+    "m104-contracts-final.log": "692113029a439a046797a96a85ac3f344ec143d379e662678433669c8e5a2caa",
+    "m104-desktop-types-final.log": "8b7dc32064cba54d1df8215b4ca75d71121781cad4cc184bb0615f8054bff7bc",
+    "m104-workbench.log": "e78442de8a9e8cb2f9d22ed47a093e2ad3d1f2e4d5e45c2eb2fd4fa77bde92a4",
+    "m104-renderer.log": "a8756cf054bafaddd362c417b7240827eef7064d11dd938fb22d4a01c7f4d80c",
+    "m104-identity-red.log": "970f58e6715128d6c4c6f96c5491d60c607a2729070a7d77dcc65a8166f7e2a9",
+    "m104-identity-green.log": "07de388b4661dc8f448f654db42a3d5219d38839706df0b1cb06619cdf546188",
+    "m104-api-final.log": "cd0e21f1f1e9dcafad53e7395d03d487765952cd0637c37662bd762914f20197"
+  },
+  "remaining": [
+    "已有 runs、commands、run_events 和部分文件路径依赖提交者身份，需要按 PRD 贯通同项目读取、管理员代停与审计，保持项目外拒绝。",
+    "集中验收 AC-02/03 安装版真实身份、跨组织资源访问、撤权后活动订阅、下载续传和指令重放。未变更常驻服务、实际租户、客户端安装包或首位 Owner。"
+  ]
+}

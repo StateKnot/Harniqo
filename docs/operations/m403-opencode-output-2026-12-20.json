@@ -1,0 +1,22 @@
+{
+  "task": "M4-03",
+  "source": "6de1d688ef7143242dc039d56d78f81b868f1e41",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "选用审批配置的部署可接收快照附件。工作台按本轮写入请求允许一次或拒绝，停机后按批准的文件名和内容摘要发布产物。原生消息历史生成可续读的文本增量和工具开始、结束事件。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、PostgreSQL 17.11 受控开发回归通过。工作台上传并核对两轮附件，拒绝后零文件，允许后下载原文，跨项目审批和下载返回 403，摘要不符返回 410。",
+    "控制面、连接器类型检查通过。7 项适配器回归覆盖重启、修改内容、越界路径、缺失回执、事件重放及缺口。6 项专用部署回归覆盖只读和审批配置、注册与停止检查。",
+    "HTTPS、队列、数据库、mTLS 和工作区使用本机实现。OpenCode、S3 与容器命令为受控响应。未调用模型或更新服务器。"
+  ],
+  "private_report_sha256": {
+    "m403-output-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m403-output-replay.log": "9b5c84278c2d7842e4e3396b92efd3bfacd34974a61d8ee1419f4fb873e44141",
+    "m403-output-provision.log": "643903cc877dac79d625d0c044f90f126509f0b7a224abdb9b8f80a12ad1e773",
+    "m201-supervisor-http/route-m403-output-c.json": "18c117ce83c8f251a01e58daee8ec0f9bbdb6170f1588c48e4df8680f8ce72c2"
+  },
+  "remaining": [
+    "开发鉴权失败、实际模型不符和文件越界的客户端诊断。",
+    "集中验收固定 OpenCode 1.19.5、真实模型与安装版，检查权限、工作区、原生历史、取消、丢失回执和宿主停止证明。当前仅批准新建本轮输出文件。"
+  ]
+}

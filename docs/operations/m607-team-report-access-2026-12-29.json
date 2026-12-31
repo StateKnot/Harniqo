@@ -1,0 +1,108 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07",
+    "M6-06",
+    "M1-04",
+    "M5-06",
+    "M4-07"
+  ],
+  "cases_partial": [
+    "AC-03",
+    "AC-05",
+    "AC-15",
+    "AC-19",
+    "AC-21",
+    "AC-22"
+  ],
+  "source": "84e408856d4ae7180db350baea6a015a9a488c42",
+  "delivery": "原先已授权的团队只读成员可以打开项目实验，却不能打开同一实验的报告或费用页。迁移 141 在原有保留期检查内复用当前团队和项目读取授权，按原提交者关联执行、评分、费用及故障事件。桌面端说明访问条件。已有团队项目内的留存报告也适用，个人模式保持原边界。",
+  "previous_installed_experiment": {
+    "evidence": "m607-installed-fixed-rerun-2026-12-29.json",
+    "source": "c9d92646b4facdad5d8551c6c162103af6fdbc67",
+    "summary_sha256": "ee52ff8ea7e211a69e98fab9ccffc081900623b8d33f49a3903f6f7f224ba348",
+    "scope": "复核已封存的 macOS 安装版证据。两轮各一项订单题，Hermes、OpenClaw、OpenCode 各执行两次，6 次独立无网 KVM 精确评分及交付均通过。本次未再次下发。",
+    "screens_matched": 3,
+    "main_process_exports_matched": 10,
+    "events": 80,
+    "binding": "从两份清单核对三组候选的部署版本、Harness 版本、配置版本、端点引用、模型组，以及配置、参数、环境和网络的四项摘要。逐一比对原生运行的候选、部署和配置版本，按 6 个独立会话关联 17 份请求和响应记录。",
+    "model_group": "qwen3.8-flash-group",
+    "per_harness_calls": {
+      "hermes": [
+        3,
+        3
+      ],
+      "openclaw": [
+        3,
+        4
+      ],
+      "opencode": [
+        2,
+        2
+      ]
+    },
+    "distinct_calls": 17,
+    "distinct_responses": 17,
+    "matched_route_digests": 1,
+    "http_200": 17,
+    "fallbacks": 0,
+    "retries": 0,
+    "provider_model_independently_verified": false,
+    "effective_parameters_independently_verified": false,
+    "limit": "网关路由及响应头匹配，响应正文记录模型组。不能据此认定上游实际模型和所有执行参数，预览候选保留原状态。"
+  },
+  "regression": {
+    "scope": "与真实订单实验分开的受控数据。真实 PostgreSQL 17.11、HTTPS、签名测试身份和桌面主进程代码。通过测试回调选择导出文件名，未启动安装版界面或操作系统保存面板。零次新模型请求。",
+    "red": "团队 API 中作者报告返回 200，成员报告返回 404。",
+    "roles": "启用共享后，拥有项目读取权限的成员能打开报告、查看分页用量并导出。逐项核对作者和成员的汇总、明细、状态与费用。无共享时他人报告和账单为 404。跨项目请求被拒，另测跨组织用量与撤权后拒读。只读成员无控制和人审权限，取消和重跑预览均被拒绝。",
+    "retention": "在临时数据库写入已清理标记后，两名用户都不能再读取报告，但用量仍可读取并标明报告已清理。未触发真实到期任务。",
+    "controlled_matrix": {
+      "tasks": 20,
+      "candidates": 3,
+      "repetitions": 3,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "valid": 0,
+      "baseline_credit": 0,
+      "ledger_pages_per_reader": 6,
+      "bills_per_reader": 180,
+      "events_in_exported_trace": 4
+    },
+    "export": "作者和成员各自打开实验、读取取消任务的预留、核对候选成本，导出账单和一条关联运行的轨迹，核对交接回执。检查样本文件名、答案、对象键、凭据引用、端点引用和原始工具载荷等字段未出现在对应的受检输出中。",
+    "comparison": "修正旧桌面断言。取消且无费率的候选保持未知，另一个失败候选按冻结费率和实际写入的 100 个输入、25 个输出 token 估算 0.000175 CNY。核对价格版本，未改动计费行为。",
+    "earlier_failures": "Mac 初次全套回归超时。修正测试身份、团队初始化数据和比较估价断言后复验，保留原超时配置及失败日志。",
+    "linux_11_default_desktop_recovery": {
+      "sha256": "654343ad0887da941d4ace4dc36238e9e877a1196324989782d1c00b403009eb",
+      "duration_ms": 112292.201802
+    },
+    "mac_arm64_long_stream_desktop_recovery": {
+      "sha256": "cc779573a5e805083170e89786b178749ec027581c68103f87a40cddbc5ea386",
+      "duration_ms": 158043.601875
+    },
+    "checks": {
+      "node": "24.22.1",
+      "tsconfig_passed": 4,
+      "contracts_passed": 632,
+      "report_desktop_tests": 67,
+      "team_tests": 3
+    },
+    "file_digest_sha256": "03dbac2c2f14850cbdba6b22173f3934b376e7dadc17056d12a671e870e53e0b",
+    "file_digest_rule": "本提交全部 17 个变更文件的路径到内容 SHA-256 的映射，按路径排序，紧凑 JSON 编码后取 SHA-256。已核对 Linux 验收归档和 Git 提交。",
+    "log_sha256": {
+      "team-red.log": "7c04d8297027be930f7cff68251c262c5da3811db90d887323f6653123deb7bf",
+      "team-retention.log": "8c773bb2ba630babf5ef2845181d2483caf73bfea4831dee1a433dc1d25d88aa",
+      "contracts.json": "4974ffe3fb05c735b410c7fc0e104ec3526624b4ef1774afd4c1ef558060524c",
+      "workbench.log": "d770806f5367033a5679734880e502af27e0f92d95701868c3e5644b34885b66",
+      "types-release.log": "5518ad677827242ff0dad6c6ee4368593d0ea08d9f776ec7a0b35dc69a56ffd9"
+    }
+  },
+  "cleanup": "测试数据库均已关闭。已回收本机专用数据库和包、服务器临时容器及独立验收源码副本。日志与原始验收回执保存在受限目录。",
+  "rollout": "未更新日常客户端或常驻控制面。升级需将数据库与控制面一起更新，核对已有团队的项目成员和历史报告共享范围。",
+  "remaining": [
+    "安装版下的跨项目导出、撤权和系统保存面板，真实到期清理与运行中变更配置。",
+    "正式候选的模型与配置证明、180 项自然基线及单列可靠性实验。",
+    "其他评分类型、费用结算和 Windows、Linux 实装验收。"
+  ]
+}

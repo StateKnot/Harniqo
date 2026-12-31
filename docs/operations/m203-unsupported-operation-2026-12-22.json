@@ -1,0 +1,39 @@
+{
+  "task": "M2-03",
+  "source": "3e5cedb70a3cba22056861a0ebc05bf80d9635c0",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[Hermes Adapter](../../packages/adapters/hermes/README.md#不支持的原生操作)和连接器对不支持的原生方法返回专用错误。已授权启动的专用 Worker 在关键操作受阻时保留执行身份并记录原因。桌面跟随状态提示避免重复下发，状态变化后清除。结合前期原生会话、事件、停止、审批与文件能力完成开发。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 通过适配器 13 项、回环 mTLS 连接器 5 项、桌面跟随 19 项回归与 PostgreSQL 17.11 执行集成用例。",
+    "先复现 405/501 被归为普通错误、事件订阅能力缺失时无法区分断线。核对 HTTP、SSE、审批、工具 ID、断线游标与敏感内容过滤。桌面用例拆分同一批中的状态变化，验证提示、脱敏与后续清除。",
+    "本机隔离空库按发布入口应用迁移。旧用例缺少 Octop 列，改用完整迁移和运行时登记，按正式策略设置保留期并确认活跃工作区保护。用受控模型检查响应与真实角色验证配置发布、排空、取消及重放。新用例确认事件原因满足契约且不重启执行。",
+    "发布校验发现此前 700135ef 改过的 OpenCode、OpenClaw、Octop 源码摘要过期。复核后与 Hermes 一并更新候选记录，重新生成预览说明。修正模拟响应类型后，适配器、连接器、控制面和桌面测试编译及版本记录检查通过。"
+  ],
+  "private_report_sha256": {
+    "m203-a203-red.log": "feae1482686449519f969df2165f5219613f9ec2d346952e3cc2979d3087bbba",
+    "m203-a203.log": "551153ae9830d905cc557e96fe55c675a08df532da0c6bf04199812cb0bafe5f",
+    "m203-i203-red.log": "ea541468478b32d2ce5fefbb932aa400b9b5559983debc89d9b4d515c8f1319f",
+    "m203-i203-final.log": "26a4514cb45eed00ca3482f289de3ae5e1b93eedd274241c5641a9e0b553d419",
+    "m203-d203-red.log": "1bfcb7bdb8fc6296b8aaf852995cbcd438e1443284b15c48f374dcb275665b6e",
+    "m203-d203-red2.log": "9de587a30ee631861516021085fcb330d3904b7be4a8fb955db6fb730cfa40e1",
+    "m203-d203.log": "2ed5a7dd30486ba265b25953e14890ea8e48a08105ccac797db7408d9d4cb5d7",
+    "m203-pins.log": "4ed82f92ea2b311c6d541e44c3129eb81802338c75281d5250146079b0560096",
+    "m203-pins2.log": "5305ff27e74e18a3272cb6c00cf7165a077fc156b8692a708f809af05bf97fa0",
+    "m203-pins3.log": "c402ba62b3b90e63588002f5c7b3c6080d1d40bfbc8c1b2c97265befdb83a517",
+    "m203-check.log": "d637eee7ae9a4b659f455abe727be8605bf6155274399e5dd59005e2a3591173",
+    "m203-pg.log": "808c0a1138d3896a901721ea2d9c809faf0269fec1e4205b4a1a90f57af0e83e",
+    "m203-pg2.log": "5bd84c5fb1cc9e4d51d42acf09e11d1a2653f1304244f8948dc58270bf1d9338",
+    "m203-pg3.log": "e792d4e64841cee410dc70171ccc7276bed91b1acf13235681f82e5ca1e20a61",
+    "m203-pg4.log": "b2a19df5ffd4b7e516a3dc47ca1c2ca7d7d0b6e9a7ff4a61c6ccf73b08ff6f70",
+    "m203-pg5.log": "914586183c93b3ac477c2eef9446d6f995d770714c6833b88a875f70959852ee",
+    "m203-pg6.log": "eb538fcdcade9300fe67c0c85c57a8ea51bfc8dac50c73170d96613a2ee3dc89",
+    "m203-pg7.log": "0d289f56221092042c1f599c4d26736e774f82a60efd119f8c1869899c0dde13",
+    "m203-pg8.log": "71392032df4dcf745a6232161a4930dc8068e7ac9536b448ea0ffe2bb2fff4c8",
+    "m203-pg9.log": "8af139dcc49183984593a4140e3cd0e678e54d18f53cdde7c4f0e0af8081e118"
+  },
+  "remaining": [
+    "本次使用模拟 Hermes 响应。错误提示适用于专用 Worker 的状态事件，可选事件订阅不阻止独立核验终态。工作区 VM 的实际行为、重开与网络故障仍需集中验证。",
+    "历史镜像与旧安装版实测不覆盖新版。新镜像、受管 VM、真实模型和各能力的正式证据待集中验收。未发布、未换装或更改常驻服务。"
+  ]
+}

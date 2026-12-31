@@ -1,0 +1,56 @@
+{
+  "task": "M6-01",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "100d25009191f5786d4f49e238ddbef054e58ba4",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, desktop main processes, local HTTPS control plane, disposable PostgreSQL 17.11.",
+  "regression": "A valid-shaped preview with a different dataset digest was accepted. Main process now verifies attachment bytes before upload, plus input, verifier, optional judge and whole-document digests on preview.",
+  "roles_in_order": [
+    "maintainer",
+    "read-only",
+    "submit without publish"
+  ],
+  "results": [
+    {
+      "scope": "M6-01 desktop datasets",
+      "reader": false,
+      "tasks": 20,
+      "versions": 2,
+      "republished": 2,
+      "confidentialSamples": 20,
+      "judgePolicies": 2
+    },
+    {
+      "scope": "M6-01 desktop datasets",
+      "reader": true,
+      "tasks": 20,
+      "versions": 2,
+      "republished": 0,
+      "confidentialSamples": 0,
+      "judgePolicies": 0
+    },
+    {
+      "scope": "M6-01 desktop datasets",
+      "reader": true,
+      "tasks": 20,
+      "versions": 2,
+      "republished": 0,
+      "confidentialSamples": 0,
+      "judgePolicies": 0
+    }
+  ],
+  "checks": {
+    "desktop": 56,
+    "https_and_monitor": 2,
+    "types": "passed",
+    "inputs": "MIT starter 20, v1 public to project members, v2 confidential; two tasks with judge policies in a separate test dataset."
+  },
+  "limits": "Controlled project members. Read-back only verifies visible fields. Hidden verifier bodies cannot be reconstructed from summaries. No release licensing signoff, live matrix, model execution or native installed clients.",
+  "private_log_sha256": {
+    "m601-integrity-red.log": "a14630774b1757b4e19ab1571305221fee4734a2f09b3dc1f2e857439678497e",
+    "m601-integrity-green.log": "2753dd61777cdaa4142ddda845c8afc5a111b794b42828ae2af1c8bbdba7efd7",
+    "m601-integrity-desktop.log": "759a41fa78130c2a4fe90adab35807720399f882b0d94656839a779d582537b6",
+    "m601-integrity-https.log": "8bcbc3d6912b7aacbc78b217aa04f3838c54420491a204be64827e83c54853ad"
+  }
+}

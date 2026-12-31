@@ -1,0 +1,48 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-01",
+  "related": [
+    "M6-02",
+    "M6-08"
+  ],
+  "phase": "集中验收 · Mac 临时安装版复用旧版任务集",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "b35b17b9832da273571a67adda6e85c69537a8f0",
+  "source": "49623ad64cb02e935d468bce9de0f9ea30fa01f4",
+  "sourceDirty": false,
+  "version": "0.1.0",
+  "sourceInputHash": "450874a8de463a97cae1a277102859e93802ae14f0bf37e4dc6d306ae92e7791",
+  "installedAsarSha256": "8cfa1c916c0e861b66dbc7a1a3ac6833f6772f210b2c0a19e207eb62b376e313",
+  "environment": "macOS arm64 临时安装副本，Node 24.22.1。独立外部 OIDC、浏览器登录、HTTP/HTTPS 发现、HTTPS 工作台与临时 PostgreSQL，均仅本机回环。无执行 Worker。",
+  "command": "bash deploy/identity/qualify-session.sh --installed-dataset <installed-executable>",
+  "checks": [
+    "验收入口 12 项通过。核对安装前后 ASAR 摘要与本地临时签名。",
+    "空项目从安装版发布内置 20 项 v1，切换保密设置生成 v2。重新载入 v1 示例并校验，点击打开已发布版本 v1。显示项目可见、20 项和新建实验编辑器。",
+    "界面版本 ID、GET 成功回执路径和 SQL v1 ID 相同。v2 指向 v1，两版摘要不同，保密标志分别为否、是。POST 发布和数据库发布回执均为 2。"
+  ],
+  "observations": {
+    "phase": "dataset",
+    "posts": 0,
+    "lookups": 0,
+    "commands": 0,
+    "runs": 0,
+    "events": 0,
+    "jobs": 0,
+    "holds": 0,
+    "publications": 2,
+    "experiments": 0,
+    "reopened": 1,
+    "latest": 2
+  },
+  "private_log_sha256": {
+    "one.build": "dbd970542b3560b8841eb74a1479157a659aed1d1c79356e1c8f8b4dc23a8e23",
+    "one.sha": "2fc058a210f065cb51b7003b18ac2e6c437f9fb5886647a8aedd8b93b7654cc3",
+    "guard.log": "9388e8f719c324db5be16968e76b208d0eba37ab62761f023ea1461b9e5340b0",
+    "site1.log": "8baa6112e202819699ed5ff1f99e365efeb380a19707f3ffd2ce6bbfd47b3d93"
+  },
+  "limits": [
+    "临时安装版与打包目录已清理，未替换用户客户端。未连接指定服务器，未覆盖 Windows/Linux 安装版和生产签名。",
+    "未派发模型任务。M6-04 原实验最终评分、AC-18 正式基线及故障实验和 AC-19 重跑仍待指定环境验收。"
+  ]
+}

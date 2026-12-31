@@ -1,0 +1,23 @@
+{
+  "task": "M4-03",
+  "source": "ac28fb7177a0b6a6473448c4204c3a0028e45eb4",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "客户端区分 Server 拒绝、模型凭据失败、实际模型不符及文件越界。工作台保留分类，拒绝的结果不发布。仅在执行端确认撤销后释放未启动任务，回执不明时继续核对。",
+  "checks": [
+    "本机 macOS arm64、Node 24、PostgreSQL 17 开发回归通过，使用受控 OpenCode 服务，未调用真实模型。",
+    "控制面和桌面类型检查、353 个契约样例、38 项桌面及 16 项适配器和持久化回归通过。",
+    "工作台 HTTPS、JWT、mTLS、队列和对象存储链路覆盖四类失败、历史事件及产物列表，确认明确拒绝后旧指令不会重发。"
+  ],
+  "private_report_sha256": {
+    "m403-diag-contract.json": "c27012a78e102987be795fa6d4d40c96a5e9b5dc8e6afffa66b038fbbccfb60f",
+    "m403-diag-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m403-diag-desktop.log": "efd4e99749703a5790f69e9a2df760cc5f76492fd4fa655cf0bf94a362843d75",
+    "m403-diag-server.log": "e7a5b7ce8e6ea7f68a6ab44fa7c7c57d45a71a60d373ae9f1d33b249d6d48754",
+    "m201-supervisor-http/route-m403-diag-b.json": "8f6055d432b2dd47b2d4863c63c13dfa4dda2959ba40360fdaff2b41d247ddfc"
+  },
+  "remaining": [
+    "集中验收时在指定 Linux 服务器以固定 OpenCode Server 1.19.5、获准模型及安装版客户端验证部署、多轮、事件、文件和审批、停止、回执丢失及四类失败的契约与恢复。",
+    "M4-07 统一多集成兼容及故障套件仍待验收。"
+  ]
+}

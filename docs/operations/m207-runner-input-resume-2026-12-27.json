@@ -1,0 +1,75 @@
+{
+  "task": "M2-07",
+  "related": [
+    "M2-02"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "1886a740d3b34d0569994bb5f0158583b73a5c57",
+  "cases": [
+    "AC-11",
+    "AC-31"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, PostgreSQL 17.11 in a disposable local container, HTTPS workbench, mTLS Runner and connector, controlled object store and native Hermes fixture.",
+  "failure": "An input transfer was truncated twice at 130000 bytes. The old Runner fetched the same prefix twice, then requested the whole file. A link that repeatedly dropped at that point could not advance.",
+  "before": {
+    "transfers": [
+      130000,
+      130000,
+      300123
+    ],
+    "total_bytes": 560123
+  },
+  "after": {
+    "scope": "M2-07 frozen input replay",
+    "transfers": [
+      {
+        "offset": null,
+        "sent": 130000
+      },
+      {
+        "offset": "130000",
+        "sent": 130000
+      },
+      {
+        "offset": "260000",
+        "sent": 40123
+      }
+    ],
+    "starts": 1,
+    "verified": 300123
+  },
+  "verified": [
+    "The staged bytes matched the original snapshot before the first native start. The Run reached the approval and answer steps, returned its reply and published the file. Exactly one start for that Run.",
+    "Control-plane TypeScript, 13 connector and Supervisor tests, offline OpenAPI generation and validation, and source snapshot checks passed."
+  ],
+  "contracts": {
+    "positive_fixtures": 292,
+    "negative_fixtures": 339,
+    "transition_cases": 15,
+    "unsafe_ref_cases_rejected": 5
+  },
+  "local_https_compatibility": {
+    "legacyFull": true,
+    "legacySuffix": true,
+    "wrongEchoRejected": true,
+    "unexpectedEchoRejected": true,
+    "prefixCorruptionRejected": true,
+    "finalAuthorityChecks": 2
+  },
+  "private_log_sha256": {
+    "m207-input-resume-red.log": "49136d59505321b3035d6a715a4aaef7c39122b298c7c0f95eef046ee4c202d8",
+    "m207-input-resume-ts.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m207-input-resume-green.log": "91c4f7a1c5ed7d702f472854ac3ba3ceea7ea9db404cf284616b09d3741dc9e9",
+    "m207-input-resume-legacy.log": "8f9bedf90d8f1c9a7ec73234f6941f72472c9c6d6cb1e49a58c751c77865b42c",
+    "m207-input-resume-files.log": "90671fac3336f22e384fc0059db2c4ef8381fc1cbf8cd9e29cfebb73677462f3",
+    "m207-input-resume-contract.log": "e59c72f9d8262040b3fbae8450156401388df4127da012d3ade146f50b51e6cd",
+    "m207-input-resume-source.log": "e1f0d3403ab1caa23ae62d5da8bb404e0c8c2fc7b8c3b81f33d7b969a241f8e5"
+  },
+  "remaining": [
+    "The object store is still read in full for verification. On an older API the Runner retains the full-response fallback.",
+    "Test truncation was applied to the response body. A real network outage, the installed desktop, current execution host, VM isolation and live provider remain unverified. No model requests or deployment."
+  ]
+}

@@ -16,7 +16,13 @@
 
 Harniqo is an open-source desktop client for macOS, Windows and Linux. Choose a deployment, send a task and follow the run from your desktop. The **harness** runs on your infrastructure, where it calls models, uses tools and manages sessions.
 
-**Developer preview** · `main` supports signing in, selecting Hermes and exchanging instructions and replies. The multi-harness workbench below is in [preview PR #10](https://github.com/StateKnot/Harniqo/pull/10), pending merge. [Main-branch desktop run](docs/operations/m206-installed-hermes-2026-11-25.json).
+**Developer preview** · This branch includes the multi-harness workbench, comparisons and batch evaluations. Build from source and check the [release notes](RELEASE_NOTES.md). All harness combinations are still in preview.
+
+## Connect a harness
+
+The preview branch includes native drivers for **Hermes, OpenClaw, OpenCode and Octop**. Operators can register additional services without rebuilding the desktop. The [plugin guide](deploy/workbench/plugins.md) covers 13 HTTP templates and 13 process templates, including Dify, Pi, OAO, DeepSeek Harness and tRPC-Agent. These are single-turn text integrations. An installed macOS build sent instructions and displayed replies from [24 real upstreams in isolated deployments](docs/operations/m401-installed-plugins-2026-12-30.json). Tencent agent-harness and OAO remain pending.
+
+[Browse integrations](https://stateknot.github.io/Harniqo/?lang=en#directory) · [Explore the desktop](https://stateknot.github.io/Harniqo/?lang=en#tour)
 
 ## Connect a harness
 
@@ -26,7 +32,7 @@ The preview branch includes native drivers for **Hermes, OpenClaw, OpenCode and 
 
 ## One task, three runs
 
-Three agents can return the same answer and take different paths to get there. We gave three harnesses the same [orders.txt](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/examples/evaluation/comparison/orders.txt) in the installed desktop app. Here’s the task, translated from Chinese.
+Three agents can return the same answer and take different paths to get there. We gave three harnesses the same [orders.txt](examples/evaluation/comparison/orders.txt) in the installed desktop app. Here’s the task, translated from Chinese.
 
 > Sum paid orders by region. Return a single line in the form `East=integer,West=integer`.
 
@@ -38,11 +44,11 @@ Three agents can return the same answer and take different paths to get there. W
 
 An isolated grader checked each reply for an exact match. East includes 47 and 8, excluding a refund of 17. West includes 31 and 29. All three got it right.
 
-[Inspect the run record](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/docs/operations/m607-installed-save-2026-12-29.json) · Each harness ran once and the configurations differed. These figures describe that experiment only. They cannot establish a ranking or a bill.
+[Inspect the run record](docs/operations/m607-installed-save-2026-12-29.json) · Each harness ran once and the configurations differed. These figures describe that experiment only. They cannot establish a ranking or a bill.
 
 ## Quick start
 
-These steps use the multi-harness preview branch. For Hermes on main, see the [main-branch workbench guide](deploy/workbench/README.md).
+Skip cloning if you have this branch checked out. For a source archive, [restore the workspace](scripts/release/README.md) first.
 
 ```sh
 git clone --branch m2/session-history https://github.com/StateKnot/Harniqo.git
@@ -56,7 +62,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 node scripts/qualification/comparison-cases.mjs check
 ```
 
-Look for `file`, `code`, `approval` and `offline inputs only`. This validates the [three sample inputs](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/examples/evaluation/comparison/README.md) without an account, API key or running service. It sends no tasks.
+Look for `file`, `code`, `approval` and `offline inputs only`. This validates the [three sample inputs](examples/evaluation/comparison/README.md) without an account, API key or running service. It sends no tasks.
 
 ### Send your first instruction
 
@@ -88,12 +94,12 @@ pnpm --filter @harniqo/desktop start
 
 The desktop handles interaction. The control plane manages identities, deployments and tasks. Linux runners execute the harnesses. Launching the desktop alone does not provision a site.
 
-- **Set up a site** · Choose a [private deployment](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/private/README.md) or [multi-tenant deployment](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/saas/README.md). Host your own identity service or connect an external OIDC provider.
-- **Connect a runner** · Follow the [runner guide](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/private/execution.md) and [workbench setup](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/README.md) to configure projects, members, budgets and deployments.
-- **Choose a harness** · [Hermes](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/managed-host.md) · [OpenClaw](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/openclaw.md) · [OpenCode](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/opencode.md) · [Octop](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/deploy/workbench/octop.md). Check the [support matrix](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/RELEASE_NOTES.md) for version-specific capabilities.
+- **Set up a site** · Choose a [private deployment](deploy/private/README.md) or [multi-tenant deployment](deploy/saas/README.md). Host your own identity service or connect an external OIDC provider.
+- **Connect a runner** · Follow the [runner guide](deploy/private/execution.md) and [workbench setup](deploy/workbench/README.md) to configure projects, members, budgets and deployments.
+- **Choose a harness** · [Hermes](deploy/workbench/managed-host.md) · [OpenClaw](deploy/workbench/openclaw.md) · [OpenCode](deploy/workbench/opencode.md) · [Octop](deploy/workbench/octop.md). Check the [support matrix](RELEASE_NOTES.md) for version-specific capabilities.
 
 ## Contribute
 
-[Desktop build and troubleshooting](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/apps/desktop/README.md) · [Product](docs/product/PRD.md) · [Architecture](docs/architecture/ARCHITECTURE.md) · [API contracts](packages/contracts/README.md) · [Contributing](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/CONTRIBUTING.md) · [Security reports](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/SECURITY.md)
+[Desktop build and troubleshooting](apps/desktop/README.md) · [Product](docs/product/PRD.md) · [Architecture](docs/architecture/ARCHITECTURE.md) · [API contracts](packages/contracts/README.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md)
 
-Harniqo is [MIT licensed](LICENSE). [Third-party dependencies](https://github.com/StateKnot/Harniqo/blob/aa550b03d14a7c095989c9d8788f2efc7364ff08/THIRD_PARTY_NOTICES.md) and harnesses retain their own licenses.
+Harniqo is [MIT licensed](LICENSE). [Third-party dependencies](THIRD_PARTY_NOTICES.md) and harnesses retain their own licenses.

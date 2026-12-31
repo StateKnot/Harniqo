@@ -1,0 +1,22 @@
+{
+  "task": "M1-07",
+  "source": "38957d1b2e300368be8b47d694520cc1a808dccb",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[多环境切换](../../apps/desktop/README.md#switch-platform-environments)仅从已登录的连接保存公开配置，切换前明确确认、关闭旧工作台，重新核对身份服务与业务接口。切换、退出、移除分别处理已记住的账号。支持 Esc 取消、焦点恢复与键盘直达工作台。",
+  "checks": [
+    "macOS arm64、Node 24.22.1。类型检查和相关回归 99/99，隐藏 Electron 渲染器跨环境场景及独立工程构建的原生 IPC 冒烟通过。",
+    "模拟存储与回调覆盖续期中离开、无持久化登录、移除失败、配置篡改及环境绑定变化。隐藏渲染器模拟 HTTP 与 HTTPS 登录，检查同主体切换、Esc 保留草稿、身份变更拒绝、旧部署和草稿清除。",
+    "独立临时目录构建并运行未打包 Electron，验证环境列表、未登录保存拒绝、操作手势、预加载暴露面和渲染隔离。未登录真实平台。Vite 报告渲染入口超过 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m107-environment-type.log": "6cbeecaa4f3a5364d8e97da9b660afb325ed8505d7144060d52864b4e246f0ba",
+    "m107-environment-renderer.log": "c7c10c9da91889e52491c672c9e0ef6536a5e4f10abb03284185a8799faa11d3",
+    "m107-environment-desktop.log": "853082fc6ebaa9584fc0690eb24d2c16ffd394ff5acebb8d79b83638de894b42",
+    "m107-environment-native.log": "e7998d17aa175d5d756eb6a065eebca1138f2c9d601db734918126af5fef008b"
+  },
+  "remaining": [
+    "组织仍由各平台访问配置限定，工作台之外的任务、审批、比较、评测和部署面板待统一上下文。",
+    "集中验收时覆盖三端安装包、实际 OS 凭据库、两个环境真实身份切换及撤销，完整键盘与辅助功能。"
+  ]
+}

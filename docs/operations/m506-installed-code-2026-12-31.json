@@ -1,0 +1,140 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M5-01": "IMPLEMENTED",
+    "M5-03": "IMPLEMENTED",
+    "M5-06": "IN_PROGRESS"
+  },
+  "qualificationPassed": false,
+  "scope": "Installed desktop code comparison with three native preview deployments in a temporary project. Complete configurations, concurrency 3, empty initial memory, no attachments, output writes disabled.",
+  "sources": {
+    "desktop": "9ed45b4fa1d840115edcc4d6d68e36c2c615971c",
+    "server": "0669096babc58cb284b728b39ad562ed0b8de6e4",
+    "installedAsarSha256": "8c9a3d5838b378c92ad4d5a2456277dfb175e13b6a0fc437da7976e3aaed7946",
+    "sourceInputHash": "d4cad3c5c4fe6475685dd993984b56065ab61f9ab7aca374ad8527ff41ff3771",
+    "taskSha256": "886872bf790cd49ff14bcb91e09df81427c6a415c7a3e5d802b37b7b227bdebe",
+    "taskId": "code",
+    "promptSha256": "315b456f6c2cc1cfe5643f4648b219a6384fafc87b524cdb86376a5c02617506"
+  },
+  "environment": {
+    "client": "macOS arm64 internal installation",
+    "server": "Linux x86_64 dedicated containers",
+    "api": "LAN HTTP discovery, TLS OIDC and isolated HTTPS workbench over loopback forwarding",
+    "gateway": "AgentOS authorized Qwen group",
+    "dailyClientOrServiceChanged": false
+  },
+  "development": [
+    "The renderer regression reproduced a shared model label on distinct endpoints and parameters differing beyond their first twelve characters. Preview, invalidation and history restore passed after grouping complete values.",
+    "Desktop type checks, 262 tests and the Electron renderer regression passed. The installed drill binds save, start and read to distinct confirmations. Start and read require the original comparison ID and snapshot digest."
+  ],
+  "installed": {
+    "freshLogins": 3,
+    "actions": [
+      "save",
+      "start",
+      "read"
+    ],
+    "runsBeforeStart": 0,
+    "runsAfterReopen": 3,
+    "projectComparisons": 1,
+    "unchangedPlan": true,
+    "isolatedCandidateWorkspaces": 3,
+    "distinctAttempts": 3,
+    "allInputsMatched": true,
+    "acceptedWithinMilliseconds": 71,
+    "allAcceptedBeforeFirstTerminal": true,
+    "conditions": {
+      "model": 1,
+      "endpoint_ref": 1,
+      "parameters_sha256": 2,
+      "environment_sha256": 3,
+      "network_sha256": 1
+    },
+    "differences": [
+      "parameters_sha256",
+      "environment_sha256",
+      "limits",
+      "tool_policy",
+      "disabled_by_policy"
+    ],
+    "resultChecks": "Compared the SHA-256 of each rendered reply with the corresponding run output after a fresh login. Matched candidate, session, run, attempt and complete event count. Code validation was separate from the desktop."
+  },
+  "results": [
+    {
+      "harness": "Hermes",
+      "version": "a382af23f4c067d23463b5781958684c2cda82bc",
+      "state": "succeeded",
+      "events": 18,
+      "answerBytes": 146,
+      "sameAnswerInDesktopAndRun": true,
+      "modelCalls": 1,
+      "tokens": {
+        "input": 2734,
+        "output": 270,
+        "total": 3004
+      },
+      "charge": null,
+      "independentCasesPassed": 8
+    },
+    {
+      "harness": "OpenCode",
+      "version": "1.19.5",
+      "state": "succeeded",
+      "events": 8,
+      "answerBytes": 182,
+      "sameAnswerInDesktopAndRun": true,
+      "modelCalls": 1,
+      "tokens": {
+        "input": 2743,
+        "output": 99,
+        "total": 2842
+      },
+      "charge": null,
+      "independentCasesPassed": 8
+    },
+    {
+      "harness": "OpenClaw",
+      "version": "2026.10.8",
+      "state": "succeeded",
+      "events": 11,
+      "answerBytes": 158,
+      "sameAnswerInDesktopAndRun": true,
+      "modelCalls": 2,
+      "tokens": {
+        "input": 7983,
+        "output": 203,
+        "total": 8186
+      },
+      "charge": null,
+      "independentCasesPassed": 8
+    }
+  ],
+  "accounting": {
+    "finalCalls": 4,
+    "finalTokens": 14032,
+    "allModelCalls": 13,
+    "allObservedTokens": 46586,
+    "unknownPrice": true,
+    "authority": "Final token totals matched gateway usage and the per-run ledger. All-run observation includes both earlier failed comparisons. No monetary amount inferred."
+  },
+  "verification": {
+    "method": "One offline KVM per answer. Original answer bytes followed by the fixed test driver in an isolated grading input. The driver file is not a candidate-published artifact. Each case receives a fresh restricted interpreter.",
+    "programSha256": "e7b9c69b1075bc6a9a30a6117312d11b915ea79e02c46075579b04fa8065e89d",
+    "driverSha256": "a8125d3ae1f5054a44d89d3dc76f7f0bb9036b60e1558f1abc0783d7a5afca44",
+    "verifierSha256": "bc32ccc1d1019a54ba065912249e9a63e2341080ac3f99c3cba4c8376df5b24b",
+    "fixture": "examples/evaluation/comparison/compact-checks.json",
+    "casesPerResponse": 8,
+    "passed": 24,
+    "separateFromM6TrialLedger": true
+  },
+  "recovery": [
+    "Restored six digest-checked catalog reports after the initial import refused incomplete evidence. No model request was sent during setup.",
+    "The first comparison failed on all three native tool continuations. Three gateway calls, 9976 tokens. Bound subsequent requests to the preceding read or input listing, tool IDs, unchanged prompt and candidate, capped at four calls per candidate.",
+    "The next comparison preserved two successful replies when the OpenCode file write request expired without approval. Six gateway calls, 22578 tokens. Recreated the preview deployments with file output disabled for this text task.",
+    "An oversized lab lease, a grading channel timeout and a launcher indentation error were corrected before independent verification. The successful check used the native guest listeners and the original replies without more model requests."
+  ],
+  "remaining": [
+    "All releases were preview. A shared route label and a planned digest cannot establish the served model, resolved endpoint and effective inference parameters per request.",
+    "Formal three-Harness file, code and approval comparisons on all native platforms, isolated fault and cancellation, human selection, export, rerun, pricing and AC-17 remain open."
+  ]
+}

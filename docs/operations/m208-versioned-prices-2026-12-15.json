@@ -1,0 +1,21 @@
+{
+  "task": "M2-08",
+  "source": "e3e5275e14b3ebc328cf5dbc4f3ca91bc0c46331",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运营方可以按部署修订发布或撤销单价。任务受理时冻结版本，工作台按已知计数和已释放的占用时长分别展示估算金额、币种、价格版本与计算口径。",
+  "checks": [
+    "PostgreSQL 17.11、HTTPS/JWT、mTLS 受控回归确认不同版本的估算隔离、并发发布幂等、改价与撤价不重算旧任务、取消缺计数保留未知。",
+    "控制面及桌面类型、部署脚本语法、249 个契约样例和 6 项客户端用量测试通过。隐藏 Electron 窗口以受控 IPC 确认十二位小数估算与未知费用的显示。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-price-card.json": "6283f7827ce28361d189db38587360b559c3e3153cdeacdd1ed362d8180c20c1",
+    "m208-price-contracts.json": "04eb7c32a3a47f6ce701ee20ec9154136f1a8afb4c837400a7c216a6c257fd49",
+    "m208-price-desktop.log": "b6cf295d305e7468f913992c71564f8a1b6b95c99cd6eafbe929fb28454eba3e",
+    "m208-price-renderer.log": "c1c4eb0f4489d65b4bc6a112026fb9153001a05ae7b26da234898b7c5aad8cd1"
+  },
+  "remaining": [
+    "未在生产环境发布价目。仅支持运营方对单个部署修订设置的线性估算。供应商延迟账单、调整、资金预留与执行限额仍有开发工作。",
+    "指定环境迁移、已安装客户端、真实模型与账单核对留待集中验收。"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "task": "M4-05",
+  "source": "ad3580a0ee95992d7bf613fc317c7285a5f88e7f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "管理员在项目部署管理中选择已批准的读取输入、发起澄清和产物写入组合，可对比历史变更。发布检查必需能力与版本证据，客户端标明禁用项。专用实例和 VM 按快照校验只读策略及 v2 摘要，Hermes 分别限制工具发现和实际调用，产物写入仅允许禁用或逐次审批。旧组合保留 v1 摘要。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、mTLS、受控原生服务回归通过，覆盖策略冲突拒发、禁用能力提示、摘要和文件能力重报。",
+    "macOS arm64、Node 24.22.1，控制面及桌面类型检查、9 项桌面测试、隔离 Electron 渲染测试、6 项连接器与主机及 VM 组件测试、19 项 Hermes Python 测试通过。",
+    "OpenAPI 与 368 个契约样例通过。模型调用 0 次。"
+  ],
+  "private_report_sha256": {
+    "m405-tools-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m405-tools-desktop.log": "7006a0e0c4d7b967dc204c318a73c055f92554391adcf1700329acc6176e2250",
+    "m405-tools-contract.json": "7aef57b11c22295e1dc53b3bd2f13c5c0988f1d5d7912870410c92dc54145b00",
+    "m201-supervisor-http/route-m405-tools.json": "75061b02264ec4206754622ff7f6ccd4fb6369b8974ae25cf9c5175e16a543f5",
+    "m405-tools-runner.log": "e1ac8d7a09cddc0f58eee8da8ff29ad8ad1e0c2702995e1898c4ee24c54d1ff8",
+    "m405-tools-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177",
+    "m405-tools-native.log": "9df63763557acb33ebca1b2bab704f9193bf83ee59a24ae7a2f94e83f4e6d4ad"
+  },
+  "remaining": [
+    "M4-05 技能、记忆、MCP 依赖及安装验证、OAuth 授权范围、受控挂载仍须实现。",
+    "集中验收时在指定环境应用 065，更新受管镜像与运行端，验证工具实际可见范围、拒绝及逐次审批、原生对话、旧 Run 恢复与跨项目隔离。本轮未更新安装包、镜像和常驻服务。"
+  ]
+}

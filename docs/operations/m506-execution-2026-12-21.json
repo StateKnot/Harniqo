@@ -1,0 +1,20 @@
+{
+  "task": "M5-06",
+  "source": "90b0040d4296ef99cb6de6d542c884b604c32d48",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "单任务对比已使用供 M6 复用的执行清单和 Run 准入入口，入队前复核附件、指令摘要、平台代次和必需能力。提供文件、代码、人工审批三类原创任务、草稿生成和导出身份核对工具。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 控制面类型检查与本机 PostgreSQL 17.11 HTTPS 受控回归通过。三份草稿和合成摘要核对通过，重复 Run 身份被拒绝。",
+    "使用受控执行端，未调用真实模型。验证输入漂移、平台代次不符、审批缺失、可靠停止级别不足时禁止准入。"
+  ],
+  "private_report_sha256": {
+    "m506-execution-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m506-execution.json": "8cdd545092c2934c094bfe6b24f5e6c129f9c648cc1253e70d621280fc99f47c",
+    "m506-inputs.log": "3add784850f6dde539a252bc2bbb87970fe68c3d42e8eb3f98a9185d6304eaa6"
+  },
+  "remaining": [
+    "M6 任务集与 Trial 调度需接入同一执行入口。",
+    "集中验收时在指定服务器和安装版上使用三个正式 Harness 完成三类任务与 AC-17，核对独立环境、审批、原始事件、文件、计费、选择、报告、重跑和故障隔离。"
+  ]
+}

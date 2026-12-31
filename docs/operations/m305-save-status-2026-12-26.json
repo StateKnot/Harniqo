@@ -1,0 +1,32 @@
+{
+  "task": "M3-05",
+  "criteria": [
+    "AC-11",
+    "AC-31"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "57d372cf22554e57e68936b1f40d8fddf1bfdfcd",
+  "result": "PASS (desktop scope)",
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron renderer with synthetic IPC, desktop file routines with temporary files and controlled HTTP responses",
+  "reproduced": [
+    "Save status was outside the list of two output files and identified neither file.",
+    "After a malformed metadata response the comparison still showed both previews."
+  ],
+  "observed": [
+    "The saved row includes the selected name and status. No receipt appears on the other output.",
+    "Invalid metadata, an unavailable file service and an interrupted download clear the stale comparison and success status. Refresh and explicit preview requests restore the comparison.",
+    "Renderer/test TypeScript checks, 21 file tests including integrity and preserving prior contents, and the isolated Electron workflow passed."
+  ],
+  "private_log_sha256": {
+    "red": "8df52fbc40063e8779ce70eb73764143897d2abbf571495f4dd427c55127c69e",
+    "second": "1ea37d455fc9690808014c815ff991dd934bf6ca34bfa03d71163e006dfd32e9",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "files": "71645aa7e308355008c4536466fa5aa6f73e2aa8839df19efa7a3f1872ec8989",
+    "final": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  },
+  "limits": [
+    "Synthetic renderer and file routines verified separately. Native save dialogs, live site revocation and installed clients on all three platforms remain pending."
+  ]
+}

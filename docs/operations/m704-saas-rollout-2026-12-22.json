@@ -1,0 +1,23 @@
+{
+  "task": "M7-04",
+  "source": "f213d1c6ea441bfb3da8ed9ebf37d13580517cb3",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[SaaS 升级](../../deploy/saas/rollout.md)按清单逐组织排空、封存、绑定恢复点、迁移、生成工作区 Runner 票据、验证入口并恢复接单。接单事务复核 API、Runner API、调度进程、工作区及评分 Runner，下一批前复查先前组织。中断可核对修订或停止并移交。",
+  "checks": [
+    "控制面类型检查、清单渲染、双组织流程、临时 PostgreSQL 17 迁移及进程登记、回环 HTTP 和 HTTPS 探测通过。",
+    "macOS arm64 与 Node 24.22.1。临时 PostgreSQL 17 执行 108 项迁移及旧库升级回滚，实际连接以不同角色登记租约，核对组织、项目、源版及候选清单、重复进程、缺调度、恢复接单和进程离线。使用合成 Runner 登记和心跳，未接入真实工作区或评分资源。",
+    "两组织测试使用实际生成的配置与模拟数据库、入口，覆盖顺序、配置漂移、错误恢复点、回执丢失、同清单迁移重试和前批异常。单独使用回环 HTTP/HTTPS 服务验证发现无需令牌、HTTPS 握手及部署列表，并拒绝仍受限的入口。"
+  ],
+  "private_report_sha256": {
+    "m704-saas-ts.log": "473dbb794bb3f870689a6a15fff2ca01dfd328457bfaaaae5179acf00b40d613",
+    "m704-saas-schema.log": "8b7d9e298758e8d2a4efd143ee1da7ae76eb3e13a9582640a14e7b7e1b4b3bc6",
+    "m704-saas-gate.log": "cdb106b5921b614e901d9602c1b9298aeb918b339c1e2eb9c6e20e65a28f299e",
+    "m704-saas-rollout.log": "0eb294f28165e994ab2d14bbd5a6c339c8cdae8263dabee98004f6a6fe370b74",
+    "m704-saas-probe.log": "ab03a8a6391a66179430599286203813c35deabbfc7922efab85d3e349a5bd25"
+  },
+  "remaining": [
+    "AC-14、AC-24 双版本的三端安装包、实际私有与多组织 SaaS 升级、真实接单流量、评分及 VM 节点、故障中止和配套恢复点还原待集中验收。",
+    "组织独立部署，每次一个组织短时停机。节点安装、评分资源补充、外部快照与恢复由运营方执行，脚本核对清单与回执。源版 106 尚无进程登记表，必须独立核对旧进程。"
+  ]
+}

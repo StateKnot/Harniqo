@@ -1,0 +1,24 @@
+{
+  "task": "M7-02",
+  "source": "03aac9b96627bccdb01b37c03548febfb3e1d137",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[迁移 129](../../apps/control-plane/workbench-store/129-workspace-reservations.sql) 按宿主登记将交互与 Trial 名额分开，各自用完后可用弹性名额。单任务对比沿用交互分类，评分使用独立节点。[安装](../../deploy/private/execution.md#工作区容量预留)与 [SaaS 切换](../../deploy/saas/rollout.md#旧宿主升级)核对计划、切换票据和实际登记。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、PostgreSQL 17.11 执行和 SaaS 切换回归、类型检查及 Python 3.12 的 10 项部署测试通过。",
+    "复现原登记不接受分类预留。验证同一宿主两个 Trial 先后占用批测和弹性槽，单任务比较仍能领取交互槽，双向不得挤占保留位置。检查清理回执、旧版全弹性模式、空闲宿主首次补录、占用期间拒绝和已固定值不可更改。",
+    "部署测试核对生成的执行机配置与实际登记字段。SaaS 数据库测试拒绝预留数不符的票据请求。未对运行中的实例改配。"
+  ],
+  "private_report_sha256": {
+    "m702-reserve-red.log": "83bdd965d315e587f99aeac38c4e7b466c0f37ecd4fbd7abcd4cd3c7b6506eee",
+    "m702-reserve-claims.log": "ccbac9f876e54d2c085a4b808158dd23592eda2db02805e649b807857e2d9d38",
+    "m702-reserve-upgrade.log": "e7881768426bcdc4d5771df05cd876b5db9f5251615279fa4632bde901f85f24",
+    "m702-reserve-profiles.log": "e2b03e27f34dbd094b5d9b772d6f542b6e2be0d834879351f51291bdf383f533",
+    "m702-reserve-release.log": "cdb106b5921b614e901d9602c1b9298aeb918b339c1e2eb9c6e20e65a28f299e",
+    "m702-reserve-ts.log": "44f4220a45c555c79bd50fbe3efd4d044ef2e745a71f853a654ef99ca6715b8c"
+  },
+  "remaining": [
+    "需在指定服务器同步并迁移，旧版宿主补录预留需先确认无占用。",
+    "AC-13、23、24、30 集中验收需在实际 Runner、评分和多组织站点核实 8 槽负载、队列公平性、故障域损失、清理和恢复。"
+  ]
+}

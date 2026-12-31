@@ -1,0 +1,27 @@
+[Unit]
+Description=Harniqo execution and object reconciliation
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=harniqo-maintenance
+Group=harniqo-ops
+WorkingDirectory=/opt/harniqo
+StateDirectory=harniqo-operations
+StateDirectoryMode=0750
+UMask=0027
+LoadCredential=migrator.database-url:/etc/harniqo-private/migrator.database-url
+LoadCredential=maintenance.json:/etc/harniqo-private/maintenance.json
+Environment=HARNIQO_GC_MODE=inspect
+ExecStart=/opt/harniqo/node/bin/node apps/control-plane/main-operations.ts %d/migrator.database-url %d/maintenance.json /var/lib/harniqo-operations ${HARNIQO_GC_MODE}
+TimeoutStartSec=90s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

@@ -1,0 +1,19 @@
+[Unit]
+Description=Capture a coordinated Harniqo recovery point on the control node
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/harniqo
+ExecStart=/usr/bin/python3 -EsB deploy/private/coordinate.py --online /etc/harniqo-snapshot/plan.json
+TimeoutStartSec=16min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

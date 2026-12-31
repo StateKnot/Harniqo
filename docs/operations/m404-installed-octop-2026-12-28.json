@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-04",
+  "related_tasks": [
+    "M2-07",
+    "M3-03",
+    "M4-07"
+  ],
+  "cases": [
+    "AC-09",
+    "AC-10",
+    "AC-11",
+    "AC-16"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "30093310f633f0b3195caa17d65769250d2cc996",
+  "history_probe_fix": "687997428303fba95f49fc62d72df9cf8c452c8e",
+  "scope": "Octop full service only. Installed macOS arm64 internal builds on 26.6.2, unsigned. Dedicated temporary installation directories. Source and installed ASAR checked before launch. The separate SDK and ACP remain outside these results.",
+  "environment": {
+    "server": "Designated Ubuntu amd64. Isolated PostgreSQL 17 and object storage, control API via loopback tunnel, Worker, mutual TLS connector, pinned Octop 1.0.3b1 with private ordinary user, expert and thread. Temporary preview catalog using registerFixture, not a production admission or permission upgrade.",
+    "gateway": "Authorized AgentOS route, buffered TLS relay on an internal Docker bridge. Only qwen3.8-flash-group reported. Underlying model and billable usage not established.",
+    "desktop": "LAN HTTP discovery, existing OIDC issuer, isolated HTTPS API. Actual installed renderer via smoke driver, dedicated browser login and local sign-out on each passing receipt. Native macOS picker and Save dialog. Isolated sites, tunnel and temporary app copies removed after the checks."
+  },
+  "input": {
+    "path": "examples/evaluation/comparison/orders.txt",
+    "size_bytes": 89,
+    "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97"
+  },
+  "output": {
+    "name": "totals.txt",
+    "content": "East=55,West=60",
+    "size_bytes": 15,
+    "sha256": "cbb721a48b9b48b2d65c1132d1f10b70434d714b82e0d09640ab4c83e7124c71"
+  },
+  "expired_site": {
+    "outcome": "Separate installed submission reached waiting_approval. The request expired during verification, the actions disappeared, and the test operator clicked Cancel Run. The submission probe expected success and failed with cancelled. Counted only as expiry and explicit cancellation evidence.",
+    "seconds": 114.58,
+    "events": 8,
+    "attempts": 1,
+    "native_run_released": true,
+    "decision_received": false,
+    "artifacts": 0,
+    "model_responses": 2,
+    "limitations": "Not an active-generation cancel or a successful answer. No claim of provider cancellation."
+  },
+  "fresh_site": {
+    "checks": "Each click required a unique pending row for the displayed Run with the current Attempt, exact filename, media type, length and content digest, a matching parameters digest and an unexpired deadline. Distinct snapshots and Attempts. API Run IDs matched the desktop receipts. Event counts matched final sequence numbers. No new Run on reopen.",
+    "runs": [
+      {
+        "action": "allow",
+        "seconds": 29.44,
+        "state": "succeeded",
+        "events": 9,
+        "attempts": 1,
+        "received": true,
+        "output_match": true,
+        "native_run_released": true,
+        "artifact_count": 1,
+        "restored_save": "Reopened the completed Run, verified input preview, chose Save on the matching published file. The OS dialog saved a fresh file, checked independently with SHA-256 and byte comparison."
+      },
+      {
+        "action": "deny",
+        "seconds": 27.41,
+        "state": "succeeded",
+        "events": 9,
+        "attempts": 1,
+        "received": true,
+        "output_match": true,
+        "native_run_released": true,
+        "artifact_count": 0,
+        "context": "Reopened the same session, attached a separate snapshot of the public fixture and asked for the previous reply without rereading. Gateway trace retained the earlier turns, with one additional write request and no additional read. Denial explicitly requested no retry and only the prior one-line sum. The earlier different prompt's format failure remains on record."
+      }
+    ],
+    "counts": {
+      "uploads": 2,
+      "distinct_runs": 2,
+      "sessions": 1,
+      "approvals": 2,
+      "artifacts": 1,
+      "gateway_responses": 5
+    },
+    "restore": "Reopened the latest and older results after interrupting a history snapshot request. Original Run IDs and displayed replies matched, zero submissions. Repeated the read-only check with the updated history probe."
+  },
+  "issues": [
+    "An initial launcher indentation error preceded app start. One history probe failed, and another attempt timed out at the native picker before submission. The first site had no Runs before the explicit cancellation case.",
+    "Reproduced a premature history probe failure during automatic selection. The probe now waits for the enabled selector within the existing timeout and still rejects a history read error. All 8 focused desktop tests passed. The first failure was not uniquely attributed. A 403 also occurred on successful logins, without route information."
+  ],
+  "remaining": [
+    "Check cancellation during generation and service interruption while pending separately from the expired-request case. Confirm the source of the login-time 403.",
+    "Formal version and model admission, usage and cost reconciliation, SDK and ACP isolation, other operating systems, signed delivery and full fault checks remain open."
+  ],
+  "receipt_sha256": {
+    "initial_install": "cda5505789ec53001ecbe8664e0c07c6a6cdfda84a529ae70cfa25d1cb0e454a",
+    "history_failed": "1d2deb5cb8ed77bd59327466a8a810f5484500a0a550a254eb1e1e54a67a1bdb",
+    "picker_failed": "6841881a6cfa0e7cdd8d2810ef01f048f15cfd1ecc072f47f8f8cca7ec3c89cc",
+    "cancelled_submission": "6ed650e692bcc522b9e261196445bcd419f6c853a319931e3f99d12c4d7e3e83",
+    "cancelled_database": "9c1aba7b42c18851a76336bb068e65e10125d5e87270591ea8af08f33e4e46af",
+    "allow": "8da89ca2532694815ebac50163c571486df97f1161fd42835715cfbeea491040",
+    "download": "f9c665cf5c93b3a2bcdf4c92ed80b4b795b0cb533d1484cb4a64948104484687",
+    "deny": "f3401b6665115578d8d187de8db1b1b893867b235c134c814ebc15e5c6a7ddb5",
+    "reconnect": "e5c359ef5ffe052dd2787641a7e50be30ff2c5d68aac2d7cf8448a3055a1ebdf",
+    "database": "064f06ee82d724398651d932a4c074f86eabd90572c226e25e6dd15b39d94c98",
+    "approval_rows": "0640b5d6e6984ab8e4ef1604cc42cd15224604c9f53238837f4b35773e201fe4",
+    "gateway": "64b8ac6dae420315b836a246380bda5e0873c881cc085e90088b3de0af720b35",
+    "tools": "6fbf88e0d1c667b3b2d6873495850f540e3c854d9dc2e8e3c235770c8a4ad603",
+    "updated_install": "8b513272743c233f33ae3305c6ff0d07cba3ae041207592bd42f94c20a9cf517",
+    "updated_reconnect": "d7144a0ad84e487e973e1fbd31c5441d942cd3d966c3c26a0e2df90d8fa19531",
+    "history_regression": "36f09db394a4ae87b34d20769499a50d51da8f5fff7c70b54ba586254cabda7e"
+  }
+}

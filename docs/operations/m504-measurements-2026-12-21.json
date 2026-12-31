@@ -1,0 +1,25 @@
+{
+  "task": "M5-04",
+  "source": "266e9e136fe819b4e59621c64f34c68e43c5b4f6",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "对比工作台按候选展示等待、启动、执行、工具事件、人工决定与回答、模型和环境用量。已对账金额优先，估算保留单价版本，未知金额不填零。项目提交者能按适用任务追加标注和选择理由，项目读者能回看历史，项目默认配置保持不变。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 两端类型检查、430 项契约样例、44 项桌面工作台与附件测试、隔离 Electron 控件和本机 PostgreSQL 17.11 HTTPS 回归通过。",
+    "覆盖跨成员只读与提交、撤权、候选与任务身份、幂等冲突、翻页和回执丢失恢复。受控失败和取消记录保留后到的对账金额。",
+    "预绑定 OpenCode 不可按受管 Hermes 发布。初始计价夹具触发 MCP 与发布校验，修正后通过真实 SQL 定价函数配合类型化费率样本验证估算精度和模型不符，接口校验无费率时未知及对账后金额。未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m504-analysis.json": "47fad1d669940f8ef64f4486a3329a7dd730a6f6b5a8fc0112220b8408b9a141",
+    "m504-measurements-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m504-measurements.json": "7391879946b7db6e99de8498d5ea8e0e17daf5d3edad9e83381ee91fc2b72b46",
+    "m504-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m504-ui.log": "4740c95adb7623bb830c51fad1cb45eca3a05b1d47ef8f26392bc6d9cf1309af",
+    "m504-unit.log": "5aab2ca8fa7b14283559bfb200e84de6becf34257708a9974bf43568cc6c0c64"
+  },
+  "remaining": [
+    "11 服务器局域网 SSH 和 FRP 均超时，开发分支待同步。未更新运行服务和安装包。",
+    "集中验收应用迁移 082，三端安装版核对至少三个正式 Harness 的真实计费、冻结单价、不同用量渠道、人工干预、取消及迟到结算，确认选择历史可复现。",
+    "等待时间包含获得独占工作区前的准备时间。工具数量仅统计保留的观测事件，历史缺失时间不回填。"
+  ]
+}

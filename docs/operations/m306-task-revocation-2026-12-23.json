@@ -1,0 +1,64 @@
+{
+  "task": "M3-06",
+  "criteria": [
+    "PR-08",
+    "AC-03",
+    "AC-06",
+    "AC-10",
+    "AC-25"
+  ],
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "source": "1ca55edc2f4501fdcc2ba842ef8102901eb24134",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, PostgreSQL 17.11, HTTPS/JWT, 受控网关",
+  "result": "PASS",
+  "scope": "桌面任务中心与项目撤权的本机子项",
+  "parent_status": "IMPLEMENTED",
+  "reproduced": [
+    "任务详情拒绝后未丢弃列表，断网时仍显示过期摘要。",
+    "早于拒绝发出的列表请求可在拒绝后恢复旧结果。",
+    "失去授权后没有请求关闭先前的通知。"
+  ],
+  "checks": [
+    "主进程、renderer、桌面测试和控制面类型通过。47 项工作台、诊断与任务导出回归通过，收紧通知断言后另复验其中 2 项。通知接口由测试替身记录，检查内容、去重、失效关闭请求和普通断网保留。",
+    "隔离 Electron 窗口使用受控桌面接口。无系统通知时查看其他会话、定位待办、重连、按版本已读、查看成员任务。分别模拟详情拒绝和标记已读被拒，接着网络中断，旧摘要、未读数和详情均不再显示。修正恢复断言使其仅检查任务详情，避免误匹配常驻的下发指令按钮。Vite 仍提醒分块大于 500 kB。",
+    "workbench-routes.integration.ts 启用桌面回执恢复。撤销测试成员读取权限，同一 ETag 由 304 变为 200 空目录，旧游标、会话和任务搜索均为空。不可见任务的已读写入按 mark_task_read 返回 404 NOT_FOUND，详情返回 403。先恢复只读，逐项比对未读状态与任务，再恢复提交并核对 can_stop。桌面审批进程重启后恢复待办并完成受控拒绝及批准。",
+    "首轮联验误期望已读返回 403，第二轮误将恢复提交后的 can_stop 与只读期作全等比较。依据 SQL 语义修正两项并分别验证只读和可提交状态，完整复验通过。"
+  ],
+  "integration": [
+    {
+      "scope": "M3-06 task revocation",
+      "conditional": [
+        304,
+        200
+      ],
+      "cursor": 0,
+      "search": 0,
+      "unread": 0,
+      "alerts": 0,
+      "mark": 404
+    },
+    {
+      "scope": "M3-06 task restoration",
+      "unchangedReadReceipts": true,
+      "readOnly": true,
+      "submitRestored": true
+    }
+  ],
+  "limitations": [
+    "未连接指定服务器，未安装或替换客户端。未验证三端安装版系统通知授权、投递、点击和撤回，不能保证系统已清除历史通知。",
+    "本机数据库使用一次性测试数据。仍需指定站点多账号、真实 Harness 和桌面安装版端到端验收。"
+  ],
+  "private_logs_sha256": {
+    "access-denial-red": "1c87c999bdeb1505f3dbb880277ff98dd534b34eb1fb6e8eebcce2814bceb974",
+    "access-ui-red": "d77d2b001c6bba7edef02be66dbdefd277eab6e37dae3575b1c8cd21800a752a",
+    "access-types": "cffb82e6d2b46780abd6cf6de23d1229b4ca20f194d104e066a918cf8fd678f1",
+    "authorization-types-final": "776c7ba79a76a31aaacafca83845f5125dc485c0d985b6f8e7cdd9481e51b8bd",
+    "access-final": "caf29c97af97437e6c929c07a1549fa12d6d24ec640c331c3c893bd3de11c6c8",
+    "access-ui-recovery": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "workbench-serial": "799e7dd2f41048d62c82cc910e95619b3f74bbb772407819f79a3ae7918783ed",
+    "revocation-routes": "9147907653fdaeae1a81bbf0a3493fe911f1569ee3dc26ed8e8f9a1dff01e846",
+    "revocation-recovery": "5c803aec5a45f393486e00c4781fb0b95eb1c69cfb4a1afb0f1592d8377534e7",
+    "revocation-final": "542cb6f8e95f4c866367b9fa3e48044d85d5fcc4234e6105879904182f116cd2"
+  }
+}

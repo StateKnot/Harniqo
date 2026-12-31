@@ -1,0 +1,43 @@
+{
+  "task": "code",
+  "appendToAnswer": "\n\nif __name__ == '__main__':\n    import json\n    _hn_in = json.loads(input())\n    _hn_old = _hn_in.copy()\n    _hn_out = compact(_hn_in)\n    print(json.dumps([type(_hn_out) is list, _hn_out is not _hn_in, _hn_in == _hn_old, _hn_out]))\n",
+  "verifier": {
+    "kind": "code",
+    "runtime": "python3.12",
+    "filename": "compact.py",
+    "cases": [
+      {
+        "stdin": "[]\n",
+        "expected": "[true, true, true, []]\n"
+      },
+      {
+        "stdin": "[1]\n",
+        "expected": "[true, true, true, [1]]\n"
+      },
+      {
+        "stdin": "[1, 1, 1]\n",
+        "expected": "[true, true, true, [1]]\n"
+      },
+      {
+        "stdin": "[2, 2, 3, 2, 2]\n",
+        "expected": "[true, true, true, [2, 3, 2]]\n"
+      },
+      {
+        "stdin": "[-9, -9, 0, -9]\n",
+        "expected": "[true, true, true, [-9, 0, -9]]\n"
+      },
+      {
+        "stdin": "[0, 0, 1, 1, 0, 0]\n",
+        "expected": "[true, true, true, [0, 1, 0]]\n"
+      },
+      {
+        "stdin": "[2, 3, 2, 3]\n",
+        "expected": "[true, true, true, [2, 3, 2, 3]]\n"
+      },
+      {
+        "stdin": "[0, 1, 1, 1, -2, -2, 1, 0]\n",
+        "expected": "[true, true, true, [0, 1, -2, 1, 0]]\n"
+      }
+    ]
+  }
+}

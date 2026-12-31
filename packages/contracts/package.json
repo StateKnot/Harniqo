@@ -6,6 +6,7 @@
   "engines": { "node": "24.22.1" },
   "exports": {
     ".": "./discovery.ts",
+    "./compatibility": "./compatibility.ts",
     "./validation": "./validation.ts"
   },
   "scripts": { "typecheck": "tsc --noEmit" },

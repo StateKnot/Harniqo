@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,6 +32,7 @@ const browserDone = new Promise(resolve => {
   browser.once('exit', resolve);
 });
 const deadline = Date.now() + 13000;
+const remaining = () => Math.max(0, deadline - Date.now());
 let connection;
 let nextId = 0;
 let stopped = false;
@@ -54,7 +55,7 @@ function cdp(method, params) {
     const timeout = setTimeout(() => {
       connection.removeEventListener('message', onMessage);
       reject(new Error('Browser debugger response timed out'));
-    }, 1500);
+    }, remaining());
     function onMessage(event) {
       const response = JSON.parse(event.data);
       if (response.id !== id) return;
@@ -68,14 +69,32 @@ function cdp(method, params) {
   });
 }
 
+let phase = 'startup';
 try {
   const port = await waitFor(async () => {
     try { return Number((await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
     catch { return 0; }
   }, 'debugger startup');
-  const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1500) })).json();
-  connection = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
-  await once(connection, 'open', { signal: AbortSignal.timeout(1500) });
+  // Chrome can publish DevToolsActivePort before it registers the first tab.
+  // Wait only for our blank page, within the original startup deadline.
+  phase = 'target';
+  const pageSocket = await waitFor(async () => {
+    let response;
+    try {
+      response = await fetch('http://127.0.0.1:' + port + '/json/list', {
+        signal: AbortSignal.timeout(remaining()), redirect: 'error',
+      });
+    } catch (error) {
+      if (error.cause?.code === 'ECONNREFUSED') return;
+      throw error;
+    }
+    const pages = await response.json();
+    return pages.find(page => page.type === 'page' && page.url === 'about:blank')?.webSocketDebuggerUrl;
+  }, 'the initial browser tab');
+  phase = 'socket';
+  connection = new WebSocket(pageSocket);
+  await once(connection, 'open', { signal: AbortSignal.timeout(remaining()) });
+  phase = 'authorization';
   const navigation = await cdp('Page.navigate', { url: authorization.href });
   if (navigation.errorText) throw new Error('Browser authorization page failed to load');
   const loginForm = `location.origin === ${JSON.stringify(issuer.origin)}
@@ -84,20 +103,33 @@ try {
     const value = await cdp('Runtime.evaluate', { expression: loginForm, returnByValue: true });
     return value.result?.value === true;
   }, 'the trusted Keycloak login page');
+  phase = 'submit';
   await cdp('Runtime.evaluate', { expression: `(() => {
     if (!(${loginForm})) throw new Error('Login page changed');
     document.querySelector('#kc-form-login #username').value = ${JSON.stringify(username)};
     document.querySelector('#kc-form-login #password').value = ${JSON.stringify(password)};
     document.querySelector('#kc-form-login').requestSubmit();
   })()` });
+  phase = 'callback';
   const callback = new URL(authorization.searchParams.get('redirect_uri'));
   await waitFor(async () => {
-    const value = await cdp('Runtime.evaluate', {
-      expression: `location.origin === ${JSON.stringify(callback.origin)} && location.pathname === ${JSON.stringify(callback.pathname)}`,
-      returnByValue: true,
-    });
-    return value.result?.value === true;
+    // The login page's JS context is destroyed during the redirect.
+    const { frameTree } = await cdp('Page.getFrameTree', {});
+    const target = URL.parse(frameTree.frame.url);
+    return target?.origin === callback.origin && target.pathname === callback.pathname;
   }, 'the desktop loopback callback');
+} catch (error) {
+  // Report only a fixed phase and source line, never browser or issuer details.
+  if (browser.exitCode !== null || browser.signalCode !== null) phase = 'browser_exited';
+  const line = error.stack?.match(/test-browser[.]mjs:(\d+)/)?.[1] ?? 'unknown';
+  console.error('Browser check failed at ' + phase + ' line ' + line);
+  // The installed desktop suppresses child stderr. Share only a fixed phase
+  // with the temporary qualification parent, never an exception or URL.
+  if (process.env.HARNIQO_TEST_BROWSER_FAILURE_FILE) {
+    await writeFile(process.env.HARNIQO_TEST_BROWSER_FAILURE_FILE, phase + '\n',
+      { flag: 'wx', mode: 0o600 }).catch(() => {});
+  }
+  process.exitCode = 1;
 } finally {
   process.removeListener('SIGTERM', stop);
   process.removeListener('SIGINT', stop);
@@ -108,5 +140,5 @@ try {
     browser.kill('SIGKILL');
     await browserDone;
   }
-  await rm(profile, { force: true, recursive: true });
+  await rm(profile, { force: true, recursive: true, maxRetries: 3 });
 }

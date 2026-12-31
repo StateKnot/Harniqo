@@ -1,0 +1,30 @@
+{
+  "task": "M1-04",
+  "related": [
+    "M1-02",
+    "M8-04"
+  ],
+  "source": "29e0a97a1f5d48ff8434db1463acf2dc6d440f82",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "AC-27",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, PostgreSQL 17.11 Debian linux/amd64, disposable tmpfs",
+  "database_image_digest": "sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+  "checks": [
+    "控制面 TypeScript 检查通过。workbench-routes.integration.ts 完整通过，1 项成功、0 失败、0 跳过。通过 HTTPS 提交任务，使用受理回执的运行 ID。",
+    "使用 harniqo_control 登录，实际身份和会话身份一致。无超级用户权限、无 BYPASSRLS、无四张被测表的所有者角色，四表 row_security_active 为真。",
+    "同一 PostgreSQL 后端 PID。A 可读自己的成员关系、执行目标、运行、事件。复用同一项目 UUID 的组织 B 和同组织另一项目的成员各自只读到自己的成员关系，均看不到 A 的目标、运行和事件。",
+    "两名有提交权限的成员分别把本组织和项目下的事件关联到 A 的运行，run_events 两次返回外键错误 23503 并回滚。提交和回滚后均无组织或成员上下文，最终 A 仍可读。",
+    "全缺、缺组织、缺成员及组织与成员混配均无可见记录。"
+  ],
+  "logs_sha256": {
+    "routes": "9ea19942b92aa058654d416eddbb2526a2155d806a40b285ce52a57c86a1d787",
+    "ts": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431"
+  },
+  "limits": [
+    "本机隔离数据库和受控执行端。没有调用真实模型或使用生产数据。",
+    "指定服务器复验、三端跨组织资源授权、撤权及完整站点隔离和恢复仍待验。"
+  ]
+}

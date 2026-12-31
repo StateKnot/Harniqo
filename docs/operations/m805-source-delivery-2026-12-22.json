@@ -1,0 +1,22 @@
+{
+  "task": "M8-05",
+  "source": "c03416efb708b5cb9b88d3ae675a02752b713b79",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[源码导出与还原](../../scripts/release/README.md)核对提交、树、权限与归档摘要，生成时检查受限文件、私网样例和必需的[第三方声明](../../THIRD_PARTY_NOTICES.md)。[根目录指南](../../README.md)串联示例、部署、登录、贡献、运维与私密报告。",
+  "checks": [
+    "从 1127 个 Git 文件生成单提交候选包。在独立 Linux amd64 目录还原，提交、Git 树、fsck 和干净状态通过。使用 Node 24.22.1、pnpm 11.5.2 离线缓存安装 99 个生产依赖，文件、代码、审批三类输入检查通过。",
+    "源码导出回归 3 项、Hermes Adapter 12 项通过。示例已移除具体部署地址和目录，保留历史提交。GitHub 私密报告开关启用并回读确认。",
+    "本次源码归档 SHA-256 eef8f198da8a467bf551bb26c6bec81860e754a1a04635dbd11ea22b49051f54。文件树 6bb197b47b055c80a50fa73aac6a88174d58be49。"
+  ],
+  "private_report_sha256": {
+    "m804-runtime-source-adapter.log": "348ae960a50fe7cbb902e98c1f69aa4996e26c0b1fce7298a24ca406df90dd2a",
+    "m804-runtime-source-tests.log": "89ef97056036060fb674e6e9750b226f4d121f9173da694640afcb2698524779",
+    "m804-runtime-src.log": "2dab0355c16dfc2a3250538d84b549b536fa3cee9c21448e46d109768e7f5392",
+    "m804-runtime-src-restore.log": "f5ff0a266b6808a60c8d560652fe587b9178ca891e44afe93325b4ae92d1e319"
+  },
+  "remaining": [
+    "离线输入检查没有执行真实模型任务。全新无内部文件的环境构建、全量测试、私有部署、示例任务执行与维护流程待集中验收。",
+    "源码检查只覆盖限定模式，发行材料与正式制品仍需 M8-04 全面审查和签名。未发布候选包。"
+  ]
+}

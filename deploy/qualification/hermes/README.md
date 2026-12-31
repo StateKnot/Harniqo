@@ -1,8 +1,20 @@
 # Hermes 原生接口准入组合
 
+[工作区记忆](../../workbench/README.md#choose-workspace-memory-for-hermes)使用受管工具 `harniqo_memory`，保持安全模式。显式策略关闭 Hermes 内置记忆和用户画像。仅 `workspace` 模式允许按需读取、整份更新和清空笔记。私有 HOME 中的 `harniqo-note.json` 绑定组织、项目、成员、工作区及部署修订，恢复时核对范围和权限。清空笔记不会删除历史对话或模型已处理的数据。
+
+启用[受管技能](../../workbench/README.md#install-and-pin-hermes-instruction-skills)时，启动器校验只读模型文件中的技能正文，固定预加载顺序。镜像构建时检查锁定版本的 Runs 入口，在每轮原生 `ephemeral_system_prompt` 中加入技能说明，保留原请求指令。仅处理审核过的单文件 Markdown，工具权限独立生效。升级后须使用新镜像摘要重新准入。
+
+受管部署可在只读 `/run/config/model.json` 中固定[工具策略](../../workbench/README.md#limit-tools-on-a-managed-hermes-deployment)。显式策略关闭所有资格测试工具，按组合授权输入、澄清和逐次审批写入。工具发现与直接调用分别检查权限。运行原有资格测试时使用未指定策略的独立测试配置。启用新策略前须重建镜像并登记对应版本及能力证据。
+
 这是 M0-03 的 **可信原生接口准入容器组合**，身份固定为源码 `a382af23f4c067d23463b5781958684c2cda82bc` 加 Harniqo 受控工具 profile；不是上游完整产品镜像，也不是 SaaS 隔离通过的证据。生产时相同运行包仍须进入已授权 KVM，另验身份、网络、文件、资源、取消和恢复边界。
 
 本目录仅提供构建与启动材料。写入材料、静态检查、合成工具自测、成功构建、健康接口、真实模型工具回执是不同证据；不能用前几项替代真实 Harness 准入。未运行前不填 passed。
+
+## 响应模型与用量
+
+同一专用容器只允许一个执行尝试。连接器封存尝试后，传输层检查上游返回的 JSON 或完整事件流，要求模型名称逐项一致。校验通过且没有重定向时，在私有 `/data/hermes/harniqo-response-model.json` 原子更新执行尝试 ID 和响应名称，文件权限为 0600。不要把此目录与工作区共用，或向其他实例开放写入。部署新组合前应排空原容器，保留原状态和镜像用于回退。
+
+原生运行完成且未返回名称时，连接器按同一次尝试读取上报值。旧记录、挂载不符或缺少记录时不补填。它不提供独立的账单或底层推理模型证明。网关可以只返回组名。实际支持范围须另核对[候选证据](../../../docs/operations/m407-hermes-response-label-2026-12-28.json)和供应商逐次调用记录。
 
 ## 固定身份与 primary 核验
 
@@ -24,7 +36,7 @@
 
 后续四工具组合保留上述写读工具，并新增 `qualification_wait` 与 `qualification_approved_write`：前者最多等待45秒、检查上游线程中断标志并记录实际 PID/start_ticks；后者通过上游 `request_tool_approval` 人工闸门，只在明确批准后写固定合成文件。它们验证原生中断和审批协议，仍不代表通用 shell/file 工具策略已验收。新旧组合按 image ID、recipe SHA 分开，原始失败不覆盖。[生命周期探针](../../../scripts/qualification/HERMES-LIFECYCLE.md)
 
-四工具组合同时在每个原生 Gateway/Worker 的实际 httpx send 处安装只记录 hash 的传输观察器，保持原请求与主循环实现。模型锁接口、canonical 接口的差异以及实际 endpoint 证据见 [调查结论](../../../research/hermes-native-model-evidence.md)。`transport_audit.py` 与入口文件均记录在 recipe SHA 中；它属于明确版本化的 Harniqo 验收组合。完整启动、私有凭据挂载、进程截止、日志留证和归属核对后的回收使用 [验收操作者](../../../scripts/qualification/HERMES-OPERATOR.md)。
+当前候选在每个原生 Gateway/Worker 的 httpx send 处记录请求摘要。入口用私有配置设置预期模型，发送前核对请求的模型 ID。收到成功响应后，先校验 JSON 的模型字段或 SSE 的每个数据块与结束标识，最多缓存 2 MiB，再向 SDK 交付。缺失、混用或替换模型 ID 会失败。缓存会延迟首段输出。仅有组名时只能确认路由组，不能确认底层模型。升级时排空原部署，保留原镜像和状态，按发布清单核对新镜像与构建输入。模型锁接口、canonical 接口的差异以及实际 endpoint 证据见 [调查结论](../../../research/hermes-native-model-evidence.md)。`transport_audit.py` 与入口文件均记录在 recipe SHA 中；它属于明确版本化的 Harniqo 验收组合。完整启动、私有凭据挂载、进程截止、日志留证和归属核对后的回收使用 [验收操作者](../../../scripts/qualification/HERMES-OPERATOR.md)。
 
 ## 构建
 
@@ -93,6 +105,8 @@ requirements是 `pip sync` 的位置参数，不能照搬 `pip install -r`。`pi
 冻结导出默认header会记录命令及output-file路径。同一requirements内容换输出路径后，原始文件SHA可能变化；追踪原文件时保存其SHA，比较依赖选择时另核规范化的requirement、marker与hash集合及实际目标wheel，不用header路径差异推断版本改变。清单必须保存原锁SHA、target markers/tags、选择、每文件来源与hash、实际安装版本和失败记录，不能只保存一个目录名。
 
 这些结论仅构成离线依赖与构建前置证据。独立import实验尚使用Python base的SQLite3.46.1；最终配方的固定SQLite3.53.4、完整镜像构建、归档、原生会话/工具/流式/取消/恢复，以及KVM执行边界仍由对应真实用例验收，不从74包同步成功推导Harness通过。原始失败与成功报告保存在私有 `.private/qualification/hermes-offline-inputs/<closure-sha256>/`，公开文档不写实际宿主路径或凭据名。
+
+本机构建标签在上游版本后追加构建配方摘要的前 16 位，区分同一上游版本下的不同启动器与工具实现。部署时仍使用完整镜像 ID，封盘时核对容器内的启动器和工具模块与当前受控源码一致。
 
 输出为 `images/containers/hermes/git-a382af23f4c0/sha256-<docker-image-store-id>.docker.tar` 及 `.docker.tar.provenance.json`。格式明确为 Docker archive；`image_id` 保留Docker构建返回的可运行引用，兼容字段 `image_digest` 采用同值，`digest_kind=docker-image-store-id`。不同image store的ID含义可能不同；不能一概认定为config或已发布registry manifest的摘要。归档文件SHA-256另行记录，不与该ID混用。按provenance的精确 `image_id` 启动，不依赖可变本地tag。
 

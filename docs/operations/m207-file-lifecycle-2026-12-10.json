@@ -1,0 +1,109 @@
+{
+  "date": "2026-12-10",
+  "task_ids": [
+    "M2-07"
+  ],
+  "status": "IMPLEMENTED",
+  "parent_status": "IN_PROGRESS",
+  "scope": "Persistent file-object lifecycle and bounded reclamation slice; not complete M2-07 or end-to-end hard-kill recovery",
+  "implementation_commit": "82a5847076a46023cbceea5d048a085dde693687",
+  "delivered": [
+    "010 migration registers exact scoped object identity before PUT and backfills known 009 keys; runtime cannot change maintenance state or delete journal rows.",
+    "Interrupted input and caught artifact publication failures retain object bytes and read them back for idempotent publication. Same frozen artifact after deliberately failed DB INSERT performs one PUT.",
+    "Snapshot publication and upload expiry share locks and database guards. Referenced inputs and published artifacts remain protected; expired upload tombstones release logical upload quota and reject same-key revival.",
+    "Explicit schema-owner CLI defaults to dry-run. Exact-key cleanup uses scope, bounded batch/time, dual continuation cursors and durable deleting/deleted states; delayed writes can be removed on subsequent bounded tombstone revisits.",
+    "Control-plane sends exact manifest ACK after authoritative Artifact publication. Connector persists ACK and reclaims only after durable matching native terminal/writer-stop proof; partial cleanup retries preserve command/stop/manifest tombstones.",
+    "File-ready protocol v2 is required for publication ACK. Old file protocol is rejected before file dispatch; old text-only connectors remain compatible. Native image materialization label is unchanged."
+  ],
+  "development_checks": [
+    {
+      "scope": "PostgreSQL 17.11 forced-RLS database and controlled byte store: 8 tests including parent; expiry/quota, referenced and foreign-scope protection, uncertain PUT/DB ACK, exact deletion retry, active writers, bounded dual cursors, late PUT tombstone revisit and corruption.",
+      "result": "passed",
+      "private_log": "assets-verified.log",
+      "sha256": "8b3612799577706fca17b842e225949db4bfe7b6a1b0d993c43988e499ca868a"
+    },
+    {
+      "scope": "Actual PostgreSQL, HTTPS/JWT, loopback mTLS and SDK HTTP S3 fixture: deliberately failed first Artifact INSERT recovers with exactly one object PUT; durable publication/stop ACK reclaims cache; protected snapshot and artifact remain readable. Native Hermes is controlled; no model.",
+      "result": "passed",
+      "private_log": "route-final.log",
+      "sha256": "8f42cf07ced3d2450e05b0bdd2ace990035e8e9bc8e29453637ffe7d94a88f56"
+    },
+    {
+      "scope": "2 PostgreSQL Run transaction/history tests with minimal 010 migration dependencies.",
+      "result": "passed",
+      "private_log": "store-final.log",
+      "sha256": "9473233cd0a895808e5e462d0761f9df07c38aa1e83b2bd834fd3ef408df1ed2"
+    },
+    {
+      "scope": "PostgreSQL existing execution/cancellation/terminal projection regression after 010 migration.",
+      "result": "passed",
+      "private_log": "execution-final.log",
+      "sha256": "8bcb21c18744649ce12560423c54896d14b5572734fed0b5c3cf43b5a17eb6aa"
+    },
+    {
+      "scope": "PostgreSQL assignment, queue, lost-start and Worker recovery regression after 010 migration; does not establish expired-grant artifact recovery.",
+      "result": "passed",
+      "private_log": "worker-final.log",
+      "sha256": "914cb8da8c3f78cb32aeec3069505235348ed232131554aea996bc704efdcaea"
+    },
+    {
+      "scope": "5 local filesystem tests: exact frozen ACK, stopped-writer prerequisite, partial cleanup restart, other Attempt pointer preservation, unexpected/modified files retained.",
+      "result": "passed",
+      "private_log": "execution-files-first.log",
+      "sha256": "15c61d9733267a7b1197fad6d8a420379aa9a9ea80e11d1694935e30aedfc282"
+    },
+    {
+      "scope": "5 actual loopback mTLS/connector tests: ACK durability and lost response, cleanup failure recovery, start tombstone preservation, file protocol v2 gating and old text-only readiness compatibility.",
+      "result": "passed",
+      "private_log": "execution-protocol-version.log",
+      "sha256": "3771a25f73f3b77b7844daddcb14109697265430e06284aa07eb77f77eb59a1f"
+    },
+    {
+      "scope": "Control-plane, worker and connector TypeScript; exit 0, success log is empty.",
+      "result": "passed",
+      "private_log": "execution-protocol-typecheck.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "development_failures_preserved": [
+    {
+      "evidence": "assets-red.log",
+      "cause": "Lifecycle entry point initially missing; subsequent implementation and PostgreSQL suite passed."
+    },
+    {
+      "evidence": "assets-late-put-red.log",
+      "cause": "Intermediate store/migration mismatch: filename NOT NULL during parallel development; not evidence of a late-PUT assertion failure."
+    },
+    {
+      "evidence": "assets-final.log",
+      "cause": "PostgreSQL inferred an interval parameter in tombstone cutoff arithmetic. Explicit timestamptz cast fixed the query; assets-verified.log passes all eight tests."
+    },
+    {
+      "evidence": "execution-typecheck-first.log / execution-typecheck-second.log",
+      "cause": "Intermediate ACK fixtures and lifecycle imports not yet complete; final protocol typecheck exits zero."
+    }
+  ],
+  "remaining_development": [
+    "M2-05: a Worker hard kill can retain an artifact writer token for 15 minutes, while dedicated execution authorization is at most 120 seconds. Ordinary coordinator recovery still depends on a healthy execution binding; automatic same-Attempt terminal/artifact recovery after grant expiry is not implemented. Storage-publisher retry alone is insufficient.",
+    "M2-05: the existing connector command journal remains capped at 128 records. File cache reclamation does not implement sustained admission/history archival.",
+    "M2-02/M2-07: production VM input delivery and artifact collection are still unimplemented; this path is for a dedicated trusted container.",
+    "M2-03/M2-07: native artifact writing remains text-only and limited to 2MiB per file; broader native file capability remains work.",
+    "M7: final retention/deletion of referenced inputs, published artifacts, database tombstones and bucket version history, plus explicit production scheduling, remain original operational work. Unknown unregistered legacy objects are not inferred or swept."
+  ],
+  "deferred_acceptance": [
+    "Designated-server 010 upgrade with real existing data and actual SeaweedFS/customer S3; current tests use fresh temporary databases and controlled stores.",
+    "Installed macOS/Windows/Linux select/upload/execute/download flow, actual native Hermes/model, VM isolation and live revocation.",
+    "Real process hard kill, late storage effects, large files, concurrency, capacity, backup and retention acceptance after required implementations.",
+    "New pinned image build/archive/checksum under images and actual deployment upgrade compatibility."
+  ],
+  "resources": {
+    "model_calls": 0,
+    "installed_client_changed": false,
+    "deployed_service_changed": false,
+    "production_cleanup_run": false,
+    "new_images_or_dependencies": false,
+    "postgres": "Cached PostgreSQL17.11 image; temporary memory-backed loopback containers stopped; final docker ps filter found none.",
+    "disk": "18GiB available at last df. Small existing task caches retained, no large build or unrelated cleanup. Space change is not claimed as cleanup savings."
+  },
+  "next_task": "M2-05 same-Attempt terminal/artifact recovery after Worker hard exit or execution authorization expiry; then M2-06 full event following/source event handling"
+}

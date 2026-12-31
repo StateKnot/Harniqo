@@ -1,0 +1,12 @@
+{
+  "id": "kilo-code",
+  "argv": [
+    "kilo",
+    "run",
+    "--format",
+    "json",
+    "$prompt"
+  ],
+  "stdin": false,
+  "format": "kilo"
+}

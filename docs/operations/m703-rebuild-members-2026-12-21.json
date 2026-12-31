@@ -1,0 +1,24 @@
+{
+  "task": "M7-03",
+  "source": "1a55bf6dbc1ae3235482d07d8a5e0d67b44b3f41",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[恢复执行端和成员工作区](../../deploy/private/recovery.md#恢复执行端和成员工作区)支持管理员通过桌面端向原成员重新授权新实例。原会话停用，恢复数据绑定原成员、工作区、发布版本和归档摘要。新 VM 领取前再次发生故障仍保留原归档引用。",
+  "checks": [
+    "macOS arm64 上通过桌面类型检查、Docker PostgreSQL 17 物理还原和重新授权回归。缺归档、归属错误、代次不匹配与权限撤销均拒绝。新预备主机领取带归档的任务，重复请求不增发。",
+    "首次构造新主机时，能力检查和模型检查依次拒绝缺失记录。补齐合成检查数据后通过。使用合成身份、注册与任务数据，未调用真实模型。",
+    "13 项 Python 回归通过。Node 24 另通过 2 项已有受管主机测试，使用合成工作区检查数据导出、归档展开和 VM 安装暂存，未启动虚拟机。"
+  ],
+  "private_report_sha256": {
+    "m703-rebuild-renderer.log": "34b040ff0d8cbaad069936befaa424efb0f24a0198feded0422700f2487275f9",
+    "m703-rebuild-files.log": "083942298db36f78deff965481032c1f6473e9820a9993bdcd4b58f3708b4fda",
+    "m703-rebuild.log.1797863515": "1e015e4192f580ae575a0c062b4b80600374f262bf55dd8bfabeaca139c3764b",
+    "m703-rebuild.log.1797863555": "7b7b2e9dc524bd7bbdcc04e36ec18759abf5225093bb741387019296c4a84d30",
+    "m703-rebuild.log": "5e25d833ba00f52689caf8561f36fa088dabf97fc637b526eeafb435eeec342a",
+    "m703-rebuild-install.log": "a8bee0e028f97f9f86784bbe7c72bddadab129d5710e46d5b8b38076730eb54a"
+  },
+  "remaining": [
+    "源站备份需包含迁移 105。管理员需离线导出并安全交接归档。待实现在线一致性快照，待集中核验真实 KVM 和 libguestfs、安装版、模型、独立站点和时间目标。",
+    "11 服务器两路 SSH 超时，既有下载会话断开，远端进程状态未知。未重新启动下载或部署。"
+  ]
+}

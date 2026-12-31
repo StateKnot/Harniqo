@@ -1,0 +1,120 @@
+{
+  "date_utc": "2026-12-29",
+  "source": "b9001d9f1913fcdff9e75bf97741910a8df78911",
+  "previous": "m607-installed-save-2026-12-29.json",
+  "phase": "集中验收",
+  "tasks": {
+    "M6-06": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "cases_partial": [
+    "AC-19",
+    "AC-21",
+    "AC-22"
+  ],
+  "qualification_passed": false,
+  "scope": "安装版离线逐项核对既有三候选实验的用量、执行与独立评分账单。原始安装版下发、工具执行与无网 KVM 评分见前次记录。本次未登录、下发、调用模型或重新评分。",
+  "desktop": {
+    "version": "0.1.0",
+    "sourceInputHash": "3922e335c90133deec95cdceafafa3cdccd225523fcd507f8bfe19add5829a9f",
+    "sourceDirty": false,
+    "platform": "darwin",
+    "arch": "arm64",
+    "asar_sha256": "2c1b794653d05fa4effc81ffeec28d5a0f567559e5ec5cadec7997745f3e1bc0",
+    "installation": "单独目录的本地签名 .app，原生打包与安装后 ASAR 一致，签名验证及安装启动自检通过。未覆盖日常客户端。"
+  },
+  "input_sha256": {
+    "01-audit.json": "17722998d34620c603421c8ddd4ed5c052113ed9b1aec4048c6e1175f757728e",
+    "02-normal.json": "95f9424b9db9f2aab84671909841216691fc12ce054ad47b1e34c51b553b6660",
+    "03-wrong-grade.json": "b65a3b664c891b407ae6694db88624c78ec12a7c89912d2c2cf0bfd64e13a67c"
+  },
+  "manifest_sha256": "aa4c3d209f9d3806937a104a2c06d1067e531741ac18e6ad3ac1a50210cddef4",
+  "prior_trials": 3,
+  "new_trials": 0,
+  "new_grading_jobs": 0,
+  "baseline_credit": 0,
+  "checks": [
+    "系统打开面板的辅助功能点击未进入验收目录，窗口截图请求超时。改用另一套原生窗口驱动，按安装路径和文件名双击。核对界面显示的提交和构建输入摘要。依据界面文本与窗口目检，另存脱敏抄录，未归档新截图。",
+    "加载原对账报告的逐字节副本。逐项展开三种候选的评分、费用、执行尝试和客观评分。每次仅展示选中试验的账单，各次主评分 ID 与账单相同。下表逐项对照原文件的 token 数、阶段耗时、环境占用与两类估算。",
+    "单独交换两条评分费用的评分编号，保留其余字段。错误副本被拒，页面不再显示旧成绩与费用。打开原普通报告的逐字节副本，清单、用量和三项成绩仍在，未显示逐项账单及旧估算。"
+  ],
+  "rows": [
+    {
+      "harness": "hermes",
+      "input_tokens": 9492,
+      "output_tokens": 242,
+      "tokens": 9734,
+      "environment_ms": 28031,
+      "model_estimate_cny": "0.020194",
+      "environment_estimate_cny": "0.028031",
+      "wait_ms": 1488,
+      "startup_ms": 9854,
+      "execution_ms": 18176,
+      "grading_ms": 43935,
+      "human_ms": 0
+    },
+    {
+      "harness": "openclaw",
+      "input_tokens": 15041,
+      "output_tokens": 398,
+      "tokens": 15439,
+      "environment_ms": 32216,
+      "model_estimate_cny": "0.047511",
+      "environment_estimate_cny": "0.032216",
+      "wait_ms": 1486,
+      "startup_ms": 17001,
+      "execution_ms": 15214,
+      "grading_ms": 44524,
+      "human_ms": 0
+    },
+    {
+      "harness": "opencode",
+      "input_tokens": 13071,
+      "output_tokens": 298,
+      "tokens": 13369,
+      "environment_ms": 19981,
+      "model_estimate_cny": "0.05437",
+      "environment_estimate_cny": "0.019981",
+      "wait_ms": 1487,
+      "startup_ms": 9007,
+      "execution_ms": 10972,
+      "grading_ms": 44202,
+      "human_ms": 0
+    }
+  ],
+  "unsettled": {
+    "model_estimate_cny": "0.122075",
+    "environment_estimate_cny": "0.080228",
+    "tokens": 38542,
+    "actual": null,
+    "grading_actual": null,
+    "explanation": "执行和评分各三笔未定价。估算来自实验价目，合计结算值未知。"
+  },
+  "regressions": [
+    "Node 24.22.1。先复现 180 项对账报告未向本地视图提供费用。修复后 6 项离线回归通过，覆盖末页、精度、更正、待结算及错配拒绝。受控清单不计入正式基线。",
+    "桌面三项类型编译和 Electron 界面回归通过。首次全套测试因本机环回监听受限导致 4 项失败。恢复测试所需的回环访问后 245 项全通过。Vite 有构建块超过 500 kB 的提醒。"
+  ],
+  "cleanup": {
+    "reclaimed_directories": 5,
+    "before_KiB": 126023932,
+    "after_KiB": 126585940,
+    "change_KiB": 562008
+  },
+  "private_sha256": {
+    "installed-check.json": "63619331e2d35ea8f9d300a064d2bdfe61db9b35c1711a9cedd066f7331cdc4f",
+    "types.log": "234234ae60d79fb7f4e4aa54ecf21c40297ace283df68ff2371ece8cb04d0055",
+    "red.log": "e7bd7477ac9e19822efbb16308f1a8ce10e7fe71bb97a4af9d63c19e2aa00ec7",
+    "ledger.log": "4066c0c54f86562851bd5a54095e613cf9708b20c60d30642bc54e2f55d01c35",
+    "renderer.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "desktop.log": "c4871e927d3420339efe0160aade0f794f77b1c9aa8265a72ce5252f34aa8bda",
+    "desktop-full.log": "2401961c28baa62e6064c17bcbc69bc9e62896ee33f8cd6c7f8baefc16bfa64b",
+    "installed/smoke.log": "f9132a57e9f3dce6953e22569db6fb595305a95c2407a1c7abb85b6dacc1880d",
+    "installed/build-info.json": "a5442b0f4f7102c623f5e662cd9ec3c265f74a3ecbce6b1552fdc49dd217480a",
+    "installed/space-mac.json": "f09e0defea6797f9f34702a3c3dd756d44a8e15f0099c6a7bcc545d71b324206"
+  },
+  "remaining": [
+    "指定控制面局域网超时，备用 SSH 握手前关闭。此前的服务器资源回收仍待核实。未取得新的服务商模型与参数证明。",
+    "Windows、Linux 实装的本地报告读入和费用明细待验。实际费用结算、三种正式候选及 180 项自然基线、重跑与独立故障验收仍待完成。"
+  ]
+}

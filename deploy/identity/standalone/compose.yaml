@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41
+    image: ${HARNIQO_IDENTITY_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41}
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
@@ -71,7 +71,7 @@ services:
       HARNIQO_IDENTITY_PUBLIC_PORT: ${HARNIQO_IDENTITY_PUBLIC_PORT:?Set the public HTTPS port}
       NGINX_ENVSUBST_FILTER: ^HARNIQO_IDENTITY_PUBLIC_
     ports:
-      - "127.0.0.1:${HARNIQO_IDENTITY_LOCAL_PORT:-10055}:8443"
+      - "${HARNIQO_IDENTITY_BIND:-127.0.0.1}:${HARNIQO_IDENTITY_LOCAL_PORT:-10055}:8443"
     volumes:
       - ./oidc.conf.template:/etc/nginx/templates/default.conf.template:ro
       - type: bind

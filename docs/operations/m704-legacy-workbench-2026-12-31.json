@@ -1,0 +1,70 @@
+{
+  "dateUTC": "2026-12-31",
+  "task": "M7-04",
+  "parentStatus": "IMPLEMENTED",
+  "scope": "Disposable workbench database upgrade and old-version backup recovery. All business rows were synthetic.",
+  "environment": {
+    "host": "macOS arm64",
+    "database": "PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2)",
+    "clusters": 2,
+    "node": "24.22.1",
+    "existingSiteModified": false
+  },
+  "source": {
+    "legacyBootstrapAndSQL": "0135fb01415636492b8fb2e304dfe063cdf20ac5",
+    "candidate": "0669096babc58cb284b728b39ad562ed0b8de6e4"
+  },
+  "ledger": {
+    "initialRows": 6,
+    "firstPending": "006-session-run-history.sql",
+    "lastPending": "151-experiment-candidates.sql",
+    "added": 146,
+    "finalRows": 152,
+    "initialFingerprint": "fad740c1ac1029937d486ff0ebe08bbba6c32d5e187e42a12ee5895798e63a8f",
+    "candidateFingerprint": "c8cab0e095bbf72214883b69719b2151c99558892d19daaeaefc225fb222de3b",
+    "secondRunAdded": 0,
+    "afterSecondRunPending": []
+  },
+  "failure": {
+    "fixture": "Temporarily changed the only Run from cancelled to accepted with its terminal event withheld.",
+    "stage": "migration-106-platform-drain.sql",
+    "expectedAndObserved": "PLATFORM_NOT_DRAINED",
+    "ledgerRowsAfterRollback": 6,
+    "runAfterRollback": "accepted"
+  },
+  "recovery": [
+    "Restored the terminal fixture before the successful migration. The entire planned suffix was applied in order. The old ledger prefix was preserved.",
+    "A second bootstrap left the ledger names, checksums and applied timestamps unchanged. The observed fingerprint matched the candidate.",
+    "Restored pre-upgrade roles and a custom-format pg_dump to a separate empty cluster with pg_restore --create --exit-on-error. The historical bootstrap reopened it and the original migration ledger, selected columns and upgrade plan matched."
+  ],
+  "checks": {
+    "nonemptyTablesWithSelectedFieldsHashed": [
+      "external_identities",
+      "project_memberships",
+      "run_targets",
+      "commands",
+      "runs",
+      "run_events",
+      "hermes_execution_bindings"
+    ],
+    "controlRole": {
+      "deployment": "hermes",
+      "runs": 1,
+      "events": 2,
+      "unauthorized": "denied",
+      "heartbeatMissing": "read-only"
+    },
+    "owner": "One read-only Hermes target, cancelled Run, original prompt and two single-event pages. No runtime heartbeat.",
+    "nonMember": "No targets. History, snapshot and event reads rejected with FORBIDDEN."
+  },
+  "limits": [
+    "Historical bootstrap and SQL with the local dependencies. No live site snapshot or in-place upgrade.",
+    "No binary rollout, worker cutover, identity provider, object storage or VM state restore. This does not establish full-site disaster recovery or release compatibility."
+  ],
+  "privateEvidenceSha256": {
+    "legacy4.log": "be51817d11e57c8d8b9698877f10c4d53424f5996c285784abc9b5a4a47a64c5",
+    "upgrade.json": "a7dbcd41d3acf80d14950f6f641c851f157dc133fd631d8cdb98e8d5d5a7077f",
+    "drill.py": "a276d5b798c941cbe24063e4fc227ceea8226a104346495a7b1df80f261b9660",
+    "history.mjs": "53c0a10ecaa33b471e28b28202b32268cd64e9f3bf5e60f4d61805730eca0853"
+  }
+}

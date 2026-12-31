@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-02",
+    "M4-03",
+    "M3-03",
+    "M2-07"
+  ],
+  "cases": [
+    "AC-10",
+    "AC-11",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "5e17b52ab94a002d51cc1e787ad1fe91d8ca608e",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "scope": "Installed macOS arm64 internal bundle, Node 24.22.1 and Electron 45.2.1. Existing LAN HTTP discovery and HTTPS sign-in. TLS workbench through loopback SSH forwarding to a disposable project on the designated Ubuntu host. Two dedicated native services, fixture catalog, real worker and connectors, PostgreSQL and object storage. Controlled streaming provider; no paid inference or model identity claim.",
+  "runtimes": [
+    {
+      "harness": "opencode",
+      "version": "1.19.5",
+      "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c"
+    },
+    {
+      "harness": "openclaw",
+      "version": "2026.10.8",
+      "image": "sha256:eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad"
+    }
+  ],
+  "checks": [
+    "Each new desktop process authenticated and submitted once. Inspected the pending test operation on the designated server, confirmed each displayed run and attempt individually in the terminal. The installed app selected the corresponding button.",
+    "Recomputed each approval digest independently from attempt, result.txt, application/octet-stream, byte length and SHA-256. All matched pending cards and server rows. Each decision had a receipt. Each run had one authorized, identified and released native attempt. Stored event counts matched last sequence numbers.",
+    "Allowed outputs were saved through the native dialog under unique names. The bytes on disk matched the generated test payload and database SHA-256. Both denials had zero artifacts for the run and for the attempt, and no visible output files. OpenCode stopped on rejection. OpenClaw continued with the expected reply."
+  ],
+  "runs": [
+    {
+      "harness": "opencode",
+      "decision": "allow",
+      "state": "succeeded",
+      "events": 12,
+      "seconds": 29.39,
+      "reply_matched": true,
+      "published": 1,
+      "download_sha256": "f9d05c93c19e331eb813a7f3193bee15c0b8c4218a5ce4afcb60ad7e9bed36cb",
+      "receipt_sha256": "6836a8c0eaab66895e4c090b82e37bf6b98895567dc19803d39508000cf6c35d"
+    },
+    {
+      "harness": "opencode",
+      "decision": "deny",
+      "state": "failed",
+      "events": 10,
+      "seconds": 29.61,
+      "reply_matched": null,
+      "published": 0,
+      "download_sha256": null,
+      "receipt_sha256": "7e41ec1baa8808b4b2f78a881503fbacb6b0fe5e04c45b427409f685857465c6"
+    },
+    {
+      "harness": "openclaw",
+      "decision": "allow",
+      "state": "succeeded",
+      "events": 13,
+      "seconds": 35.6,
+      "reply_matched": true,
+      "published": 1,
+      "download_sha256": "b8920ecb36cd22d6265009e2774d5f4318069a765eec9fd0bd61bc3c1ee533eb",
+      "receipt_sha256": "63a1539eb5bf6b35d5454a8530222ec85f04ec61ec60cdbf8b3d23afce0b987d"
+    },
+    {
+      "harness": "openclaw",
+      "decision": "deny",
+      "state": "succeeded",
+      "events": 12,
+      "seconds": 37.72,
+      "reply_matched": true,
+      "published": 0,
+      "download_sha256": null,
+      "receipt_sha256": "b4c0a1408a2ff3840890450bdcee06ce0347e466f459d61750cb877c45c8fe2b"
+    }
+  ],
+  "private_sha256": {
+    "checked.tsv": "44120493ee2a586edb34ceb40123f813946e32c7cdd3a6f7355a59d4a5aec01c",
+    "approval.tsv": "78b19cc4122ba3c65a8747066317548b7d9c33df285bd0b006393d8494323289",
+    "aggregate": "048ef98b01119f58ec228193343ae716b550d505d1c385a8526291565d3183f1",
+    "events": "b50b5ea2dd967ffc530a1795060b1f5c67dcb00644c0132d32c7162f9b35bdbc",
+    "naMac1-installed.json": "442e4da56c608a6c1ab341d0e0dcde7ce15d115fc81d6e85a3a9e1f5aed1c9d6",
+    "nativeApproval407-ts.log": "18f53eae92a08b5bacf791fe0f64bb2a6db9e8e41d7a984bc534ead0f241cc6b",
+    "asar": "2059c449f0ba4c125f01840a2e0787c887677cc7e2e3ed8d5c91eb1c8a79d647"
+  },
+  "totals": {
+    "runs": 4,
+    "sessions": 2,
+    "attempts": 4,
+    "decisions": 4,
+    "downloads": 2,
+    "uploads": 0
+  },
+  "limits": [
+    "Controlled model. No external deployment, VM, multi-tenant, Windows or Linux desktop claim. No claim about transient bytes inside the sandbox. This does not qualify the full approval or file suite.",
+    "No release promotion. The persistent installation and the permanent site are unchanged."
+  ],
+  "cleanup": "Disposable site closed, temporary SSH forwarding stopped, isolated installation removed. Private receipts and test outputs retained."
+}

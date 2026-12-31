@@ -1,0 +1,23 @@
+{
+  "task": "M2-04",
+  "source": "88764a6554996f61fced2125e897761225322509",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "沿用客户端准备、重试和清理操作。控制面按成员预留 VM 名额，核对版本和租约后绑定会话、Runner 和模型额度。匹配的 Runner 报告就绪后可下发，清理确认前持续占用名额。",
+  "checks": [
+    "PostgreSQL 17.11 与 HTTPS/JWT 定向回归通过，覆盖两个成员争用名额、失效租约、拒绝错误工作区与版本、就绪、清理和重试。宿主与运行回执受控。",
+    "macOS arm64，Node 24.22.1，控制面类型检查、Bootstrap 和路由语法检查通过。普通容器准备、运行及清理同步覆盖，已修复新约束对空 VM 槽位的误拒。",
+    "工作台组合用例两次 AbortError，后续一次超过 90 秒进程期限，未取得整套通过结论。保留定向通过与早期失败记录。"
+  ],
+  "private_report_sha256": {
+    "m204-vm-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-managed-vm-capacity-scoped.json": "bdc9e4abf7939584970f36214e03e9c94f38076666f2229e0c899df496dc88ed",
+    "m201-supervisor-http/route-managed-vm-scoped.json": "5111700ef466217b092b4f25b5fe1f5a1955f66c346527c17b21b6510d683791",
+    "m201-supervisor-http/route-managed-vm-bind.json": "b1db3955c781a050d8fdab084e141d8bc1444096bab2d73a4c26634d4656019c",
+    "m201-supervisor-http/route-managed-vm-lease.json": "5af934da38a83f6b6c0186908288d9becb3b32cd776726740b2e6173ccd84f01"
+  },
+  "remaining": [
+    "Linux 物理宿主准备与回收驱动、Broker 及 Supervisor 的动态注册仍须实现。未配置的 VM 目标报告不可用，不转交给共享容器。",
+    "工作台组合用例的超时原因待核查。集中验收覆盖 KVM、真实模型、安装版任务和工作区隔离。未迁移或部署线上服务。"
+  ]
+}

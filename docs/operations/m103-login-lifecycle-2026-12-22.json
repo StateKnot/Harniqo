@@ -1,0 +1,22 @@
+{
+  "task": "M1-03",
+  "source": "ab97c1862dd14a6319ca909c61243b7e839e572c",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[桌面主进程](../../apps/desktop/src/main/login-session.ts)统一续期、轮换和撤销，工作台收到 401 后终止对应登录，不重发指令。支持按环境确认恢复和安全存储缺失时的内存登录。[部署与使用](../operations/IDENTITY.md)",
+  "checks": [
+    "桌面主进程、渲染进程和测试类型检查通过，57 项受影响回归通过。",
+    "合成 OIDC 与回环回调覆盖错误 state、无效签名、ES256 续期、不同 subject 拒绝。系统存储使用替身，覆盖环境隔离、弱后端、退出与轮换并发、401 和空闲过期。",
+    "首次隔离输出目录层级不匹配且回环监听受限，调整目录并授权回环后复现续期签名算法缺失，保留提供方算法并完成回归。"
+  ],
+  "private_report_sha256": {
+    "m103-types-final.log": "11b6e116312d15424a333570a0b567c628f12c0500d66145ecbae08789fbf8d9",
+    "m103-suite.log": "f1f1b7fa9991cd90664169e4da7f5f9171a30ec3fdc80bca4891d4364552920c",
+    "m103-oidc-red.log": "9f2b1f62bca2f642cee0c724d131015d96fca9c55f636a76e88874262fcd2842",
+    "m103-suite-final.log": "af6b605883edd9064097df48bf7aa18f4243934285d891c662fcb1d0cb182f61"
+  },
+  "remaining": [
+    "AC-02 三端安装版实测系统安全存储、回调重放、退出、令牌轮换、撤权及活动连接收敛。",
+    "真实独立身份服务和外部 OIDC 联调，核对生产不启用测试身份、日志与存储无明文凭据。外部身份服务接受撤销不保证已签发 JWT 立即失效，平台撤权依赖身份映射与成员授权检查。"
+  ]
+}

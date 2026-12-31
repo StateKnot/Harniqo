@@ -69,7 +69,7 @@ _SAFE_BROKER_CODES = frozenset({
     'state_anchor_missing', 'state_catalog_changed', 'state_lock_invalid',
     'state_lock_replaced', 'state_unavailable', 'stop_unconfirmed',
     'template_binding_invalid', 'workspace_busy', 'resource_limits_xml_mismatch',
-    'lease_expired_before_dispatch', 'lease_expired_during_resource_sample',
+    'launch_envelope_required', 'resource_limits_network_mismatch', 'lease_expired_before_dispatch', 'lease_expired_during_resource_sample',
 }) | resources.ERROR_CODES | STOP_CAUSES
 _IPC_CODES = frozenset({
     'ipc_platform_unsupported', 'ipc_identity_invalid', 'ipc_policy_invalid',
@@ -343,12 +343,25 @@ def _wire_observation(value):
                 or evidence.method not in {'libvirt_destroy_then_absent', 'libvirt_absent_after_confirmed_start', 'libvirt_absent_without_dispatch'}):
             raise IPCError('ipc_broker_result_invalid', outcome='unconfirmed')
         result['stop_evidence'] = asdict(evidence)
+    if value.signed_stop is not None:
+        proof = value.signed_stop
+        required = {'resource_id', 'organization_id', 'workspace_id', 'attempt_id', 'template_id',
+                    'configuration_sha256', 'generation', 'recovery_generation', 'confirmed_at', 'method', 'signature'}
+        if (type(proof) is not dict or set(proof) != required or evidence is None or value.state != 'stopped'
+                or proof['resource_id'] != value.resource_id or proof['configuration_sha256'] != evidence.configuration_sha256
+                or proof['generation'] != value.generation or proof['recovery_generation'] != value.recovery_generation
+                or type(proof['confirmed_at']) is not int or proof['confirmed_at'] != int(evidence.confirmed_at)
+                or proof['method'] != evidence.method or any(not _identifier(proof[k]) for k in
+                    ('organization_id', 'workspace_id', 'attempt_id', 'template_id'))
+                or type(proof['signature']) is not str or not re.fullmatch(r'[0-9a-f]{64}', proof['signature'])):
+            raise IPCError('ipc_broker_result_invalid', outcome='unconfirmed')
+        result['signed_stop'] = proof
     return result
 
 
 def _observation(value):
     try:
-        if type(value) is not dict or set(value) != set(Observation.__dataclass_fields__):
+        if type(value) is not dict or (set(value) | {'signed_stop'}) != set(Observation.__dataclass_fields__):
             raise ValueError()
         fields = dict(value)
         if fields['stop_evidence'] is not None:
@@ -557,6 +570,12 @@ class BrokerServer:
                 raise IPCError('ipc_protocol_invalid')
             envelope = _envelope(arguments['envelope'], operation)
             resource_id = envelope.resource_id
+        elif 'envelope' in arguments:
+            expected = {'envelope'} if operation == 'observe' else {'envelope', 'cause'}
+            if set(arguments) != expected or (operation == 'revoke' and arguments['cause'] not in CAUSES):
+                raise IPCError('ipc_protocol_invalid')
+            envelope = _envelope(arguments['envelope'], 'ensure')
+            resource_id = envelope.resource_id
         else:
             if set(arguments) != ({'resource_id'} if operation == 'observe' else {'resource_id', 'cause'}):
                 raise IPCError('ipc_protocol_invalid')
@@ -589,6 +608,8 @@ class BrokerServer:
                 result = self._broker.ensure(envelope)
             elif operation == 'renew':
                 result = self._broker.renew(envelope)
+            elif envelope is not None:
+                result = self._broker.workspace_observation(envelope, stop_cause=arguments.get('cause'))
             elif operation == 'observe':
                 result = self._broker.observe(resource_id)
             else:
@@ -756,6 +777,14 @@ class BrokerClient:
             raise IPCError('ipc_protocol_invalid')
         value = _envelope(asdict(grant), 'renew')
         return self._call('renew', {'envelope': asdict(value)})
+
+    def workspace_observation(self, launch: Assignment, *, stop_cause=None) -> Observation:
+        if type(launch) is not Assignment or (stop_cause is not None and stop_cause not in CAUSES):
+            raise IPCError('ipc_protocol_invalid')
+        arguments = {'envelope': asdict(_envelope(asdict(launch), 'ensure'))}
+        if stop_cause is not None:
+            arguments['cause'] = stop_cause
+        return self._call('observe' if stop_cause is None else 'revoke', arguments)
 
     def observe(self, resource_id: str) -> Observation:
         if not _uuid(resource_id):

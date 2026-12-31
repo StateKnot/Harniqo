@@ -1,0 +1,21 @@
+{
+  "task": "M5-02",
+  "source": "3d0f5a2889d6bd7dc3abe07649a4f29a05ed6b43",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "受管部署申请新会话、工作区与运行实例。预绑定部署可登记独立的一次性实例，按已保存候选的发布版本、模型配置和成员资格独占分配。普通指令不能直接占用对比会话。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 类型检查和本机 PostgreSQL 17.11 与 HTTPS 回归通过。",
+    "受控 Octop 与 OpenCode 登记和认领、拒绝复用工作区与错误版本、错误成员和离线实例、重复认领与其他对比抢占、普通提交被拒。首轮普通提交缺字段返回 400，修正用例后验证 422。未调用模型。"
+  ],
+  "private_report_sha256": {
+    "m502-workspaces-2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m502-workspaces.json": "2045f4d9736a86f2fc4b4d8f0140d57ab559626cfe3af281e1d32f903af5669e",
+    "m201-supervisor-http/route-m502-workspaces-2.json": "9a9a10583fc5840d1414329fda1fa34281f4434b06e8d6dba06d22b8a149cdab"
+  },
+  "remaining": [
+    "仍需接通 Run/Attempt 调度、并发预算限制、取消、状态查询及客户端。",
+    "受管准备路径尚未覆盖。预绑定的实际写入层、记忆隔离及三个正式 Harness 需在集中验收时验证。",
+    "指定服务器 SSH 暂不可用，未同步或部署。"
+  ]
+}

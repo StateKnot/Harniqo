@@ -1,0 +1,20 @@
+{
+  "task": "M3-02",
+  "source": "d31e05f718c7bdaa38e132862325064f1ad4b561",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "在工作台从选中的终态运行选择同项目目标、原指令、交接摘要和文件。分支独立列出来源、工作区及准备状态。确认后按选中会话下发，后续无附件时使用新会话的空快照。",
+  "checks": [
+    "macOS 桌面主进程和渲染类型、39 项主进程回归及隐藏 Electron 窗口交互通过。",
+    "受控接口覆盖不同部署、跨项目拒绝、准备中禁发、无自动下发、刷新后仍指向分支、快照选择和重复提交保护。"
+  ],
+  "private_report_sha256": {
+    "m302-branch-main3.log": "66c84377ee8a7427ff4d03e672c34b954fe605e4bf766e57c6052a0af3397389",
+    "m302-branch-render-types2.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m302-branch-renderer.log": "9c69c18d3618c70fd1137ae61e85bc5c5140e8137b837f42e1838b111ffb8081"
+  },
+  "remaining": [
+    "原生状态丢失时明确拒绝续聊。M4 接入不同 Harness 后完成跨类型传递。",
+    "未安装或部署。真实模型、文件与三端安装包按集中验收计划执行。"
+  ]
+}

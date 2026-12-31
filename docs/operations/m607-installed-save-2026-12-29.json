@@ -1,0 +1,142 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07",
+    "M6-06",
+    "M6-04",
+    "M6-05",
+    "M6-08"
+  ],
+  "cases_partial": [
+    "AC-03",
+    "AC-19",
+    "AC-20",
+    "AC-21",
+    "AC-22"
+  ],
+  "previous": "m607-team-report-access-2026-12-29.json",
+  "scope": "单题真实探索实验。与前两轮分开计数，正式自然基线新增 0 项。客户端由隔离目录中的本地签名 .app 启动，通过浏览器授权，连接指定服务器的临时项目。日常客户端和常驻控制面未更新。",
+  "desktop": {
+    "version": "0.1.0",
+    "sourceCommit": "bbe2fcc154159b4b569c083be258ecb6ea32b60f",
+    "sourceInputHash": "589dfe67917bd8c04a84790653c5edd5bdff98105b252de3a90526d9532e1f4e",
+    "sourceDirty": false,
+    "platform": "darwin",
+    "arch": "arm64",
+    "asar_sha256": "e23c4af8ede2f32dad80f10a25b58eea8cea631f844d17fe5e3be250a4507ca7"
+  },
+  "server": "fc37170ebea07433c8bab6bde01ff8ec8479f614",
+  "experiment": {
+    "task": "读取 orders.txt 并仅汇总 paid 行，按地区求和。",
+    "task_input_sha256": "9b69995d6f0f985210c63cdcc356e323a50e334a624d140c09ef2beb0d15de17",
+    "attachment_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "expected": "East=55,West=60",
+    "independent_check": "按原 CSV 重新汇总，东区 47 + 8，西区 31 + 29，排除东区退款 17。三个实际回复完全相符。",
+    "source": "安装版操作真实任务集发布、预检、保存、确认启动和报告页面。控制面在一次启动命令下创建 3 个试验，使用 3 个原生候选。比对每个候选的回复、评分和交付。指定实验的重开操作不再提交模型任务。",
+    "purpose": "exploratory",
+    "stage": "preview",
+    "tasks": 1,
+    "repetitions": 1,
+    "planned": 3,
+    "baseline_credit": 0,
+    "actual_gateway_requests": 10,
+    "group": "qwen3.8-flash-group",
+    "provider_model_independently_verified": false,
+    "usage": [
+      {
+        "harness": "hermes",
+        "input_tokens": 9492,
+        "output_tokens": 242,
+        "total_tokens": 9734
+      },
+      {
+        "harness": "openclaw",
+        "input_tokens": 15041,
+        "output_tokens": 398,
+        "total_tokens": 15439
+      },
+      {
+        "harness": "opencode",
+        "input_tokens": 13071,
+        "output_tokens": 298,
+        "total_tokens": 13369
+      }
+    ],
+    "total_tokens": 38542,
+    "settlement_verified": false,
+    "verification": "exact_text",
+    "independent_grading": "服务器验收脚本比对三个独立无网 KVM 域、评分归属、归档及停止证明，逐一核对上游用量和三份测试价目快照。",
+    "passed": 3,
+    "valid": 3,
+    "delivered": 3,
+    "display": "安装版明细中每个候选首次和最终评分通过，交付已核验，费用显示暂无结算。",
+    "integration_mode": "managed_native",
+    "attempts": 3,
+    "retries": 0,
+    "actual_gateway_requests_by_harness": {
+      "hermes": 3,
+      "openclaw": 4,
+      "opencode": 3
+    },
+    "input_tokens": 37604,
+    "output_tokens": 938,
+    "effective_parameters_independently_verified": false,
+    "limits": "三个候选有两种参数摘要。此次只确认相同输入下的执行和评分链路。每个候选仅一次试验，不据此给出能力排名、稳定性或费用结论。"
+  },
+  "dialog": {
+    "inputs": "只读重开时同时校验三组部署、实验编号和清单摘要。使用系统保存面板，默认位置限于专用验收配置目录。真实保存所走的主进程逻辑保持一致。",
+    "cancel": "macOS 系统面板点击取消，客户端显示已取消保存，下一次面板打开，核对原目录没有导出文件。",
+    "interruption": "第二次确认保存未写出文件，安装版报告 HARNESS_ORDERS_EXPORT_0。同期发现局域网转发断开，平台发现接口和 SSH 连接超时。错误码不足以单独确认失败原因。",
+    "verified_saves": 3,
+    "saved": "局域网恢复后重开原实验，先取消，再依次确认清单与报告、对账报告、OpenCode 轨迹。macOS 系统面板写出 3 个文件。通过桌面验收入口操作安装包，目的目录为隔离配置目录。两种报告分别与轨迹通过独立离线读取器。",
+    "reconciliation": "移除账本后两份报告完全相同。逐一核对实验标识、清单摘要、三个执行和尝试、评分标识摘要、试验交付、输入与输出用量。第 3 条轨迹事件 1 至 12 连续并以 succeeded 结束。检查三份导出均不含本题原始文件名、预期答案、内网测试地址和本地用户目录。",
+    "live_revocation_verified": true,
+    "withdrawal": "在修复版打开系统保存面板后撤销测试作者的原项目权限。确认保存时服务端返回 403，界面提示未保存并清除原报告，磁盘无新导出。恢复测试项目授权。重新打开和导出均未再次下发。",
+    "other_project": "另一次撤权保留同一账号对另一项目的只读权。安装版提示已失去导出权限，未写出文件，原评测目录为空。数据库确认保留的只读权限，随后恢复测试授权。原脚本要求自动切换项目，等待超时。工作台实际按当前项目筛选，须刷新部署并选择其他项目。修正实装脚本后通过类型检查及桌面回归，切换后的只读页面未完成实装复验。",
+    "other_project_switched_verified": false
+  },
+  "followup": {
+    "source": "f5f5913dbbb0402e1d47043c15ad8fe1a99175be",
+    "withdrawal_asar_sha256": "331c9b4b88292aabf3c573e68067e0bb40a7a3923fb4dc46641177a9c8b05f88",
+    "change": "离线导出失败时提示未保存，保留快照供手动重试。撤权后清除旧报告、刷新权限并提示未保存。修复同一项目快速返回时旧结果仍可见的问题。",
+    "checks": "提交实验的安装版源码通过三项类型检查与 245 项桌面测试。界面修复通过类型检查和 Electron 渲染回归，受控验证离线失败、手动重试和撤权清屏，保留修复前失败日志。修复版实装通过原生面板撤权拦截，正常的三种原生保存使用提交实验的原安装版。",
+    "other_project_probe": "746fb40a8f811d4af565627fecee5ad69a15c91c",
+    "corrected_probe": "02f61be0cdcbb3de2369f4cf01fbcf79f32b3bbb"
+  },
+  "private_evidence_sha256": {
+    "installed_receipt": "6675791eb5e1ae62d9f37cb6e509f150759f93a6d3b4a4d12ec8a0d94e85bf1d",
+    "server_summary": "1d20b24b71acba79c65ee5c3383cbdb4070d9ace5f148bfe29548c49bb94ea75",
+    "installed_interruption": "7b522f4acff57ba9b2afe4b787e087c4d9355e0959d9d063af9fd85e97526799",
+    "offline_view": "a2bb80b3f68c208d088f419a45e2b92668ba45502833daf20c5cfc3e0a8ed7b9",
+    "screens": {
+      "orders-trials.png": "f9d0e84204deecb28d8d05a0ead9e1a50f34f54f48a4f60862b58fe3a4db9617",
+      "orders-rates.png": "fe70b95a15846b129ef1933eca7dfba9fc7c6026762380b97edf65d751696ffd"
+    },
+    "native_saves_receipt": "80af23011baa7a8e405e9dc86f5c91493ffde3f68d33ee4aff26526b885622dc",
+    "native_withdrawal_receipt": "3eabac728467200eca4a44b3e98784376b5c26c347db209f4e76c539322d6af7",
+    "other_project_incomplete": "0e018d9dfbba558b4e185454eb182266fe470195cb38d6e599ef4b882a0e3021",
+    "native_exports": {
+      "report.json": "95f9424b9db9f2aab84671909841216691fc12ce054ad47b1e34c51b553b6660",
+      "audit.json": "17722998d34620c603421c8ddd4ed5c052113ed9b1aec4048c6e1175f757728e",
+      "trace-3.json": "fd19caad60f0371930324f3e8601ea983df7070c3de96b759d10a720bdc4c9e3"
+    },
+    "private_archive": "c46e3b259e1b84e37de1be557f11869674c34562833d7ecf271348f5f08c0b6c",
+    "logs": {
+      "regression.log": "9e3ba19d50b08610202c00300713e9a467634c409ff8a761953726ce0f48c58d",
+      "red.log": "74aacc9421fc4c067433537481aefd9bc77bbe118794deadd0eff89077d7014c",
+      "green.log": "46266772a6e4cacb943297ecc68e1c8cc8dd7397c5e3ec6339c1cdcdef089750",
+      "save-red.log": "2d3e30cfa46ed5bf27632a54b9e3c8adb13711236ac5f612dc2c27762788e01f",
+      "save-check.log": "95aeb830985b08cb4b71f3f74612b6f52a66bc99e081e793d8a6577703c02f1e",
+      "save-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "scoped-tests.log": "565b6f8b3ca6fca31cb59e16e719c7b5f4f0f60f785d3c70c8e6ea25178690da",
+      "read-experiment.log": "b6fe82163c66674f9ff0ab96aa2a8f1cb78e9221ad7ef22adf3a5341c37f92e3",
+      "read-audit.log": "b6fe82163c66674f9ff0ab96aa2a8f1cb78e9221ad7ef22adf3a5341c37f92e3"
+    }
+  },
+  "remaining": [
+    "撤权后手动切至剩余只读项目的完整实装复验。",
+    "上游实际模型及生效参数证明、正式候选准入、180 项自然基线和独立可靠性实验。",
+    "核实隔离站点、临时容器和评分盘回收。局域网连接中断，备用转发未建立 SSH 会话。"
+  ],
+  "local_cleanup": "保留回执、截图、构建信息及导出，已回收三组专用 macOS 构建和验收安装目录。"
+}

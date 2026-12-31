@@ -1,0 +1,47 @@
+{
+  "tasks": [
+    "M5-03",
+    "M5-04"
+  ],
+  "criteria": [
+    "AC-17",
+    "AC-22 (display only)"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "29bbfa789e7fbbb1160c9bce40a2cc7e44532205",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron renderer with controlled DesktopInterface",
+  "commands": [
+    "cd apps/desktop",
+    "node_modules/.bin/tsc -p tsconfig.renderer.json",
+    "node scripts/test-configuration-editor.mjs"
+  ],
+  "reproduction": "Cancel a running candidate. Hold back the next measurements after the progress endpoint confirms cancellation. Previous UI continued displaying an active execution.",
+  "result": "PASS (renderer only)",
+  "checks": [
+    "State transition suppresses stale measurements and costs until refreshed. Peer remains visible. Cancelled candidate retains its estimated spend.",
+    "Project reader sees the failed candidate actual charge, can navigate to its result, and cannot submit or review. Revocation removes the comparison.",
+    "Two unknown components excluded. Estimated CNY 0.00123 and actual CNY 0.5 reported separately.",
+    "Manual refresh replaces estimates. Exact settled CNY 9007199254740992.999999999999 + 0.000000000002 = 9007199254740993.000000000001. Actual USD 0 remains separate.",
+    "Inspected the two-row Electron overview at width 800. Final uninstrumented renderer regression passed."
+  ],
+  "fixture_notes": [
+    "Initial total test referenced a variable before initialization. Corrected the test before collecting the red result. Initial screenshot caught a remount. Retaken after stable render."
+  ],
+  "limits": [
+    "Controlled test amounts and statuses, no actual invoices, providers, installed clients or live parallel run. Vite chunk-size warning. LAN and forwarded SSH timed out."
+  ],
+  "private_sha256": {
+    "m503-overview.png": "3f87ac84a26916d1a97838e328bad17a8940519a86fe887b4b5cc8a2fb172fd0",
+    "m503-consumption-final.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m503-consumption-refresh-red.log": "c83a0e8e22e12e926592b5a802b4502bba77e608feb0dab4fd5a48395f0bdc94",
+    "m503-consumption-refresh.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m503-consumption-render.log": "0ad63dd84a2d37542a32cce794c735b1e21adc7bd4be5a9d92dabe68b103f88a",
+    "m503-consumption-stale-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m503-consumption-stale-red.log": "d1af24da9fb079e6bfa34a621b1b087a1b0a59d50d8f3caf950c0b7f8f308653",
+    "m503-consumption-totals-green.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6",
+    "m503-consumption-totals-red.log": "6b1ff3365e8ec26d729e3da24eea56fbf34f127c85acd66df5188e4792cdec7e",
+    "m503-consumption-totals-red2.log": "d137fa32b65cd5f974ec8bb67fce0019ba68892434368001199896da9d2c899d"
+  }
+}

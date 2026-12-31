@@ -1,0 +1,31 @@
+{
+  "task": "M0-05",
+  "source": "d5bd744fa01bc7a2f267a599ab0c83afdff5c8fe",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "checks": [
+    "Ubuntu 24.04 CI 通过工作区、资源代理、进程回收等 38 套 Python 组件回归，共 744 个用例，无失败或跳过。OpenClaw 和 OpenCode 的 Node 步骤通过。"
+  ],
+  "remaining": [
+    "本次为合成组件回归，未启动 VM 或调用模型。指定执行机待同步，仍需用同源 Guest 实测隔离、文件、授权撤回、配额、故障和回收。"
+  ],
+  "private_report_sha256": {
+    "ci-51081751615/verified.json": "2e9c8a08217aa908589b1e5c617eb2bb5741f063ed4e85bacdb973127e01983b"
+  },
+  "ci": {
+    "source": "d5bd744fa01bc7a2f267a599ab0c83afdff5c8fe",
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/51081751615",
+    "reports": {
+      "qualification-components": {
+        "tests": 744,
+        "suites": 38,
+        "python": "3.12.16",
+        "sha256": {
+          "qualification-python.json": "533a29c05d9ac2068f00ba2c96aaef30d6cfb23f7d0ded50a8ff58c5eb676453"
+        }
+      }
+    }
+  },
+  "vm_isolation_verified": false,
+  "real_model_calls": 0
+}

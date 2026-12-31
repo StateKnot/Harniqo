@@ -1,0 +1,13 @@
+{
+  "name": "Mixed text",
+  "license": "MIT",
+  "confidential": true,
+  "tasks": [{
+    "id": "sum",
+    "prompt": "Return the sum of 17 and 8 as digits.",
+    "success_condition": "Exact result",
+    "files": [],
+    "require_approval": false,
+    "verifier": { "kind": "exact_text", "expected": "25" }
+  }]
+}

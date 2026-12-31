@@ -1,0 +1,23 @@
+{
+  "task": "M7-08",
+  "source": "afd6d1dbe33ca92eb764b975c8109bde4896092b",
+  "phase": "development",
+  "parent_status": "TODO",
+  "delivered": "[双部署演练](../../deploy/operations/dual-site-drill.md#切换前核对文件)补齐 [SaaS 管理命令](../../deploy/workbench/bootstrap.mjs)和[站点校验](../../apps/control-plane/workbench-assets/recovery.ts)。用清单中的组织、平台、代次绑定同一只读快照，逐文件核对内容和摘要。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、隔离 PostgreSQL 17.11，管理命令拒绝错误组织、平台和代次及非 HTTPS 的 SaaS 存储，空站回执正确。原文件生命周期 11 项通过。",
+    "测试初始化先因缺少启用的身份被拒，补齐受控身份后复现缺命令。使用完整迁移、真实组织开通流程和 test_release.py 中的新增命令片段验证。",
+    "受控对象库 65 个输入共 1365 字节，两页读回正确。错误组织未读对象。控制面类型检查和管理命令、套件语法检查通过。"
+  ],
+  "private_report_sha256": {
+    "m708-red.log": "d998bc6e7e54dfcad264bc17a20c9ef56b77cf855118b1f54eeb0886d11a38b5",
+    "m708-red2.log": "d1ddedcb1b86fba45e984a533c679ac6c203b90ad1337848c82e1db48fc1ea2c",
+    "m708-types.log": "f0a51940c31687c6c4cdcfba0fdaed96581d4e658c4dad5eb3b0de95a2736d86",
+    "m708-recovery.log": "607ddfda16100ccca44fef2d2512024846b4f459ac6f48f41888a0939fe1b695",
+    "m708-private.log": "7aec44da1a31cb5271e2a2179e77cc0729a960fd36daae1d1917e943dcbc3b63"
+  },
+  "remaining": [
+    "非空数据使用受控对象库，未执行整套 Linux 灰度演练或实际 S3 备份恢复。SaaS 存储的传输限制不改变客户端 HTTP/HTTPS 入口。",
+    "真实双站安装、指令、恢复、升级、故障及对账待集中执行。"
+  ]
+}

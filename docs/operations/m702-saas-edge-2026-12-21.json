@@ -1,0 +1,18 @@
+{
+  "task": "M7-02",
+  "source": "c29009c5289777898e4833487c7f5d45ef813241",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[入口生成器](../../deploy/saas/README.md#多组织入口)按独立域名分配 API 后端，验证上游 TLS，按组织与来源限制速率和连接，保留 HTTP 发现、HTTPS 工作台、文件和事件流。",
+  "checks": [
+    "macOS arm64 使用锁定的 Nginx 镜像在禁网临时容器内通过双组织配置检查。配置边界、错误输入和 nginx -t 共 3 项通过。",
+    "拒绝域名和后端端口复用、缺少独立故障域、错误地址或超限配置。使用临时证书，未发布端口或启用真实入口。"
+  ],
+  "private_report_sha256": {
+    "m702-edge.log": "6f07eb06792b103bb747e6729ad95320349c3a8d4c334ff6c05273813c527feb"
+  },
+  "remaining": [
+    "控制、Worker、执行网络分离与 N−1 容量配置仍在开发。11 服务器同步及 M7-01 完整控制包待恢复连接。",
+    "AC-13、AC-23 集中验证真实 TLS 转发、入口过载、跨租户隔离、故障域切换和容量目标。"
+  ]
+}

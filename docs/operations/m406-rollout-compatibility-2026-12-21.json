@@ -1,0 +1,19 @@
+{
+  "task": "M4-06",
+  "source": "0950fa3c51118e766d5f8c3174fd9aecd33f3cce",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运维可读取托管作业的核验范围，导入双向兼容报告。控制面绑定两端有效发行登记、平台代次和配置摘要，禁止项目管理员自行放行，换登记后旧报告失效。",
+  "checks": [
+    "本机控制面类型检查和 PostgreSQL 17.11、HTTPS、JWT、mTLS 接口回归通过。",
+    "受控发行与报告夹具覆盖无发行登记、跨项目、过期、错误报告摘要、不同格式、幂等导入、撤销重登、取消重建及新修订发布。未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m406-compatibility-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m406-compatibility.json": "35775f05b01fece7377b8084f786b53abe40f4bd96d0691a10d5bdbe1e3ab7f6"
+  },
+  "remaining": [
+    "生产报告来源由运维核实，报告导入不等同于执行数据迁移。",
+    "异构格式的备份、迁移与恢复待开发。真实受管发行包、故障恢复与安装版联调待集中验收。"
+  ]
+}

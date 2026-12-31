@@ -19,7 +19,8 @@ SWAP_BYTES = 2 * 1024**3
 LEGACY_PROFILE = 'sealed-raw8g-q35-v1'
 LIMITED_PROFILE = 'sealed-raw8g-q35-limited-v2'
 HOST_OOM_PROFILE = 'sealed-raw8g-q35-host-oom-v1'
-PROFILES = frozenset({LEGACY_PROFILE, LIMITED_PROFILE, HOST_OOM_PROFILE})
+WORKSPACE_PROFILE = 'workspace-raw16g-q35-v1'
+PROFILES = frozenset({LEGACY_PROFILE, LIMITED_PROFILE, HOST_OOM_PROFILE, WORKSPACE_PROFILE})
 PID_ROOT = Path('/run/libvirt/qemu')
 PROC_ROOT = Path('/proc')
 CGROUP_ROOT = Path('/sys/fs/cgroup')
@@ -69,6 +70,8 @@ def limits_for_profile(profile):
         raise LimitReadError('resource_limits_profile_unsupported', 'configuration')
     if profile == LEGACY_PROFILE:
         return None
+    if profile == WORKSPACE_PROFILE:
+        return HostLimits(CPU_PERIOD, 2 * CPU_QUOTA, 5 * 1024**3, 0)
     return _LIMITED_LIMITS if profile == LIMITED_PROFILE else _HOST_OOM_LIMITS
 
 

@@ -1,0 +1,75 @@
+{
+  "task": "M2-05",
+  "related_tasks": [
+    "M2-02",
+    "M2-06",
+    "M2-08"
+  ],
+  "cases": [
+    "AC-08"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, temporary PostgreSQL 17.11 with distinct application and gateway roles, Harbor 0.30.0. HTTPS on loopback, ephemeral certificates and generated data only.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "command": "HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts",
+  "scope": "The PostgreSQL-backed VM assignment is active and has no acknowledged native start. The model ingress, tool and model authorization, upstream transport, Workbench stop and usage endpoints use application code. A controlled HTTPS provider sends a random SSE prefix and keeps the stream open. Guest traffic and signed VM stop observations are test inputs.",
+  "corrections": [
+    {
+      "log_sha256": "9018d862ef361789e38c6a9a7cec0f632c7b0752901ec175afaf2fbfc3287f1a",
+      "reason": "The initial test expected last_denial:null. The usage API omits null fields. Confirmed the contract and asserted the exact remaining fields."
+    },
+    {
+      "log_sha256": "efb97a1c7b8059ae7917b853260852a2509fedbe433bcef2763070015cd513e2",
+      "reason": "The first desktop reopen test expected the member's stop permission to disappear after cancellation. The project grant persists. Check that the desktop refuses a second stop because the Run is terminal."
+    }
+  ],
+  "direct": {
+    "source": "2c5894695cbe885571cf08905a4fcf65575125c1",
+    "log_sha256": "b5b446ba606d67fe7225b520eec53219a8ad41394ed1a33fb455c03eaf4da62d",
+    "passed": 2,
+    "failed": 0,
+    "closedMs": 991
+  },
+  "limits": [
+    "No installed Electron UI, physical VM, live provider, paid token usage, or independently observed Broker stop in this test. The closure sample is not a latency distribution.",
+    "The designated host was unreachable over LAN and SSH forwarding at the time of this check. Live gateway, in-VM traffic, quota, real stop races and billing reconciliation remain open."
+  ],
+  "desktop": {
+    "source": "875b0e68f0f81da27587049f151b4908e422bf79",
+    "log_sha256": "73d99ca30e0675a7e3876c99595de7d5c5b451875deb1f31f4932d0c9bf7582d",
+    "passed": 2,
+    "failed": 0,
+    "cancelled": 0,
+    "durationMs": 72580,
+    "processes": 2,
+    "stop": {
+      "state": "stopping",
+      "confirmed": false
+    },
+    "closedMs": 992,
+    "measurement": "Before invoking the stop callback (including spawning the first desktop process) until both HTTPS streams closed. The provider did not end the response. One sample only.",
+    "other_attempt": 403,
+    "tool_step": 204,
+    "provider_requests": 1,
+    "post_stop_model": 403,
+    "post_stop_step": 403,
+    "post_stop_lease": "HQ409",
+    "reopen": {
+      "state": "cancelled",
+      "duplicate_stop": "run_already_terminal",
+      "authorized_requests": 1,
+      "confirmed_responses": 0,
+      "authorized_tool_steps": 1,
+      "reserved_output_tokens": 1,
+      "reserved_input": "Exact UTF-8 length of the normalized request, unchanged at terminal state.",
+      "model_records": 0
+    },
+    "notes": [
+      "The client found the task by Run ID, read its current revision and requested stop. No second Attempt. The stop transition waited for the signed test receipt. A new DesktopWorkbench process read the same task and usage over HTTPS.",
+      "Both desktop test and control-plane types passed. No test database container or listener remained on the three test ports after the run."
+    ]
+  }
+}

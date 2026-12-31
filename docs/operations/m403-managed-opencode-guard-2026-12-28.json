@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-03",
+  "related_tasks": [
+    "M4-07"
+  ],
+  "cases": [
+    "AC-15"
+  ],
+  "source": "672784dda338ba9c8ccf9f950493d8b4617fd3ad",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "host": "指定 Ubuntu amd64 隔离测试项目，专用 OpenCode Server 1.19.5，工作台 API、Worker、mTLS 连接器、PostgreSQL 与预览清单。原生镜像不变，部署时只读挂载两个文件。",
+    "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+    "adapter_sha256": "a16c81f8f6f5fe070d0e1645a91bacbcb5c81b40be7324f7bf544e028013ebcf",
+    "provider_entry_sha256": "5d38d7941f44cd6400e8327e81af67c57efe63f53fb074ee72caba9544d96807",
+    "provider_guard_sha256": "3caf5fe17c8fe535f7738266b6df98efa85014c76fbfb4ac7ba950ff22bcbc79"
+  },
+  "development": [
+    "原托管容器未安装校验。新增检查首先复现 3 个缺少挂载或启动参数的失败。",
+    "改为创建会话前、容器重启和授权时核对模型校验。未加载校验的部署拒绝创建会话并停止临时容器。",
+    "Mac arm64，Node 24.22.1，控制面 TypeScript、6 项 OpenCode 部署回归与发布清单校验通过。外接模式见 m407-external-opencode-2026-12-28.json。"
+  ],
+  "controlled": {
+    "mode": "managed_native",
+    "profile": "dedicated",
+    "states": [
+      "succeeded",
+      "failed",
+      "succeeded"
+    ],
+    "events": [
+      8,
+      6,
+      8
+    ],
+    "dispatches": [
+      1,
+      1,
+      1
+    ],
+    "attempts": [
+      1,
+      1,
+      1
+    ],
+    "diagnostic": "model_mismatch",
+    "substituted_text_in_snapshot_or_events": false,
+    "substituted_text_in_next_upstream_context": false,
+    "prior_valid_reply_in_next_context": true,
+    "served_model_recorded": [
+      true,
+      false,
+      true
+    ],
+    "history_and_contiguous_replay": true,
+    "artifacts": 0,
+    "resources_released": true,
+    "private_sha256": {
+      "model": "f8ade071ef96c99add43d750cf528d0dca8d651c8ab1024c1036e50af62a5384",
+      "runs": "16e36b7de1a1550124a81bbce887d92d026f2c16d25df4a5b18e8c5d0607afb5",
+      "store": "090f8fbd8d4e5ca708308d0b3f99cfde4110d1150607ede67e69c1cbba6684ee"
+    }
+  },
+  "live": {
+    "gateway": "AgentOS",
+    "route": "qwen3.8-flash-group",
+    "underlying_model_verified": false,
+    "states": [
+      "succeeded",
+      "succeeded"
+    ],
+    "reply_match": [
+      true,
+      true
+    ],
+    "replay_same_run": [
+      true,
+      true
+    ],
+    "same_native_session": true,
+    "events": [
+      8,
+      8
+    ],
+    "verified_history": true,
+    "native_usage_source": "opencode_message_usage",
+    "native_total_tokens": [
+      2784,
+      2873
+    ],
+    "writer_stopped": true,
+    "resources_released": true,
+    "private_sha256": {
+      "runs": "3b33c6cc0b2aec5f033fc6caf197a9ad91af6f4c5f5de8ccbff0cf265b51dde3",
+      "driver": "387388c5f12362371ef2c29adf1e35eaaa20f40fa9ba3dee94bd0dbdcab3a4a2"
+    }
+  },
+  "limits": [
+    "模型组可验证路由名，不能确认底层推理模型。未经账单核对。HTTPS 测试中继和响应缓冲不提供首字延迟结论。",
+    "未替换安装版、常驻服务或既有部署。旧托管容器升级前需排空，保留原版本及状态用于恢复。",
+    "仍需同版本的安装版、真实文件与审批、授权与故障恢复、隔离及正式清单评审。M5-06 未取得三种稳定目标。"
+  ]
+}

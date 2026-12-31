@@ -1,0 +1,31 @@
+{
+  "task": "M8-02",
+  "phase": "集中验收",
+  "parent_status": "TODO",
+  "source": "42cde53bb3bd71e210e25937d79974cb246fb2f4",
+  "date": "2026-12-27",
+  "cases": [
+    "AC-25"
+  ],
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1 development build, isolated profile. Workbench tests use fixture responses.",
+  "before": [
+    "Reopen receipt always reported zero submissions. First-launch receipts without measured start counts passed the dialogue validator."
+  ],
+  "commands": [
+    "Desktop main and test TypeScript checks, node --test for smoke-submissions, workbench and test-installed-smoke",
+    "node scripts/build.mjs && node scripts/smoke.mjs"
+  ],
+  "checks": [
+    "55 tests passed with local loopback enabled. Missing, insufficient or excessive counts reject before another launch. Duplicate starts or reruns fail before transport. A caught denial still invalidates the receipt.",
+    "Workbench simulated loss after acceptance. One start POST observed, one lookup, no resubmission. History reads excluded.",
+    "Clean Electron development build launched in a temporary profile and checked renderer and IPC while disconnected. No login or model request. Vite warned of chunks over 500 kB."
+  ],
+  "remaining": [
+    "Four native release installations, interactive sign-in, two live turns, offline recovery, independent server and connector reconciliation, and remaining AC-25 flows. No installed result claimed."
+  ],
+  "private_log_sha256": {
+    "submission-red": "d28874fe69e0ca93811ecaba2dd863213e085635e5085f018e8b93da036a4dcb",
+    "count-final": "b4a320ea98a970f0c2330e03ca0d742bee2468168d2b88740622b61d0c5468f9",
+    "electron-final": "9a384461a9e4359a16273380ea74696d68440616940827d87697258f082bd382"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "tasks": [
+    "M2-02",
+    "M2-05"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-08",
+    "AC-30"
+  ],
+  "date": "2026-12-27",
+  "status": "IMPLEMENTED",
+  "source": {
+    "commit": "dcf87903cdade133c5d6a75af7101e08f7df7a5b",
+    "tree": "dd095c3639692b42768a4224aca2eede9ff2cd6c",
+    "files": 1384,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1, SQLite local journal, OpenSSL 3 for the temporary issuer, PostgreSQL 17.11 isolated on loopback.",
+  "before": [
+    "Late renew and fallback observe reported running at the exact VM lease boundary. Both allowed dispatch despite an expired Broker lease and a later assignment deadline.",
+    "An approval, a clarification and an initial start could reach the native interface after assignment expiry while the timer signal had not fired. The initial start case advances the clock after SQLite commit.",
+    "The first local issuer test did not work with the system openssl. The configured OpenSSL 3 test issuer passed before the change, isolating five failing cases."
+  ],
+  "checks": [
+    "16 supervisor and VM tests passed. The five deadline scenarios use a controlled clock and connector. Neither late running reply dispatched. Both allowed a subsequent revoke and saved the matching stop proof fixture.",
+    "A late approval or question response is withheld. Delivery requires another current authorization. Expiry during a pre-call journal write clears only a known unsent intent. A lost start response still recovers through lookup after restart without a second invocation.",
+    "The local workbench-routes integration passed, exercising HTTPS/JWT, Runner mTLS, file input, approval, clarification, cancellation and verified stop reporting with a temporary database and controlled execution services."
+  ],
+  "controlled_cancellation": {
+    "scope": "M2-05 model cancellation",
+    "closedMs": 993,
+    "providerRequests": 1,
+    "postStopModel": 403,
+    "postStopStep": 403,
+    "confirmedResponses": 0
+  },
+  "log_sha256": {
+    "red": "26100124187fa9a1758d3fa6facee56c3460850fc97cb64357fa54d8efef95a4",
+    "green": "7ceb73cf8ff7898959c666af946ef57a18c2b34dca8991c0432bd3bcb94bde32",
+    "routes": "52e5e5dd7e7199e7d016a7995195ee36621b0c7b8053f4a60dce60fdf858a732"
+  },
+  "limits": [
+    "The local check governs invocation, not arrival at the remote process. Independent host enforcement is still required.",
+    "Designated host unreachable by both SSH routes. No server update, physical KVM expiry, real isolation, installation or live provider acceptance. M0-05 remains open."
+  ]
+}

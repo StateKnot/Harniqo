@@ -1,0 +1,27 @@
+{
+  "task": "M7-03",
+  "source": "bfecc830faa67cc84c72b8014f087c3e72f3263a",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[离线隔离与启用](../../deploy/private/recovery.md#隔离旧执行端并绑定恢复卷)轮换执行授权和数据库凭据，逐个核对旧写者的停止记录，保留未知费用和副作用清单。私有部署绑定恢复卷，跳过初始授权，启动前核对数据库角色及已启用的恢复代次。",
+  "checks": [
+    "macOS arm64 Docker 上以合成待执行和已启动任务分别执行 PostgreSQL 物理恢复。缺停止记录、替换凭据、错卷和旧 epoch 均被拒绝。隔离跨重启保留，原任务失败收口、旧队列取消、费用保留。Compose 实际挂载恢复卷，8 个数据库角色逐一通过 TCP 登录。",
+    "自有身份与外部 OIDC 均做原始及恢复 Compose 配置检查和本地配置正反例，未连接实际 OIDC。数据库样本补齐作用域、运行版本、输入快照及原生执行信息后通过。",
+    "SeaweedFS 初次恢复后默认停机未正常退出，冷备拒绝。设置 60 秒退出宽限后，在临时回环端口完成新卷恢复、原桶对象字节比对、读写检查和二次冷备。"
+  ],
+  "private_report_sha256": {
+    "m703-authority.log.1797860327": "ed5074843230348f399df3e44efd07aa88e7c49030536d868705c18b72bcff17",
+    "m703-authority.log.1797860490": "819695debe9e36a72dcf2c822fb807ffddf1d3652cd4d9d49eb66058840a2b42",
+    "m703-authority.log.1797860517": "e16c2cd3fae797faa3a7ac1fd817a59fdcd2eb6bb556e3f9cee85bd3b082bbb3",
+    "m703-authority.log.1797860621": "29c343b782251560ee51f96e5d2d12dbb13d1758b79a5e550ac116cb4e7e73c5",
+    "m703-authority.log": "996bf8427ae516cc0b6ee79c6d76f7b566e515c97eaebde1583530d0f53b7025",
+    "m703-rebind.log.1797860821": "81961fbcb313e1ab2f526c072eeae022defe410329cb62840ca30db8df355f1e",
+    "m703-rebind.log": "c76fd5e3f018fb5317d7b48a3e93b238d8100d5efd5f014485a5061c2f50cc4b",
+    "m703-config.log": "8305221aa67c04139727ada3891515e99303d6565cb0a34d16292bee1c0f774c"
+  },
+  "remaining": [
+    "停止证据由独立管理员核准，开发环境使用合成摘要，未实际断开旧站或关停 VM。复核记录不自动核销费用。执行机、外部身份与授权恢复仍须与现场核对。",
+    "还须完成跨节点周期采集、独立恢复演练与报告。在指定环境集中验证登录、历史、文件、下发、评分、旧写者隔离和 AC-24 的 RPO/RTO。未部署常驻站点。",
+    "11 服务器 LAN 超时，FRP 在 SSH 握手前断开。分支与 M7-01 离线控制包待重连。"
+  ]
+}

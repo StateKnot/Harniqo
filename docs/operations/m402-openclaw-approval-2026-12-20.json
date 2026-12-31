@@ -1,0 +1,28 @@
+{
+  "task": "M4-02",
+  "source": "8b5a94056089ffac5c7788410dc19c6dd5586f58",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "OpenClaw 的读写工具进度与文字增量按顺序持久化，过滤原始参数和结果。专用审批部署通过原生插件接入工具审批收件箱，支持单次允许、拒绝、回执和文件摘要复核。普通部署继续拒绝要求审批的任务。",
+  "checks": [
+    "本机 macOS arm64、PostgreSQL 17.11、HTTPS/JWT、pg-boss、mTLS 和受控 Gateway，两种部署各两轮，确认工具事件、跨项目拒绝、摘要错配、决定幂等和两次 received 回执。",
+    "首次收件箱断言读错请求嵌套层级，修正后复测通过。测试替身的审批数组类型错误已修正。最终 TypeScript 检查通过。",
+    "18 项连接器、文件和适配器回归、两项启动与插件测试以及配置解析检查通过。覆盖插件归属错配、跨会话事件、重启回放、回执丢失、过期与重复审批、拒绝后禁止写入、同长度内容替换和切换部署模式。",
+    "专用插件在本机直接运行，Gateway 消息与授权回调使用受控替身。未调用模型。"
+  ],
+  "private_report_sha256": {
+    "m402-approval-connector-a.log": "d52d4b63bc1307d5aff1dd700e6155daba542dd4ef43881315d62ec4b5e6a6d7",
+    "m402-approval-types-b.log": "742b8a13fc456c37a544900c829e75a6379c909690c4ec30471afb83dc10620c",
+    "m402-approval-types-e.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m402-plugin-b.log": "0c91f2b4f169286a3540d350445cde4089cc4c8c972df5832938d8b7e3f1affb",
+    "m402-approval-seed.log": "7747ea6abe5d1060b456facd52efdd560d30f4faa4388571c57ae14603051d91",
+    "m201-supervisor-http/route-m402-approvals-a.json": "184614332202bab9a183cd12bd1e38b49d16270fd155fe6ceefd34d6e07203d7",
+    "m201-supervisor-http/route-m402-approvals-b.json": "c95d4afa2c6de8c16d406ee9a8bb72fbe87c8e75e02a0d3ee563c16e5166149a",
+    "m201-supervisor-http/route-m402-approvals-c.json": "2797efdaee1a989fe66b7cbd9a24fbfcd0b77e4251660b57d43ba658297108a6"
+  },
+  "remaining": [
+    "仅覆盖专用部署的 UTF-8 文件输出审批，不支持通用命令审批、永久授权或强停止声明。未确认的允许不重发，文件不放行。",
+    "待实现断线或重启时缺失原生终态的协调与恢复，继续补齐部署与授权。",
+    "未运行 11 服务器的真实 Gateway、插件发现、原生审批和模型、Docker 启动、跨租户或安装版验收。集中验收须逐项核实原任务和 AC-15，受控测试不得用于生产能力声明。"
+  ]
+}

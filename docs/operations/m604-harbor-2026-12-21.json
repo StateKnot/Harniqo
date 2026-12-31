@@ -1,0 +1,20 @@
+{
+  "task": "M6-04",
+  "source": "983a8133ab34e4c165450501938709749f411895",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "同题对照后选用 Harbor 0.30.0。控制面与独立进程校验冻结输入、执行身份、原文、终态和 ATIF 事件引用。AgentCompass 只保留开发对照。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、CPython 3.12.13 下两套库各答对 3/3 道离线文件题，模拟回执丢失均仅一次下发。控制面类型检查和 8 项进程边界检查通过。",
+    "测试使用确定性程序或受控回调，未运行真实 Harness 或模型。初版测试跨桌面模块导入失败，改为使用控制面测试输入后通过。"
+  ],
+  "private_report_sha256": {
+    "m604-comparison.json": "a873a57685b8324abf5a6a1bb9d75553661a31da58ec9715acef61af2439b6df",
+    "m604-pipe.log": "460b5defc82edbdca231ae94402ae80b6bdc7044959280a1e046b8d5b9efcb5c",
+    "m604-pipe-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3"
+  },
+  "remaining": [
+    "接入两种派发路径共用的批测调度，持久化执行器与原生回执，恢复时不得重发。",
+    "集中验证三种正式 Harness、Linux 运行依赖、重启、资源隔离与批量并发。"
+  ]
+}

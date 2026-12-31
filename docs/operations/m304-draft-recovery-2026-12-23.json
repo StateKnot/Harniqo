@@ -1,0 +1,61 @@
+{
+  "task": "M3-04",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "4d99405de4327177c76a56eeea2313a08fc08a45",
+  "date": "2026-12-23",
+  "case": "澄清答复按执行尝试隔离、附件限额与失败草稿恢复，关联 AC-04、AC-06、AC-09",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64、Node 24.22.1、隐藏 Electron 测试窗口、独立桌面业务进程、HTTPS/JWT 测试身份与临时 PostgreSQL 17.11。受控 Hermes 网关、对象存储及网络故障。",
+  "reproduced": [
+    "申请上传名额的路径以 /uploads 结尾，原桌面端只识别 /uploads/ 子路径。429 被误认为任务并发限制，清除了本次上传进度。",
+    "隐藏 Electron 窗口中，两个不同请求使用同一问题编号。第一次回答未确认后切换执行尝试，原实现会把旧草稿填入新请求。用例主动复用编号，未观察到生产系统重复分配。"
+  ],
+  "checks": [
+    "双文件受控传输。首个附件验证完成，第二个申请遇到 429 时暂停，进度保留为 1/2，未发出 Run。修改磁盘源文件后继续上传，重用第二个申请的原键，发送的仍是选择时的内容。两个文件各传一次，运行只提交一次。",
+    "桌面进程连接本机工作台，16 个未完成申请耗尽待处理名额。下一次申请被拒，回到编辑可删除附件，按提交键查询无任务。仅在测试数据库内将 16 条记录提前过期后，正常提交在回执丢失后恢复，只有一条 Run 和一份预算预留。",
+    "已代答但尚未派发时，在 PostgreSQL 保存点内变更活动 Attempt。旧问题失效且未领取，迟到回答返回 INTERACTION_EXPIRED，旧执行取不到答复。回滚后继续原问题的有效答复与恢复验证。",
+    "Electron 实测中，用项目、运行、执行尝试、交互和问题共同标识草稿。新请求没有旧文字，返回原请求仍能复用原稿与重试键。附件受限时保留文本和文件，显示继续上传及返回编辑。部署消失、会话变更和回执未确认的既有用例通过。",
+    "控制面、桌面主进程、渲染和测试类型检查通过。HTTPS 工作台集成通过。桌面文件和工作台回归初次并行测试 63/64，MCP 回调返回取消，独立复测通过，同一构建串行 64/64。"
+  ],
+  "observations": [
+    {
+      "scope": "M3-04 attachment quota",
+      "pending": 16,
+      "editable": true,
+      "lookup": 404
+    },
+    {
+      "scope": "AC-04",
+      "lostReply": true,
+      "lookupBeforeRetry": true,
+      "conflict": 409,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "scope": "M3-04 replaced attempt",
+      "state": "superseded",
+      "lateResponse": "INTERACTION_EXPIRED",
+      "dispatch": null
+    }
+  ],
+  "logs_sha256": {
+    "upload-red": "1cf63d60160e71344110dafbab4fe99433cc8a3d705c40665b8461ac8d74179e",
+    "question-red": "a16b7d6fa677201f62af92ff695d00197260cddd96be6daf546805e68d4f539e",
+    "upload-fixed": "12973a107f1bd6c25a4117689deeb17ce61cfda5dc41f79fb8e5de3b0ed9170b",
+    "renderer-fixed": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "types": "846eca4b508fd49ed7ce356e771c4d4abaa62e6f44c690c2979f7ceae1284bf6",
+    "routes": "68b0bb52054c3e10a41a64ff24d28d72d59ed7fef0252db51bf1819f027e2d66",
+    "desktop": "6ed9260a6bf57575dbfb728ec25bd119a5c83a5062c60bbfd01d55da438b7105",
+    "mcp-local": "1e1f1cb14287f988b0ccb3e2edce33f63f801459a1f2dc5655a80078d3bed2fe",
+    "desktop-serial": "fac2fd9a3cacf781d6800be0eaeea3c04507d6c15af46bd9beb1437839cc0f80"
+  },
+  "limits": [
+    "并行 MCP 回调失败原因尚未确定。Electron 测试构建仍有现存的分块大小提示。",
+    "仅在同一客户端打开期间保留草稿与冻结文件。工作台、渲染、数据库和受控传输分层验证。尚需指定站点三端安装版、真实 Harness 与模型、实际 VM 切换及断网验收。"
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "task": "M6-06",
+  "related_tasks": [
+    "M6-07",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-18",
+    "AC-21"
+  ],
+  "date": "2026-12-26",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "scale_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "35adbbf40850f8de9b4a62bbbe8c77f09cf39823",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, disposable PostgreSQL 17.11, loopback HTTPS, controlled exploratory workload, Harbor 0.30.0. Separate Electron 45.2.1 hidden renderer with synthetic IPC.",
+  "postgres_image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "command": "HARNIQO_TEST_DESKTOP_RECOVERY=1 node --test apps/control-plane/workbench-monitor.test.ts apps/control-plane/workbench-routes.integration.ts",
+  "before": [
+    {
+      "case": "Trial 145 reused the Run of Trial 1 outside the 30 embedded bills. Both desktop and offline summary-only checks accepted inconsistent identities.",
+      "log_sha256": "352783bde7c4833932a30fef028bbe570f57861fb86682b3bba35ee982940c8d"
+    }
+  ],
+  "intermediate": [
+    {
+      "case": "The new renderer check used a helper outside its scope. Replaced it with the shared enabled-button lookup.",
+      "log_sha256": "23f7811b494964f7d7f4c05477fa8891c4d17873e6925bef47f538053dd7a9eb"
+    }
+  ],
+  "after": [
+    {
+      "case": "A separate desktop process read the experiment manifest and authorized report, opened the cancelled Run and its bill, wrote an audit export and a trace, and reconciled the files with the HTTPS responses.",
+      "log_sha256": "28cbc58f5d6a1a278524c9679ec9c6c82d3b613f4f1a9cd5255ee48371c25996"
+    },
+    {
+      "case": "44 desktop and 3 offline tests. Reject duplicated Runs, sessions when present, first or retry Attempts, grade IDs and inconsistent counts. Accept a released Attempt. Includes a synthetic baseline, fixed rerun and separate fault matrix.",
+      "log_sha256": "5c5cc52c2e46b1b2b833dd760a388918a6df9b2e19f025d9287bafc3f7c3eba4"
+    },
+    {
+      "case": "Independent renderer fixture with one successful retry. First and final exclusions 180 and 179. Filtering the first candidate gives 59 final exclusions without changing overall delivery of 1/180. Drill-down and exports exercised through controlled IPC.",
+      "log_sha256": "ce2505797b165dea24a43f2cdd7ae1aeb9e3a7f3d9272499bc7d93536c6c18d9"
+    }
+  ],
+  "desktop": {
+    "scope": "M6-06 desktop experiment",
+    "planned": 180,
+    "valid": 0,
+    "cancelled": 120,
+    "incompatible": 60,
+    "ledgerPages": 6,
+    "bills": 180,
+    "traceEvents": 4
+  },
+  "control": {
+    "scope": "controlled experiment execution",
+    "reportDenominator": 180,
+    "planned": 180,
+    "cancelled": 120,
+    "incompatible": 60,
+    "admitted": 1,
+    "modelCalls": 0
+  },
+  "type_checks": [
+    "client",
+    "control-plane",
+    "desktop main",
+    "desktop renderer",
+    "desktop tests"
+  ],
+  "limits": [
+    "The HTTPS matrix is exploratory with zero scored samples. The renderer and offline fixtures are independent of that matrix.",
+    "No installed-client or real baseline claim. Stable Harnesses, independent scoring, paid usage, fixed rerun and marked faults still require the designated environment. No server change."
+  ]
+}

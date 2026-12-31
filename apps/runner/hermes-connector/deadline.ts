@@ -19,12 +19,16 @@ export type DockerDeadline = {
 export type DeadlineGuard = { alive(): boolean; started(): Promise<void> };
 
 export async function readDeadline(path: string): Promise<DockerDeadline> {
+  return await readDeadlineRecord(path) as DockerDeadline;
+}
+
+export async function readDeadlineRecord(path: string): Promise<unknown> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.nlink !== 1 || stat.size < 1 || stat.size > 16 * 1024
       || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) throw new Error('unsafe_deadline');
-    return JSON.parse(await file.readFile('utf8')) as DockerDeadline;
+    return JSON.parse(await file.readFile('utf8'));
   } finally { await file.close(); }
 }
 

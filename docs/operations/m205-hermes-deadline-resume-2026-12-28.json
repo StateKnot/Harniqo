@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-28",
+  "task": "M2-05",
+  "related_tasks": [
+    "M2-06",
+    "M4-07"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-08"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "8891bb3b823de073e441a19c6e5d75e0492d5e20",
+  "environment": {
+    "host": "Designated Ubuntu amd64, isolated workbench, pinned dedicated Docker Hermes, PostgreSQL, mTLS, synthetic HTTPS model with delayed second turn",
+    "image": "sha256:0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997",
+    "client": "macOS arm64, Node 24.22.1, desktop IPC and hidden Electron renderer regression",
+    "live_platform_changed": false,
+    "live_model_calls": 0
+  },
+  "baseline": {
+    "source": "m206-installed-offline-replay-2026-12-28.json",
+    "outcome": "After the relay stopped responding the container exited. A generic stopped receipt did not establish the outcome. No retroactive release or synthetic terminal result."
+  },
+  "changes": [
+    "A host deadline needs a previously observed running or approval-waiting turn, the guard's stop after expiry, an exact active assignment, a private stopped receipt and a fresh pinned runtime inspection. Confirmation and writer release remain separate.",
+    "Failed execution_deadline is visible from the event and from the reopened recovery snapshot. No promise of rolled-back effects.",
+    "Before a native resume, verify prior transcript, stopped writer and native identifiers. Acknowledge only the exact unknown prior deadline via the native admission and generation, without relaying the previous instruction.",
+    "Wait before allocating a new grant for this same native session until the pinned 300 s lease horizon after observed stop. Do not edit or shorten the native lease. Other sessions remain eligible. Explain the wait in task diagnostics."
+  ],
+  "checks": {
+    "node_tests": 150,
+    "desktop_workbench_tests": 63,
+    "electron_recovery_guidance": true,
+    "contract_fixtures": 632,
+    "typecheck": [
+      "control-plane including connector",
+      "Hermes adapter",
+      "desktop main, renderer and tests"
+    ],
+    "release_pin_check": true,
+    "docker": {
+      "source": "4d456372eaa40a8a4933e02c72876499234c82e2",
+      "passed": 2,
+      "observations": [
+        "Independent guard survives connector exit",
+        "After 128 terminal grants, failed receipt checks leave the writer fenced, exact receipt plus stop confirmation permits the next grant, stale stop cannot affect it"
+      ],
+      "lease_test": {
+        "runtime": "8891bb3b823de073e441a19c6e5d75e0492d5e20",
+        "test": "33bad12de5b91fb45dddebd97c734aaa75c79cc4",
+        "initial_failure": "With the short 5 s fixture deadline on all turns, the second normal admission was not ready. No causal attribution from that failure alone.",
+        "result": "Passed on designated host using the checked-in integration test via Node module-typescript stdin. Normal fixture grants use 20 s, the enforced deadline retains 5 s. Verified receipt rejection, waiting across authority restart without allocating, starting another session and retaining the original wait.",
+        "log_sha256": "bf456b6fe8e1c39a6b31acecfcbfedd4189be4d1cb5f5e528b6333825620162c"
+      }
+    },
+    "private_sha256": {
+      "runner": "8a3f544814a73bc85f31440fab81a2bcd4b9fe5b6db0e55ae8c8269337eee4ed",
+      "desktop": "952910b0387b963669f224479bb97e6b499d78da964950250af3ef6b82c5f7ec",
+      "renderer": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+      "contracts": "3dd1c88de2796ed10e504f38efdeb2fd0a59bcb1a4dc070d714ba0849acc8f88",
+      "docker": "da3ff9ebb34668c7c7ad7ff1259fbfc733317494113eafb55c89cbe7d97dae55"
+    },
+    "runner_source": "2abd530dd198394029eb696c49aea7ccbfba9630",
+    "desktop_workbench_source": "4d456372eaa40a8a4933e02c72876499234c82e2"
+  },
+  "failures": [
+    {
+      "source": "4d456372eaa40a8a4933e02c72876499234c82e2",
+      "deadline_seconds": [
+        20,
+        40
+      ],
+      "states": [
+        "succeeded",
+        "failed",
+        "failed"
+      ],
+      "observation": "The middle turn ended with the correct deadline, but the next turn also timed out. Native runtime logged a store error. Both redacted database projections are identical.",
+      "database_sha256": "68e2d78aa3f060140332c3cbcb6710de258d47a333028ed7c70a44c26dfcca4f"
+    },
+    {
+      "source": "a5c9c24da989870ce373cf9eb7942de25351457b",
+      "deadline_seconds": [
+        40
+      ],
+      "states": [
+        "succeeded",
+        "failed",
+        "failed"
+      ],
+      "observation": "Native admission acknowledgement recorded once. The third turn still timed out, no third model request observed.",
+      "database_sha256": "63e5c7f374e17a8cf9c622d048b9824029b37f561bf63fe85646ba3918587cb4"
+    },
+    {
+      "source": "2abd530dd198394029eb696c49aea7ccbfba9630",
+      "deadline_seconds": [
+        40
+      ],
+      "states": [
+        "succeeded",
+        "failed",
+        "failed"
+      ],
+      "observation": "Synthetic model waited for connection close. Hermes admissions reached completed, interrupted and started in order. Only two upstream requests. Third admission did not reach inference before expiry.",
+      "database_sha256": "a769c9287ce7f6de700240f4755d6a778a23e7763b63b64d236acf02de29508a"
+    },
+    {
+      "source": "2abd530dd198394029eb696c49aea7ccbfba9630",
+      "deadline_seconds": [
+        75
+      ],
+      "instrumentation": "Disposable synthetic instance only, Python faulthandler saved frames without locals. The third admission waited in acquire_session_turn_lease in four samples. The pinned agent/turn_facade_lease.py sets LEASE_TTL_SECONDS=300 and the replacement PID namespace cannot prove a prior holder dead.",
+      "database_sha256": "63e5c7f374e17a8cf9c622d048b9824029b37f561bf63fe85646ba3918587cb4"
+    }
+  ],
+  "desktop_source": "33bad12de5b91fb45dddebd97c734aaa75c79cc4",
+  "limits": [
+    "Only dedicated trusted Docker Hermes with a controlled HTTPS model was exercised end to end for this case. No installed-client, public endpoint, guest VM, other harness, billing or production rollout claim.",
+    "No new ruling for the original unqualified receipt. Unknown, queued and unobserved runs remain fenced. The fixed lease hold can wait longer than strictly necessary. Recheck the native TTL on any Hermes version change.",
+    "Parent acceptance still needs the remaining cancellation and loss races and the platform-wide isolation and capacity cases."
+  ],
+  "recheck": {
+    "scope": "Designated host, isolated unmodified pinned Hermes image and candidate server. Single native session, synthetic HTTPS responder. First and third answers verified against fresh tags. Deliberately withhold second response until disconnect. Same idempotency key submitted twice for each command, denied principal checked before each submission.",
+    "deadline_seconds": 40,
+    "lease_wait_policy_seconds": 300,
+    "turns": [
+      {
+        "platform": "succeeded",
+        "native": "completed",
+        "generation": 1,
+        "events": 8,
+        "attempts": 1,
+        "released": 1,
+        "provider_requests": 1,
+        "elapsed_ms": 15847
+      },
+      {
+        "platform": "failed",
+        "reason": "execution_deadline",
+        "native": "interrupted",
+        "generation": 2,
+        "events": 6,
+        "attempts": 1,
+        "released": 1,
+        "provider_requests": 1,
+        "elapsed_ms": 42538,
+        "reply_exposed": false,
+        "usage": "unavailable"
+      },
+      {
+        "platform": "succeeded",
+        "native": "completed",
+        "generation": 3,
+        "events": 8,
+        "attempts": 1,
+        "released": 1,
+        "provider_requests": 1,
+        "first_observed_running_ms": 307399,
+        "elapsed_ms": 313469
+      }
+    ],
+    "waiting_observation": "At 219 s after the second stop the container remained exited with PID 0, only two native admissions and two provider requests. No third execution clock running.",
+    "history_reopened": true,
+    "sequence_counts_match": true,
+    "interruption_acknowledgements": 1,
+    "temporary_site_cleaned": true,
+    "private_sha256": {
+      "database": "77adbe14669cedd753dbf673d30524e41d56a8ff110a76b72bc24959f01f10b3",
+      "provider": "f4ace04b3374e5ffb45e3b8e2c0f59485cb9308d0019d1bf7ea595e323b22af0",
+      "driver": "a0c1d2a119c2b5a0c0a0a13bad58a2adf1338b27a0701cd35c2edea206318178"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "task": "M3-04",
+  "cases": [
+    "AC-03",
+    "AC-06"
+  ],
+  "date": "2026-12-26",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "c858b3b261806f64b64120836a8042d23f231011",
+  "result": "PASS (desktop scope)",
+  "environment": "macOS arm64, Node 24.22.1, desktop workbench with synthetic HTTP and isolated Electron renderer with synthetic IPC",
+  "reproduced": [
+    "After HTTP 410 a second answer still generated another POST.",
+    "After HTTP 403 another project question remained actionable until a refreshed page arrived."
+  ],
+  "observed": [
+    "410 and 404 invalidate the requested answer handle. 403 while submitting or reading prevents reuse of all affected cached handles. Second attempts produce no additional POST.",
+    "With a new list response held back after denial, both the takeover and the personal question disappeared. On restoration neither the previous selections nor the pending text could be submitted.",
+    "Transport failure preserves the draft and retry key. A replacement execution attempt receives a blank form. Five TypeScript checks, 45 workbench tests and the hidden Electron workflow passed."
+  ],
+  "private_log_sha256": {
+    "question-red-b": "d44b71f868c70dc931d066e7e609910ce219d6ebe4db4b0157f2927ab8ac8136",
+    "ui-red": "8e8e3f92eefd0922d426962207ae49219a63bcea4727bae4724e9c0596aeb059",
+    "answer-types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "answer-ipc": "9c915dfbb659ff68ba55bc07c57bca94451a17a13967f03661ae8f49b152b821",
+    "answer-ui": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  },
+  "limits": [
+    "Desktop regression only. The related API evidence in m303-approval-conflict-2026-12-26.json predates this desktop change. No installed-client or real-site takeover test. Drafts are held in project memory."
+  ]
+}

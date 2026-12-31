@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M2-03",
+    "M2-07",
+    "M4-02",
+    "M4-03",
+    "M5-06"
+  ],
+  "cases": [
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "5e17b52ab94a002d51cc1e787ad1fe91d8ca608e",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "scope": "Three individual runs via the HTTPS workbench API on the designated Ubuntu amd64 server. Dedicated native containers, real Worker and connectors, temporary PostgreSQL and object store, test identity, preview catalog. No Comparison was started.",
+  "input": "examples/evaluation/comparison/tasks.json file case, one shared immutable orders.txt snapshot, 89 bytes",
+  "pins": "deploy/workbench/runtime-support.json",
+  "gateway": {
+    "route": "qwen3.8-flash-group",
+    "configured_backend_model": "qwen3.8-flash",
+    "body_model": "qwen3.8-flash-group",
+    "proof": "The approved virtual route had one entry in /model/info. Compared the entire provider-qualified model string with the single x-litellm-model-name response header. Checked the provider-qualified name ends in the exact model segment, x-litellm-model-group matches the requested route, and the deployment ID, name and route hash are unchanged before and after every request. Required distinct hashed gateway call IDs, HTTP 200, matching response digests, zero retries and zero fallbacks.",
+    "limit": "The gateway attests to its selected backend. No independent upstream provider record or invoice. The response body names a group. No substitution in served_model, pricing or support eligibility."
+  },
+  "initial_attempt": {
+    "result": "The gateway did not supply a single deployment ID header. Stopped after one forwarded Hermes request. One failed run, one released attempt, no outputs or approvals. Two subsequent limited marker requests identified the separate backend-name and group headers. These requests are outside the final runs.",
+    "private_sha256": {
+      "binding": "f5e29305e897fff8bf4ea7e4d9bbfe9d56682bbd2e4899eadf0adba18429b9b0",
+      "database": "79c94330150de5c5501f1e6669b0c42d95564be2eebefda75578a319295ef4a5"
+    }
+  },
+  "checks": [
+    "Each submission used an unauthorized fixture member first (403), then an authorized operator and identical request key replay. Three distinct sessions, workspaces and runs. One authorized, identified and released native attempt each. No approval or artifact rows.",
+    "The prompt did not inline the input rows. Each native tool returned all rows. Each final answer exactly matched East=55,West=60. Verified API history, event counts and database output. No model cost or streaming-latency claim."
+  ],
+  "calls": 9,
+  "runs": [
+    {
+      "harness": "hermes",
+      "events": 14,
+      "seconds": 22.05,
+      "usage_rows": 1,
+      "requests": 3,
+      "no_retries": true,
+      "all_rows_in_tool_result": true,
+      "tool_calls": [
+        "harniqo_list_inputs",
+        "harniqo_read_input"
+      ],
+      "exact": true
+    },
+    {
+      "harness": "opencode",
+      "events": 12,
+      "seconds": 18,
+      "usage_rows": 1,
+      "requests": 3,
+      "no_retries": true,
+      "all_rows_in_tool_result": true,
+      "tool_calls": [
+        "read",
+        "read"
+      ],
+      "exact": true
+    },
+    {
+      "harness": "openclaw",
+      "events": 13,
+      "seconds": 29.48,
+      "usage_rows": 1,
+      "requests": 3,
+      "no_retries": true,
+      "all_rows_in_tool_result": true,
+      "tool_calls": [
+        "read",
+        "read"
+      ],
+      "exact": true
+    }
+  ],
+  "private_sha256": {
+    "bound.jsonl": "5a1b5fe121e8dca592ea77073844012b1fc55f413088785102d3e29582e65118",
+    "requests.jsonl": "c9bd59472f1b9ad73770a606d184fe97ab013288d42a5828a500bd03cee0eac1",
+    "checked.tsv": "6a3b12ccd8988506883da9b933f29ac95be1450db518972696621cf182b9ed20",
+    "tool.jsonl": "f9ac13f976c50bfbf059f4f41dc64ff4131187af37dec8e1a1810ed359d6864b",
+    "run.log": "b646837fa3a79564c0752647715d2ce3a7096defd1092577890fa1c3c6eff871",
+    "../start.py": "4637acd8f237d3ce3949f566294c4d67879e984b64122c1ca0b36bfd6ce2ceeb",
+    "../gateway.py": "2dce993270ba06a4fc4ab6aacbba3132541516f97ccf387cc029ea18d1303511",
+    "../site.py": "cb9a51730a4e0bff8b6a5fd6a9e0fa3b24e019a8da2f55440eb1b7074a2970d7",
+    "../run.mjs": "d43b511ed26563aa1e75c6695d11e232c0b2660d82b481d584bb18c831209d92",
+    "../lifecycle.log": "f77eae2fded07295bccc227e89d0cdb498ee66694f1ba1f600caf03d7ab322e0"
+  },
+  "cleanup": "The successful fixture exited cleanly. Both sites were isolated and temporary. No persistent gateway, account, client or deployment changes.",
+  "remaining": [
+    "Reviewed native evidence per combination, frozen effective and published platform configuration digests, stable versions and independent model verification. No M5-06 qualification or release promotion."
+  ]
+}

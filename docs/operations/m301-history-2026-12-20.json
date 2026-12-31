@@ -1,0 +1,19 @@
+{
+  "task": "M3-01",
+  "source": "d06ad7b7dd4176d76db9da47136d96d47c4425fb",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "桌面按可见区域渲染运行历史，在首尾双向加载，支持方向键、加载重试和回到最新。查看历史时保留后台任务和选中详情，权限撤销后清空内容。",
+  "checks": [
+    "macOS arm64 开发检查通过。主进程 33 项回归和渲染类型检查通过。隐藏 Electron 窗口用 161 条受控记录覆盖双向滚动、跨页键盘操作、失败重试及撤权。",
+    "浏览 160 条后终态定位丢失已复现并修复，离开详情后解除保留。没有实装或模型验证。"
+  ],
+  "private_report_sha256": {
+    "m301-history-main.log": "1fab1b3b546f1632059981b815a8648e6b918dcac5d7710bde63a308203236d3",
+    "m301-history-types-final.log": "c68845bcf70674f41dc0b25c03df0c3675cae9125ff872bf829a983ad791a68a",
+    "m301-history-renderer-final.log": "fe1257cef89e0f6344533fa752611d26d5c186e9a8d57027c9c87e80cb22e0d7"
+  },
+  "remaining": [
+    "接入原生标识、执行时间线、子任务及有界的日志查看入口。三端真实长会话、乱序和大日志性能集中验收。"
+  ]
+}

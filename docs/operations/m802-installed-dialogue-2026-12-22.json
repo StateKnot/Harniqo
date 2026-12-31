@@ -1,0 +1,18 @@
+{
+  "task": "M8-02",
+  "source": "cde9152f3ed9a90d80b06d6a7641905f9e5115b2",
+  "phase": "development",
+  "parent_status": "TODO",
+  "delivered": "[四组合验收入口及人工判据](../operations/DESKTOP-E2E.md)从受信发行回执核对安装包、已安装应用和运行身份。两次独立启动串联指定部署的两轮对话、历史恢复及断线重连，第二次只读。",
+  "checks": [
+    "6 项开发回归通过，使用合成回执和测试响应检查四组合、错误包拒绝、两轮下发与只读恢复约束。",
+    "Node 脚本语法和 Ubuntu 打包脚本 Python AST 检查通过。未运行正式客户端、付费模型、系统安装或真实断网。"
+  ],
+  "private_report_sha256": {
+    "m802-native-identity.log": "25b02d2f6fe08b333ec24cca34f761788e5ca095a0fb7095dd9a860ae49c894c",
+    "m802-native-dialogue.log": "0c6c1fa6fae6d940ae54f19b6355f3b00fa8a50eb08b76a0ae217ada1b4f8026"
+  },
+  "remaining": [
+    "集中验收需逐组合完成原生安装、登录、真实对话与审批、文件、通知、比较、实验、重开、断网、升级恢复、辅助功能及平台差异复核。"
+  ]
+}

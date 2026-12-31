@@ -1,0 +1,25 @@
+{
+  "task": "M6-05",
+  "source": "2e7bc680e879822659c9452222c1ca0ae7d24b6f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "停机核验与评分结算同步生成只读归档。桌面实验页支持分别查看和保存客观评分、模型评审的 JSON 证据，关联试验、执行、输入输出摘要、程序与规则版本、判定和停机证明摘要。保存时复核项目权限、试验归属和文件摘要。",
+  "checks": [
+    "macOS arm64 上控制面和桌面类型检查、524 个契约样例、临时 PostgreSQL 集成、主进程文件读写及隔离 Electron 界面回归通过。",
+    "临时 PostgreSQL 17.11、HTTPS、JWT 和 mTLS 下验证受控停机证明、重复结算、异常空分数、客观评分与模型评审分离、跨实验拒读和撤权。未调用真实模型或评分 VM。",
+    "桌面主进程以受控对话框选择真实临时文件，核对落盘字节，覆盖取消、撤权、篡改和归属不符。隔离 Electron 以受控接口验证展示和保存反馈。界面构建仍有超过 500 kB 的分块提示。",
+    "清理专用测试编译目录后 df 可用空间增加 500 KiB。保留在用工具链 .state/toolchains 和共享验证缓存 .state/qualification/m604。"
+  ],
+  "private_report_sha256": {
+    "m605-archive-contract.json": "6e274efde87df057e4e0ca3329e92c237f92455a8eeaba0f93a95a90685d2010",
+    "m605-archive-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-archive-desktop-types.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m605-archive-db.log": "d08f49b328a4816af28266379a55aaf5c1d7060093052d241e9f1ee33b2094af",
+    "m605-archive-main.log": "816a6cbfa30115ec0076e08950f44975c146be75635d4fb68bf11674af8b08b0",
+    "m605-archive-electron.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662"
+  },
+  "remaining": [
+    "M6-03 联动评分费用归属和预算。",
+    "集中验证历史数据补档、备份恢复、生产评分 VM、真实模型、隔离与故障恢复，以及三端安装包中的完整提取和导出流程。"
+  ]
+}

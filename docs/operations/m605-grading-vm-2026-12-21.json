@@ -1,0 +1,21 @@
+{
+  "task": "M6-05",
+  "source": "c63d263a13ca29dca9668c760fac6d63b8dee613",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "独立评分 Supervisor 使用既有 Broker 和一次性无网 VM 模板，按冻结清单领取任务，经认证串口流式交付只读材料和文件。启动意图落盘后中断只撤销与结算，过期票据保留原截止时间用于核对。补齐镜像准备、专用资源登记和停机回执恢复。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、CPython 3.12.13 和临时 PostgreSQL 17.11。控制面类型检查、16 项 Supervisor 用例、4 项模板及套接字用例和工作台 mTLS 回归通过。",
+    "Python 评分程序经本地双向通道处理文本和二进制文件。故障用例覆盖错密钥、短流、错配输入、领取及启动应答丢失、重启、迟到和冲突停机证明。使用受控 Broker、测试证书和独立数据库，未启动系统服务或真实虚拟机。"
+  ],
+  "private_report_sha256": {
+    "m605-vm-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m605-vm1.log": "07dc75a9cc7cbaec0adebe663c1115c4f7755bf1b8019dea57d86070873b11d4",
+    "m605-supervisor3.log": "93dc6744ce46239b249f9eb0046a1b06ba5917f4317154206033427b31964a5d",
+    "m605-slots4.log": "89bfb9fe1a66a5259a86eef7dc7426e45ff969e8e4d4a913c900710320bf0fb8"
+  },
+  "remaining": [
+    "集中验收指定 Linux 上实际制盘、systemd、KVM 启停、真实文件流、隔离、主机重启与恢复。每个一次性资源预留 8 GiB，核验多批次补充、存储回收和容量。",
+    "按原任务补齐代码、文件与办公结构、浏览器状态评分，Judge rubric、人审、证据与费用联动。"
+  ]
+}

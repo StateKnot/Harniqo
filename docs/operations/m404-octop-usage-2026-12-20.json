@@ -1,0 +1,26 @@
+{
+  "task": "M4-04",
+  "source": "5bdf11803c0c4fa0f150d6745e01078d68a419fa",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "已实现，待集中验收。工作台「本次用量」区分 Octop 完整服务来源，按本轮助手消息核对模型调用并去重，跨审批和重开保留计量。底层 SDK 与 ACP 实验身份独立，离线按外层和内层分别核对请求、会话、工具、用量及可选账单行。完整服务委派仍不开放。",
+  "checks": [
+    "TypeScript、357 个契约样例、24 项适配器检查、13 项桌面用量测试、4 项委派归因测试和本机 PostgreSQL 17 工作台回归通过。",
+    "受控服务回归覆盖快照重复、审批前后与重开、计数缺失或冲突、来源及权限。迁移 061。",
+    "指定服务器只读复核 E43 固定补丁留存数据，两份报告摘要和原生链路一致。外层两次调用 3837 tokens，内层两次调用 5628 tokens；内层仅确认请求模型，两层费用未知。无新增模型请求。"
+  ],
+  "private_report_sha256": {
+    "m404-usage-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m404-usage.log": "d9879aa589d05b90f5cddf4950eb23d3a02b687db82e20846b64b0ab99f877aa",
+    "m404-usage-contract.json": "cf3e1f80b966ad4b963a7ab0592250c249a7a64f1e9917f33803bc23aa610a36",
+    "m404-usage-desktop.log": "ebeb477b7491f7226be6c2fb40871d2d327b6514a0e4b75b37c2b9a027a68eed",
+    "m404-acp-tests.log": "589b3bff8259954d971bed169fc2f4456ae0ea42a969a61b78cf978c2e1ef1e0",
+    "m404-acp-replay.json": "19f165f70a965faf50deb1f949a759d61a1b805d38614901a5dcc46959c3a710",
+    "m201-supervisor-http/route-m404-usage-b.json": "c64b44242c3a0d8c7343a9e60a1420017a4e440e1e3bc6d2f4eca7abe4f42219"
+  },
+  "remaining": [
+    "按 AC-16 在指定环境验收真实安装版、固定 Octop 服务及用户/专家/模型映射、审批、取消、断线、原生重启、文件隔离、用量与估算。",
+    "底层 SDK 和 ACP 分别保留历史实验限制。原版 ACP 正文丢失、特定补丁预算截断等原有结论不变。完整服务委派、强停止、原生跨进程继续生成不声明支持。",
+    "未升级用户安装包或常驻服务，未宣称 M4 或任何父阶段通过。"
+  ]
+}

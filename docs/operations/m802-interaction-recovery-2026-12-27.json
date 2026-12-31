@@ -1,0 +1,52 @@
+{
+  "task": "M8-02",
+  "cases": [
+    "D03",
+    "D05"
+  ],
+  "related": [
+    "AC-06",
+    "AC-10",
+    "AC-25"
+  ],
+  "source": "e7aa9f1e7eff12287f6d9dacf3571cbb6c6d81af",
+  "phase": "consolidated_acceptance",
+  "parent_status": "TODO",
+  "environment": "macOS arm64、Node 24.22.1、Electron 45.2.1 隐藏测试窗口、独立临时用户目录。主进程与渲染进程分别使用受控传输和工作台响应。独立集成测试使用 PostgreSQL 17.11 临时库、HTTPS API、JWT 测试身份、受控网关和执行端。",
+  "before": [
+    "相同审批与决定在重新读取后产生新的提交标识。",
+    "回执丢失且重新读取尚未完成时，旧操作仍可点。",
+    "对比候选的第二页待办读取中断后，联网未恢复到原执行尝试。"
+  ],
+  "checks": [
+    "审批提交标识与请求、执行绑定及决定关联，同一请求重新读取后方可手动重试。主进程、跟随运行与提交恢复筛选用例 21 项通过。",
+    "受控 Electron 窗口模拟审批和回答同时丢失回执。各提交一次，联网只读。另一次执行结果不会消除提示。同一请求的实际拒绝和已接收回答按平台记录显示。",
+    "跨页查找中断，联网和手动重试均回到目标尝试。停止查找后迟到页不抢焦点，原草稿仍可用。主进程与渲染进程类型检查通过。Vite 提示部分产物超过 500 kB。",
+    "工作台路由集成与监控共 2 项通过。API 进程中断两次，原决定使用相同提交标识重放得到相同回执。执行只启动一次，两条不同审批分别投递拒绝和允许。撤权返回 403。该场景独立于桌面断网模拟。",
+    "源码清单核对通过，未获发行批准。"
+  ],
+  "entry_points": [
+    "apps/desktop/tests/workbench.test.ts",
+    "apps/desktop/scripts/test-configuration-editor.mjs",
+    "apps/control-plane/workbench-routes.integration.ts (HARNIQO_TEST_DESKTOP_RECOVERY=1)",
+    "apps/control-plane/workbench-monitor.test.ts",
+    "scripts/release/source.py --check"
+  ],
+  "remaining": [
+    "指定执行机两条 SSH 路径均超时。本次未进行服务器更新、实际断网、真实模型或多用户安装版联调。",
+    "macOS arm64/x64、Windows x64、Linux x64 仍须逐项完成 D03、D05 及其余安装版验收。"
+  ],
+  "private_report_sha256": {
+    "m802-receipt-red.log": "4eae6569039df0fd7689a0fdf6b7b70beef85ca3a52c203976993812f35e8e21",
+    "m802-receipt-main.log": "0983c0afe855ece72a8a44e59fdfb7ecd681aa35a6e21b5c6b380b08fa3a54d0",
+    "m802-interaction-red.log": "8f9086d3989f48171a118a87e0e13c5d481de863762324ed49e835136ffc7ef9",
+    "m802-interaction-final-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-interaction-final-ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-interaction-postgres.log": "12418937357730cdc9efce64da71290cc88e2b2b3c9e750687eaa5c0cfb56ff4",
+    "m802-lookup-red.log": "43682ce781226a88875e1eb087261d6339ff36e2952c04a0b797a4b90f60cec0",
+    "m802-lookup-types.log": "1bfe21fed107c72038f3da79062ef4e67fcbb1d0dcf271fe3477081907da3cde",
+    "m802-lookup-final-types.log": "c26de83abdc9496cd1301470918ec39ecca1cf389ef0ae1c6504da1800d1c431",
+    "m802-lookup-final-ui.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-interaction-source.log": "daede95ac7c115d85c0d9bd32e11c93959d494889b760b5d6021c7828d539fe0"
+  }
+}

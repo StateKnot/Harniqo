@@ -1,0 +1,91 @@
+{
+  "task": "M5-06",
+  "related_tasks": [
+    "M5-04",
+    "M5-05"
+  ],
+  "cases": [
+    "AC-17"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "70014961d6f4c480fedb2cae1544d83dece2f4b9",
+  "desktop_inputs": "3f9b2e374aa25284a3d069f44a852eb75428007b21974ab84273e5365fe77325",
+  "environment": "macOS arm64, Node 24.22.1. Hidden Electron renderer with controlled IPC. Separate desktop main process against loopback HTTPS, temporary PostgreSQL 17.11, generated JWTs and controlled execution. Unpackaged Electron startup checked separately.",
+  "before": [
+    "The publisher defaulted to the first candidate without an explicit selection. The personal choice receipt did not reach the preset form.",
+    "A successful publication automatically selected the new version as parent for another publish.",
+    "A report omitting a choice observed on a different review page was written to disk."
+  ],
+  "checks": [
+    "The untouched form follows a confirmed personal choice. A manually edited draft stays fixed. A publisher can explicitly select a recorded choice by its matching candidate and run. No automatic publish. A denied publisher loses the form and keeps the results.",
+    "Publication retries keep the same key. A further version requires explicit parent selection. Operators can select but cannot publish. A maintainer published candidate two as v3, then changed the same preset to the other candidate in v4. Reuse did not start a run. A separate rerun with a lost response preserved the old snapshot and received a new workspace.",
+    "The desktop checks distinct review receipts across overlapping pages, refuses changes to receipt binding and rejects an undercount before writing a file. Previously read author and reason strings are not used as export evidence.",
+    "Type checks, 55 desktop workbench checks with loopback enabled, renderer regression, 2 HTTPS integration checks, source inventory and native unpackaged build/start passed."
+  ],
+  "workbench": [
+    {
+      "scope": "M5-06 desktop comparison",
+      "states": [
+        "cancelled",
+        "failed"
+      ],
+      "choices": 3,
+      "notes": 1,
+      "choiceReplay": true,
+      "artifacts": 1,
+      "toolStarts": 25,
+      "modelCost": "unknown",
+      "metricsMatch": true
+    },
+    {
+      "scope": "M5-06 choice reuse",
+      "candidate": 2,
+      "operatorPublish": 403,
+      "maintainerReplay": true,
+      "configurationMatched": true,
+      "automaticStarts": 0
+    },
+    {
+      "scope": "M5-05 desktop process",
+      "phase": "submit",
+      "posts": 1,
+      "lookups": 0
+    },
+    {
+      "scope": "M5-05 desktop process",
+      "phase": "recover",
+      "posts": 0,
+      "lookups": 1
+    },
+    {
+      "scope": "M5-05 rerun receipt",
+      "pinned": 3,
+      "current": 4,
+      "newRun": true,
+      "newWorkspace": true,
+      "originalUnchanged": true,
+      "readOnlyLookup": true,
+      "sameKeyReplay": true,
+      "wrongSource": 404,
+      "unauthorized": 403
+    }
+  ],
+  "private_log_sha256": {
+    "red": "37131e6a61ada1c68f9731cdfbe037c871cd8e328e65b5e2711cba51db530170",
+    "version-red": "46b4a775d335055a20d3ad7e31a4509481700715aaf527e4523e19724760df69",
+    "export-red": "2884e8c760447faa28c405a1fa109af577b698950e976995016f8346f23b12d8",
+    "main-checked": "f7b8347a31da0f3e526cbbd874d3a47dcfb26968b8ec533659ffa1291df13fa0",
+    "display-checked": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "workbench-final": "55955cc97980e197a0d08a0a023c0e097bcbf57a8237cbb62137ccbec95475a6",
+    "source": "1146697d077c06f9d8d5fb3490074d61bf4a41ccfa96bf5292aa96eac1dfe1e9",
+    "build": "31415a04e3fed457c17786ade2a110c380fefd70b0ea70790f3be6fd6a2e166e",
+    "smoke": "44cf5695518d8556ce4947897d089a36b67f59e33ff9f4a131905cd8644b2e03"
+  },
+  "limits": [
+    "The desktop checks a lower bound from receipts it has seen in the open comparison. It cannot verify unseen review pages independently.",
+    "The native startup check is not an installed-client workflow. No live model, production registration, formal three-harness comparison or billed reconciliation."
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "task": "M0-05",
+  "related_tasks": [
+    "M7-04",
+    "M2-02"
+  ],
+  "source": "ed6c070c59af46329d04cbbdaa09a0dbe7d77c80",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "checks": [
+    "在 macOS 26.6.2 arm64 用两个 Git 提交生成 Guest 归档。d5bd744f 与 342ab877 的 26 个文件中仅两个连接器不同，Adapter 摘要相同。使用合成封存清单及 16 GiB 稀疏空盘复现旧版无握手仍通过 resolve。仅核对清单、文件权限和大小，未使用可启动盘。",
+    "修复后同一输入仅允许新版通过，旧版返回 guest_runtime_mismatch。发布、离线导入、Runner 安装与切换前校验、创建槽位共用文件内容检查。回归验证仅 Git 修订号不同不会阻止部署。",
+    "本机工作区基础盘与离线迁移 13 项、私有资源选择和导入 1 项通过。Ubuntu 24.04 CI 38 套共 744 项 Python 组件测试无失败、无跳过，两个 Node 检查步骤通过。"
+  ],
+  "remaining": [
+    "指定服务器本轮局域网 SSH 和控制面元数据请求均超时，SSH 转发入口关闭连接。未同步部署、未使用真实 Guest、未调用模型。",
+    "保留旧部署恢复点，在指定主机使用候选基础盘验证版本切换、实际指令、文件、撤权、隔离、配额和停止回收。原工作区迁移与回退仍须实测。"
+  ],
+  "private_report_sha256": {
+    "m005-guest-admission-before.log": "e21c513a31ee009e7f2a0c8b5a68b949fc4ef05af94ebc750e62e64072fd2079",
+    "m005-guest-regression-before.log": "98c143dfbc9fcc65fddeab39d977e2e3bef495d457bd8edc42df8fa4cc5d1b96",
+    "m005-guest-admission-after.log": "b76f402d45eb32849fa3b2ffb3299f867c4976298453bcb1a1e6b767f5db32c1",
+    "m005-guest-regression-after.log": "b7e17b3239d35988553097a89661bfbe6cdb5466e35b4b6332f7bc9244673c9c",
+    "m005-guest-private-import.log": "c637fdb4f9852ff12b39fa1aaa1d2d3b42ec41075a516d9e2124d9ac6999f63d",
+    "m005-guest-public.log": "cff5ce437a77b9ccf9e02267487f2284a2124ed1e825b2a623359c9e5acdcaf0",
+    "m005-guest-lan-platform.log": "9cc7bce2c356f23539bdf715ad0f8bd98a1721c0495bfc7b7ca034207d74ec0e",
+    "ci-51089826335/verified.json": "51f99d1bf47e95a75a2d2693fb5ccb7f40adc50e230ebcd22d4bedf9b6581833"
+  },
+  "ci": {
+    "source": "ed6c070c59af46329d04cbbdaa09a0dbe7d77c80",
+    "url": "https://github.com/StateKnot/Harniqo/actions/runs/51089826335",
+    "reports": {
+      "qualification-components": {
+        "tests": 744,
+        "suites": 38,
+        "python": "3.12.16",
+        "sha256": {
+          "qualification-python.json": "499d4992498a3a7c7da9586c4a7e838565610b0c65d1a7005d68e4246c55a44b"
+        }
+      }
+    }
+  }
+}

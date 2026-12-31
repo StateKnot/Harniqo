@@ -1,0 +1,119 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07",
+    "M8-02"
+  ],
+  "phase": "集中验收 · 安装版离线查看",
+  "cases_partial": [
+    "D07",
+    "D09",
+    "AC-21"
+  ],
+  "source": "7edc0e9bd694cfe66ff16bd76c0014a6dbb5549b",
+  "qualification_passed": false,
+  "ci": {
+    "run": 52573676708,
+    "job": 162672085589,
+    "head": "7edc0e9bd694cfe66ff16bd76c0014a6dbb5549b",
+    "source": "bc34b79aac8b217f03c06e319232a95855013e36",
+    "version": "0.1.0-1",
+    "installerSha256": "47f38c19bf2c3c10d11d73a2cdb06d73aa0c07fded6803db234cb463c08d4de6",
+    "asarSha256": "c129ea250e2d8a61ab15f719664ae127eeb1e70a6c3a112badc65e6caa17b962",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "picker": [
+      "matched",
+      "rejected",
+      "cancelled"
+    ],
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false,
+    "matrix": {
+      "phase": "matrix",
+      "revision": "bc34b79aac8b217f03c06e319232a95855013e36",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true
+  },
+  "related": [
+    "m606-trace-reader-2026-12-29.json",
+    "m605-installed-scoring-2026-12-29.json",
+    "m602-installed-matrix-2026-12-29.json"
+  ],
+  "new_model_calls": 0,
+  "new_baseline_trials": 0,
+  "new_scores": 0,
+  "public_inputs": [
+    "redacted-experiment-audit",
+    "retained-trial-events"
+  ],
+  "checks": [
+    "在临时 Ubuntu 24.04 x64 上从测试签名 APT 源安装 .deb。Xvfb 独立显示，三次启动使用各自的临时用户目录。客户端从离线页面调用系统文件窗口，未向客户端传入文件路径或替换选择器返回值。",
+    "同时选择公开报告与轨迹后，试验 1 显示文本精确匹配通过、1 分。展开后核对一条序号为 2 的回复片段、3 字符及先前裁剪 1 条。只改轨迹的试验编号后拒绝该组，取消选择回到原页且无报告和错误。",
+    "同一安装包复验 HTTP 与 HTTPS 登录和外部身份工作台。预检并保存 180 项探索清单与关联重跑，未下发、未预留、未新增评分。退出后卸载检查通过。"
+  ],
+  "related_ci_checks": {
+    "mac_intel": {
+      "job": 162672085118,
+      "scope": "macOS 15 x64 内部包安装、渲染及隔离，未执行报告选取"
+    },
+    "windows_x64": {
+      "job": 162672088769,
+      "scope": "Windows x64 内部构建，未执行安装版报告选取"
+    }
+  },
+  "local": {
+    "tests": 245,
+    "renderer": "使用受控响应回归取消、错配、成功三种状态。新增用例在修复前失败，修复后通过。",
+    "typechecks": [
+      "main",
+      "renderer",
+      "tests"
+    ],
+    "archived": "本机读取已脱敏的普通报告与对账报告各三份，逐一检查既有独立评分复算记录及匹配轨迹。未上传原始实验数据。结果页在独立离屏窗口核对 390 和 1040 像素宽度及九行展开收起。此项与安装版系统选取样例分开计量。",
+    "scores": 9,
+    "traces": 7,
+    "events": 92,
+    "tools": 15,
+    "tool_failures": 1,
+    "unavailable_traces": 2
+  },
+  "failures": [
+    "feccb307 窗口日志与机器回执共用输出时 JSON 解析失败。cebb0031 分离回执后发现选择结果不符。8ac8d32a 定位为系统窗口返回取消。",
+    "fa0041ba 加入显式取消提示，复验排除了等待报告打开时的误判。按回车仍得到取消。02981e1f 临时无障碍总线只找到应用，未找到对话框，已移除该依赖。a6f7ec74 无法读取临时显示的 URI 格式，已移除剪贴板依赖。7ec841ee 在真实对话框返回后核对文件对或取消状态及其界面结果，确认回车确实返回取消。使用独立显示中实际可见的两个文件名及打开按钮，保留文件对与界面结果双重检查，不保存图片或路径。",
+    "df2918ef 收到正确文件对，但检查嵌套表格时将表头也当成了事件。离屏复现后只统计子表数据行，逐个核对事件序号、类型及字符数。取消、错配、匹配三种受控响应均通过。"
+  ],
+  "remaining": [
+    "公开样例只覆盖安装包的系统选取和三种反馈。尚缺完整图形桌面、真实批次、跨平台多选和读屏等验收。测试签名不作为发布凭据。",
+    "指定站点局域网接口不可用，服务与 SSH 超时，备用 SSH 未完成握手。未更新常驻服务和日常安装。站点恢复后核实回收状态、实际模型、端点和解析参数，按 M4-07 完成候选核准，再推进 M6-08 自然基线、固定重跑和独立故障实验。"
+  ],
+  "private_sha256": {
+    "desktop4.log": "fa07e5e762a34efb277a1a2dbc480ac21a35d772b6b8f370ef9efe63093c014e",
+    "probe-red.log": "09d60afbb9bb82f928be53b590db5ba678d10a50279316b324f93f5a4101dc59",
+    "probe.log": "af530710d70cf4975bf735cc3d242a7eb0e5f6f87fe136ca0c571f21883285d2",
+    "renderer-red.log": "3d677e47ca1e03e215ba2e8da9d1cdbf06e935862aeaa2f83df8b1a29d4da28d",
+    "renderer-green.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "ci-summary.json": "a5ac4e66e4901c4cb5df0bd10ddbdf58b11efb50ad7f412812fc0b7646dc2715",
+    "verified-rows.json": "a54b430f41ba6df344b8d060386ab1b2d30a4b5586f9fd81b383efbea6a48b60",
+    "Harniqo-orders-traces.html": "d8e29ca2113d954117ec2da1723c8175a5fb732ab110542ebf651a2d8e6bf658",
+    "view.log": "2fd7c2408cb6343404caaea7f4966433114d92403c36a2b4082c47a4a7b34256"
+  }
+}

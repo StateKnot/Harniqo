@@ -1,0 +1,32 @@
+{
+  "task": "M2-05",
+  "related_tasks": [
+    "M3-06",
+    "M3-07"
+  ],
+  "cases": [
+    "AC-08"
+  ],
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "source": "04cf594626586a38559812aba93cf28e20d3bbee",
+  "base": "33f770d363c5a1198e95805d1e9574068f6b5438",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "macOS arm64, Node 24.22.1, isolated hidden Electron window, actual React workbench and task center with controlled IPC replies.",
+  "failure": "After a lost cancellation response and refresh to stopping, the task still offered the retry button and displayed an unconfirmed request alongside the stopping status.",
+  "fix": "A persisted stopping state replaces pending, rejected or unconfirmed local stop information. Terminal display follows the actual Run result.",
+  "checks": [
+    "Renderer TypeScript passed",
+    "node scripts/test-configuration-editor.mjs passed after reproducing the failure",
+    "Two tasks, one stop command per task. Accepted then cancelled after reconnect. Lost receipt then stopping then successful completion confirmed by task ID. No duplicate stop or false cancellation."
+  ],
+  "log_sha256": {
+    "red": "ef4c19538184bf2a3b0290041e7125151548d97a70cd67ee5f5bce83d64ad416",
+    "green": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "remaining": [
+    "Installed client, designated Worker and real Harness cancellation race, lost native connection, stop failure and VM interruption."
+  ]
+}

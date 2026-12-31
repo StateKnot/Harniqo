@@ -1,0 +1,37 @@
+{
+  "task": "M7-06",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "4968e00a09578f8688687a121696085c4bc6dde9",
+  "date": "2026-12-27",
+  "cases": [
+    "AC-07",
+    "AC-22",
+    "AC-30"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, Supervisor SQLite, temporary loopback PostgreSQL 17, synthetic VM with signed test receipt, test storage and gateway.",
+  "image": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+  "commands": [
+    "node --test apps/runner/supervisor/{supervisor,workspace-vm}.test.mjs",
+    "deploy/workbench/test_operations.py with cached PostgreSQL test digest via bundle.IMAGES"
+  ],
+  "before": [
+    "Recovery previously required assembling a private file manually. Legacy fixture lacks a published configuration. Used the contract assignment for unrelated policy fields and actual allocation IDs for binding.",
+    "First export implementation rejected the original generation after a local renewal had been saved but not delivered."
+  ],
+  "checks": [
+    "12 Supervisor tests passed. Stop generation must be within original and last issued generations. Saved terminal result, acknowledged or contradictory observations rejected.",
+    "Expired synthetic VM lease, repeated reconciliation, revoked Runner, invalid signature and wrong resource retained writer, money and pending response. Exclusive offline export refused busy ledger, unrelated Run and existing output. Only assignment ID, binding and proof in 0600 output. Ledger entries unchanged.",
+    "Actual operator CLI consumed the exported file twice. No second attempt. One failed Run, unknown model measurement, no active writer or concurrency hold. Late gateway response plus duplicate counted once, cleared the timeout, retained 10 reserved output tokens and awaiting-bill state."
+  ],
+  "remaining": [
+    "No live VM or physical Broker stop in this run. Target Linux host, real model/provider, in-flight charge reconciliation, alerts and capacity remain open. The export cannot replace missing host evidence or deliver a saved terminal result."
+  ],
+  "private_log_sha256": {
+    "operator": "33a7ccfb834e0d13749d51fa59061815d6ac696ba46653010e1cf631bf0abf09",
+    "export-absent": "7ba4a8d58716a0391acb607c0e980b094641fdca11918c063914a72a6a7c4cdd",
+    "early-stop-red": "d736863454683c64ee3ab746be88212f82aee87e8c5083cfb4d3f8425ecd1d44",
+    "state-final": "7aa4586165827fcaaf2795ddb334403d0d668e086f0f27ad8dd164f2cf80a05e",
+    "export-final": "e1cf13c905c1d6a96e9a0f189a85cb526fff497fad888a810003d55a9dae2ec8"
+  }
+}

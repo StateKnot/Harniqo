@@ -1,0 +1,50 @@
+{
+  "task": "M5-06",
+  "acceptance": [
+    "AC-17",
+    "AC-22"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IN_PROGRESS",
+  "source": "e23ac37b2efbe616669e5e18f846a17cad6d8854",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, local HTTPS workbench, disposable PostgreSQL 17.11, desktop main process.",
+  "regressions": [
+    "An export with absent metrics or fewer tool completions than the read journal could be saved.",
+    "Initial fix also rejected a valid replacement statement during analysis refresh."
+  ],
+  "results": [
+    {
+      "scope": "M5-06 desktop comparison",
+      "states": [
+        "cancelled",
+        "failed"
+      ],
+      "choices": 3,
+      "notes": 1,
+      "choiceReplay": true,
+      "artifacts": 1,
+      "toolStarts": 25,
+      "modelCost": "unknown",
+      "metricsMatch": true
+    }
+  ],
+  "checks": {
+    "desktop": 56,
+    "https_and_monitor": 2,
+    "types": "main and tests passed",
+    "desktop_fixtures": [
+      "No file saved on known duration, usage, tool, decision, answer or settled cost mismatch.",
+      "Allow delayed settlement, explicit pruning and replacement statement after analysis refresh. Reject mixed references and changed amounts under the original statement."
+    ]
+  },
+  "limits": "Controlled cancelled and failed candidates. HTTPS exercised unknown cost. Settlement corrections and decision counts used desktop fixtures. Journal pages establish a lower bound only. Live file, code and approval tasks with three official Harness deployments, supplier reconciliation and installed clients remain open.",
+  "private_log_sha256": {
+    "m506-billing-red.log": "c8e564b2423c5ee2be9030a90303cbfbabada92ceaa42b75b175da1aa5e66c0f",
+    "m506-journal-red.log": "8a38ad833f00da65a854a31e98e6f5d61be1f45de611b7e900d4d6fa285af5a8",
+    "m506-adjustment-red.log": "4b8d7c934fa95326ea3f2460df1aa1abb373cab53e1407edb2e6f7741bf4ef3a",
+    "m506-adjustment-green.log": "178c42bdb61335affdf14fdefb5aaa0eeb9ab4f52cbed3ce1c7197c793460458",
+    "m506-export-final.log": "39c8a1c6479144b5c5b9361cb14f88f143704042f65f7aff6b8f30a16eddc265",
+    "m506-journal-https.log": "221d7a4a2b23409a79f1e9fa79dc94a40fb638796f3503f10fd231ef35bb68d9"
+  }
+}

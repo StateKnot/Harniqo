@@ -15,7 +15,8 @@ type LoginAccount = {
   expiresAt: number;
 };
 
-export type LoginSession = { account: LoginAccount; accessToken: string; expiresAt: number };
+export type LoginSession = { account: LoginAccount; accessToken: string; expiresAt: number;
+  provider?: oauth.AuthorizationServer; refreshToken?: string };
 
 export type OidcLoginErrorCode = 'oidc_invalid_provider' | 'oidc_browser_failed'
   | 'oidc_callback_failed' | 'oidc_token_rejected' | 'oidc_cancelled' | 'oidc_timed_out';
@@ -28,9 +29,8 @@ export class OidcLoginError extends Error {
 }
 
 const loopbackHost = '127.0.0.1';
-const callbackPath = '/oauth/callback';
 
-function httpsEndpoint(value: unknown): URL {
+export function httpsEndpoint(value: unknown): URL {
   const url = typeof value === 'string' && /^https:\/\/[^/@?#\\\s]+(?:[/?][^#\\\s]*)?$/iu.test(value)
     ? URL.parse(value)
     : null;
@@ -50,12 +50,14 @@ function reply(response: ServerResponse, status: number, message: string, done?:
   response.end(message);
 }
 
-async function browserAuthorization(
+export async function browserAuthorization(
   provider: oauth.AuthorizationServer,
   client: oauth.Client,
   authorizationUrl: URL,
   openBrowser: (url: string) => Promise<void>,
   signal: AbortSignal,
+  callbackPath = '/oauth/callback',
+  loginPort = 0,
 ): Promise<{ parameters: URLSearchParams; redirectUri: string }> {
   const state = oauth.generateRandomState();
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 5000 });
@@ -64,8 +66,16 @@ async function browserAuthorization(
 
   try {
     signal.throwIfAborted();
-    server.listen({ host: loopbackHost, port: 0, signal });
-    await once(server, 'listening', { signal });
+    const mcp=callbackPath.startsWith('/oauth/mcp/');
+    for (let port=mcp?10078:loginPort; ;port++) {
+      try {
+        server.listen({host:loopbackHost,port,signal});
+        await once(server,'listening',{signal});
+        break;
+      } catch(error) {
+        if(!mcp || port>=10082 || (error as NodeJS.ErrnoException).code!=='EADDRINUSE') throw error;
+      }
+    }
     const address = server.address();
     if (address === null || typeof address === 'string') throw new OidcLoginError('oidc_callback_failed');
     const redirect = new URL(callbackPath, `http://${loopbackHost}:${address.port}`);
@@ -91,10 +101,10 @@ async function browserAuthorization(
         received = true;
         try {
           const parameters = oauth.validateAuthResponse(provider, client, query, state);
-          if (!parameters.get('code')) throw new OidcLoginError('oidc_callback_failed');
-          reply(response, 200, '请返回 Harniqo 查看登录结果。', () => resolve(parameters));
+          if (parameters.getAll('code').length!==1 || !parameters.get('code')) throw new OidcLoginError('oidc_callback_failed');
+          reply(response, 200, mcp ? '请返回 Harniqo 查看工具授权结果。' : '请返回 Harniqo 查看登录结果。', () => resolve(parameters));
         } catch {
-          reply(response, 400, '登录未完成，请返回 Harniqo 重试。', () => {
+          reply(response, 400, mcp ? '工具授权未完成，请返回 Harniqo。' : '登录未完成，请返回 Harniqo 重试。', () => {
             reject(new OidcLoginError('oidc_callback_failed'));
           });
         }
@@ -119,6 +129,7 @@ export async function signIn(
   openBrowser: (url: string) => Promise<void>,
   signal: AbortSignal,
   fetchIdentity: typeof fetch = fetch,
+  loginPort = 0,
 ): Promise<LoginSession> {
   const expiry = AbortSignal.timeout(180_000);
   const attempt = AbortSignal.any([signal, expiry]);
@@ -155,7 +166,7 @@ export async function signIn(
     authorizationUrl.searchParams.set('code_challenge_method', 'S256');
 
     stage = 'oidc_callback_failed';
-    const { parameters, redirectUri } = await browserAuthorization(provider, client, authorizationUrl, openBrowser, attempt);
+    const { parameters, redirectUri } = await browserAuthorization(provider, client, authorizationUrl, openBrowser, attempt, undefined, loginPort);
 
     stage = 'oidc_token_rejected';
     const response = await oauth.authorizationCodeGrantRequest(
@@ -183,6 +194,13 @@ export async function signIn(
     const sessionExpiry = Math.min(expiresAt, accessExpiry);
     return {
       account: { issuer: provider.issuer, subject: claims.sub, displayName: displayName || 'OIDC 用户', expiresAt: sessionExpiry },
+      ...(result.refresh_token || provider.revocation_endpoint ? { provider: {
+        issuer: provider.issuer, token_endpoint: provider.token_endpoint!, jwks_uri: provider.jwks_uri!,
+        ...(provider.id_token_signing_alg_values_supported
+          ? { id_token_signing_alg_values_supported: provider.id_token_signing_alg_values_supported } : {}),
+        ...(provider.revocation_endpoint ? { revocation_endpoint: provider.revocation_endpoint } : {}),
+      } } : {}),
+      ...(result.refresh_token ? { refreshToken: result.refresh_token } : {}),
       accessToken: result.access_token,
       expiresAt: sessionExpiry,
     };

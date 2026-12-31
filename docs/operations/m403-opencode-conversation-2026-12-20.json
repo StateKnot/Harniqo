@@ -1,0 +1,25 @@
+{
+  "task": "M4-03",
+  "source": "7065c345c1ff505a10f59489ea3bc072f2808d6c",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "专用部署取得原生会话并绑定工作台目标。客户端可选择 OpenCode，向同一会话连续发送指令，查看回复、任务和用量。适配器持久化消息标识，按原生输入核对丢失回执，拒绝实际模型不符的回复。",
+  "checks": [
+    "macOS arm64、Node 24.22.1、PostgreSQL 17.11 受控开发回归通过。HTTPS 工作台经队列和 mTLS 向模拟 OpenCode 连发同文两轮，核对会话、回复、用量和权限。",
+    "350 个契约样例、控制面与连接器类型检查、桌面类型检查和 38 项回归通过。",
+    "3 组回环 HTTP 适配器回归和 5 项专用部署回归通过。使用模拟 Docker 命令响应和临时证书。未调用模型。",
+    "首次路由回归发现测试端口冲突，随后修正未支持文件时的负向样例。部署测试补齐停止接口后复验。"
+  ],
+  "private_report_sha256": {
+    "m403-contract.json": "70184efcf3bbd7441853a07c5cd00c710de41d5cd8fa3ff7794cd4afa309bd13",
+    "m403-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m403-desktop.log": "d0dbae493be295519cae7f2ecd33d5203a9d7c071abb5587cdecf8c5ea9c085d",
+    "m403-server.log": "21323c3535c5e017c069b34cec827539ded87a312dacbc4aa40eb0be309f21bc",
+    "m403-provision.log": "f42d96633d63e024673dead5ddd1e61d4bc1086ba9f6b011016f5554b357e9af",
+    "m201-supervisor-http/route-m403-c.json": "65c8f95bf3a640fa7fe98c9c6d9ab22bc04a175cf2f97702721165355817c813"
+  },
+  "remaining": [
+    "开发 OpenCode 权限审批、原生事件、工作区文件及鉴权和模型错误的客户端反馈。",
+    "集中验收固定 1.19.5 镜像和获准模型的真实安装版指令、恢复、认证、权限、文件边界、取消与宿主停止证明。未在指定 Linux 主机部署本次版本。"
+  ]
+}

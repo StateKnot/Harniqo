@@ -1,0 +1,259 @@
+{
+  "dateUTC": "2026-12-30",
+  "milestone": "M4-01",
+  "milestoneStatus": "IMPLEMENTED",
+  "pluginAcceptance": "IN_PROGRESS",
+  "desktop": {
+    "os": "macOS arm64",
+    "source": "e6b6fd42c9c7bfec8d2e6cddbda2cc1a2d9d6486",
+    "installedAsarSha256": "66f7f4f9db77ffe63abfd0b5dddbab449cd4630b7334b4eb9098bc19bdd339ad"
+  },
+  "controlPlaneBase": "c8edb19586bbc8216c3c5e19a4f3c262fcccf7e4",
+  "environment": "Isolated Linux acceptance stacks. Provider bridges call actual engines. SOAT and Dify include candidate protocol fixes. No persistent publication.",
+  "scope": "One selected successful installed-app text turn per plugin. Browser login, single submission, persisted output, displayed reply and model gateway matched. Excludes prechecks, failed attempts and provider-only rechecks from turn counts.",
+  "model": "qwen3.8-flash",
+  "catalog": 26,
+  "matched": 24,
+  "items": [
+    {
+      "plugin": "ag2",
+      "version": "1.4.4",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "107a60781c2837b633a9be4d00d15a6c095ddce06ded2dc74764413e4118a39b",
+      "serverRecordSha256": "0e17901b667d261144b45eb7affe9118ee6dff5d72d55d7968a2cf7c30d6038a",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "c8892e402d87c40aec17a36d9edb047d5ae51339518bd0d5d8110d94a0b4cbc9"
+    },
+    {
+      "plugin": "agent-framework",
+      "version": "1.19.1",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "bf300020cded5995db3db3f68d8f79e05213c3398c462dd893842a1758243941",
+      "serverRecordSha256": "33e528789dff246a7d8b91a51d970db9c1941828af48c5c1524e88898d629b20",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "ff8fccf0ec0815450a95d0706fb310ed29e3d717f840f275041deec1fdd58ffa"
+    },
+    {
+      "plugin": "aider",
+      "version": "0.86.2",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "ffd68eaeb6c4f9d1f4f9f3169376a2df27bc6550d22ae8279bfbe0825cd04f82",
+      "serverRecordSha256": "ab19757b85960b90b8f40c811243a82c710b86de5aa11ba4e5eb0a77ac95009e",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "a921f07203121ccd6b91173b2ff93e8fc06c8bf9ff4c1b43eeffabf26427e5b5"
+    },
+    {
+      "plugin": "autogen",
+      "version": "0.7.5",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "832b3824dc3c6798b72665151f597de0ee419642ae88435e30e5d9764eb730fc",
+      "serverRecordSha256": "802b24a3f9679243c62512115b0a2ccf77cff19f227c02f707b5d4dab9171231",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "f899d4c924267d936c600395c841fd5f4c36ad9f767b71a429e4bba1e69f4da1"
+    },
+    {
+      "plugin": "cline",
+      "version": "3.0.77",
+      "execution": "CLI",
+      "installedReceiptSha256": "1278ddd65150824c74883b07448127154c3dd3436a1c16ea4f8e1df76d7ac2e6",
+      "serverRecordSha256": "09ad8f10e0350137298dce09d3a0aa74f3bb37b3ec03fc2c7b38dae4369864e5",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "copaw",
+      "version": "2.3.1.post1",
+      "execution": "QwenPaw SDK",
+      "installedReceiptSha256": "92f11858a90a77f7149e16f280ee2e4cb36545e655078f98ad47f312776393f1",
+      "serverRecordSha256": "1cfe85ca626c8ffbe16c8905520dfcda6ec1b95b4e6466179bfdccd75fd95e76",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "a5c575272dd32540497107ee38bb3f105841e17f7f63234b8b29ad1e8142842c"
+    },
+    {
+      "plugin": "crewai",
+      "version": "1.15.56",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "40ed9b9f80606396e19beef4ec7894f8ec6e0835422f4c38f79761f6abe45d7f",
+      "serverRecordSha256": "8d4a340cd10fc78d0eec4b22c29cd19f7eb190c06c3c0a1e99d79ab0961ccb6e",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "15b6613c1de4c5e9fdc07c375da282930fa6f9e969f3d74a4120465422703c72"
+    },
+    {
+      "plugin": "dify",
+      "version": "1.21.1",
+      "execution": "Dify Chatflow / HTTP node / chat-messages SSE",
+      "installedReceiptSha256": "b66df66b3de93dcffe235cd46bf7b58bd40224abf3f9ef0cdd2bfb9f9bb4fb96",
+      "serverRecordSha256": "b0f707af3fb4c16b32379854c220f5d8461162e9fe4d65e43d2a709bf4754c97",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "dsh",
+      "version": "0.2.2-alpha.2",
+      "execution": "DSH headless CLI",
+      "installedReceiptSha256": "0912f52c678d4147f6d11451aec4f0a8e7d32849afaf4a9a99b124f9c8a7745f",
+      "serverRecordSha256": "0691790189e8085076affb3d49933f7a390a483dee80333ceac7f936cf971100",
+      "gatewayResponses": 2,
+      "closedReaders": 1
+    },
+    {
+      "plugin": "goose",
+      "version": "1.64.0",
+      "execution": "CLI",
+      "installedReceiptSha256": "9fa625b484bafee37b0e68e5559dfb37c5fc4ff514f14b2c2463c2f8d1d17605",
+      "serverRecordSha256": "6eeb6f6d247bec48663e2d526205cad38c7662def1e734a2387c0e1bd9712ed5",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "haystack",
+      "version": "3.6.0",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "927d9cefe5e6624be0e2390062beb62f12922b7f4937542262a19e11590f98fc",
+      "serverRecordSha256": "52c6c19df08974ff97ce674e8d7ef6c6126d5e85d519cb1549b1d118c2ef0a15",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "b48d17392b990b553636d8ee2e4e5c5c35984a22293ced11b6df48f3980bea3f"
+    },
+    {
+      "plugin": "kilo-code",
+      "version": "7.11.3",
+      "execution": "CLI",
+      "installedReceiptSha256": "2dd69f07a33873dac8293b1d800f74ade3215331799c947f29c77a03c1b33e17",
+      "serverRecordSha256": "e11f6620cf8ef84e7b1ee78774b7e1e1acb3bf5df15a527ec4fc06034253975c",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "langgraph",
+      "version": "1.3.6",
+      "execution": "LangGraph prebuilt agent",
+      "installedReceiptSha256": "26bc0b9546ac47c337d380bf17951b20d9dca75589a071c46b8d9f7f8c34cd67",
+      "serverRecordSha256": "afda0c7cec5726ac2b2baa11f2a6c458e6f0da5d452e8af26dd2cc715631aacc",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "aac1027833b079ca305c4a77dc27fd54242290261706ce8f9ef663e70ad0db24"
+    },
+    {
+      "plugin": "letta",
+      "version": "0.34.130",
+      "execution": "Letta Code local backend",
+      "installedReceiptSha256": "fb8e2944419dde5db21484a50f7c6db323646332ef8d5ed9295ea3f76c0d68a0",
+      "serverRecordSha256": "4c80e793aaea3108b5726b5958bc70657b564379aecfb72eea03fae0f6949798",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "06274a38ef1d65417560b4af8c93e9eb0dc7f8a92dc35eac2695a21aa2b20554"
+    },
+    {
+      "plugin": "mastra",
+      "version": "1.91.0",
+      "execution": "Mastra JS Agent",
+      "installedReceiptSha256": "d4c849138c3ac8d5ba842e4411223393a1a231fa682054e71555dc16d7ef340f",
+      "serverRecordSha256": "6e44b98db8c15c9225fdeae7d7e260fa231d76b5aafaa4556ffd22ca2631aeca",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "f75f60125b2cb1edcdeefe5152816756b02799cec5946264edc1cda48964430d"
+    },
+    {
+      "plugin": "openhands",
+      "version": "1.73.1",
+      "execution": "OpenHands SDK",
+      "installedReceiptSha256": "cfe8e067ecd613b1ffaef50c08126e3688c4276d2350514fd4e81098d9d5dcaa",
+      "serverRecordSha256": "414ea388d3c9a678299eb05d80a183ff66539c74d41737a1f7598f935be21915",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "ec23a1df3b0fc4bc18202e42489926feedf5d1148a9f9f0727e488702f7c643b"
+    },
+    {
+      "plugin": "openharness",
+      "version": "0.1.9",
+      "execution": "CLI",
+      "installedReceiptSha256": "22d281b78c894c1fb21987de569732b83876c370e1c7739b00ada120c652b7f3",
+      "serverRecordSha256": "ea63f1b58470c3f1331af4849350c959d0e5dacd33e3e57437873e4c96140dd4",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "openworkbuddy",
+      "version": "0.24.1",
+      "execution": "AijentraWork CLI",
+      "installedReceiptSha256": "7c49e9032857959a831215822e0693a90e4d7ee41f5b1178577156b66dd4695c",
+      "serverRecordSha256": "4c261335ac94d4d5be45a9172c762a960cba644c26745bb0ce67cbee799a9d2e",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "pi",
+      "version": "1.12.0",
+      "execution": "CLI",
+      "installedReceiptSha256": "462b8e3c5f45e5741fe12f3a9683dc6c8bde29c4a84d49c9b75fc3f8629fefe2",
+      "serverRecordSha256": "bbeeda5f919a5717c65134b1e734d50fd34c8b85dbd5522cbeb5e0bbb3b60519",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "semantic-kernel",
+      "version": "1.48.0",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "a31e32866af8e7a0e7d5188a1d36290252997be535351597a0885ca3b1bd3b6e",
+      "serverRecordSha256": "1eba7f1ee6bc59eae700baacf42e59583a8ad8fc9ff65a8a7bbb21dfb99ebe8e",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "1d8b8fc349e37b502be13caa0abfb500ae2aef084ce30573c1cde44dd79a20e7"
+    },
+    {
+      "plugin": "soat",
+      "version": "image-f13f26be10cb",
+      "execution": "Naturali Engine / waited generation",
+      "installedReceiptSha256": "264a31d626c028a7819259bc6996b24a594b6aa4e40fd0632da3895c89bf0c57",
+      "serverRecordSha256": "15aab2747452a386bf6957d02fce048c2fbc7d7f913c2561b56ff13b69daae02",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    },
+    {
+      "plugin": "strands",
+      "version": "1.71.0",
+      "execution": "Python SDK",
+      "installedReceiptSha256": "1c1a4b84cf10ce0b40d4290e2693613ff533671420a4f7e8a89f88a4f9cfed1a",
+      "serverRecordSha256": "8714e21c8926104f15ea9b384bc615ceec42c323461586de8ff3f8bb00fb2fc7",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "55527945f9e25c2a3b7f204dee02c9a468df58b0420e1796479286710c4d23fa"
+    },
+    {
+      "plugin": "trpc-agent",
+      "version": "1.2.5",
+      "execution": "tRPC-Agent Python",
+      "installedReceiptSha256": "8f627bce01f906e3ad63dfb852d68918450781c58ea065e50379fc76d4552558",
+      "serverRecordSha256": "105feefe7fcb5d685a4c3ff04969dc88f50aca318a58fd11c3c4e600bd7b85ea",
+      "gatewayResponses": 1,
+      "closedReaders": 0,
+      "providerRecheckSha256": "ff5fef81bbae2d112e1a3dea7b6c0cc4eb7b21d128994c95e28d1b6b8aa0bb5a"
+    },
+    {
+      "plugin": "trueforge",
+      "version": "0.190.2",
+      "execution": "TrueForge service / SSE",
+      "installedReceiptSha256": "2238dbff3079299db4fb2bcde9f06d88ec2c2c21a52bf6e77501e9f9e52c7494",
+      "serverRecordSha256": "5d7c1ea39a70b2fff59c41ec34b592d2dc41d0a3eb6a3cf20174d1067c89249f",
+      "gatewayResponses": 1,
+      "closedReaders": 0
+    }
+  ],
+  "pending": [
+    {
+      "plugin": "tencent-harness",
+      "reason": "0.1.6 session creation required authorized authentication."
+    },
+    {
+      "plugin": "oao",
+      "reason": "No configured service with an approved model route."
+    }
+  ]
+}

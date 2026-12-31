@@ -1,0 +1,43 @@
+{
+  "task": "M5-01",
+  "related": "M5-02",
+  "criteria": "AC-17",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "46d6b3b830c8be78deaea22b86ad35ba9e323d38",
+  "date": "2026-12-27",
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, local HTTPS and isolated Electron renderer with controlled bridge",
+  "initial_failures": [
+    "One project Run remaining still allowed a two-candidate preview",
+    "Renderer did not explain specific budget blockers",
+    "Previous replay assertion did not account for explicit manual retry"
+  ],
+  "checks": [
+    "Control plane and renderer type checks",
+    "Monitor and HTTPS workbench tests 2/2 passed",
+    "Preview, blocked save 422, stale snapshot 409, receipt replay, blocked start 409 with no jobs, same key retry, exact balance and dispatch contention",
+    "Electron configuration editor passed with budget messages, save disabled, explicit retry and no replay on restore"
+  ],
+  "observations": {
+    "scope": "M5-01 comparison budget",
+    "candidates": 2,
+    "project": true,
+    "organization": true,
+    "organizationConcurrency": true,
+    "exactSpend": true,
+    "shortfall": "0.000000000001",
+    "unchangedSnapshot": true,
+    "dispatchRaceDenied": true
+  },
+  "limits": [
+    "Controlled comparison. No installed client, live model or production isolation assertion. Three formal Harnesses and full AC-17 pending.",
+    "LAN and forwarded SSH timed out. Site unchanged."
+  ],
+  "private_log_sha256": {
+    "m501-budget-green.log": "70f708041bf465e0f17bdaa07254529c411ed89b32a5035bb3a66acde8953744",
+    "m501-budget-red.log": "4a50f15c579fcc70de0c141eefb89027b46bae40d75a436560e45955a5d5e01c",
+    "m501-budget-ui-green.log": "1fdfc1a6bf59d032b8fe0e1f7084787bc9479d6e7f62119723bd9c4210e0d3cd",
+    "m501-budget-ui-red.log": "df6aea8cffa14d12b7e5153890322e61b833decaf7ba8f09686cfdacad27fc85",
+    "m501-budget-ui-retry.log": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  }
+}

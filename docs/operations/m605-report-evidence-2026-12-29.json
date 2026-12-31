@@ -1,0 +1,116 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-05"
+  ],
+  "cases_partial": [
+    "AC-20",
+    "AC-21"
+  ],
+  "source": "a857fa0d4e34fc62e418fafd8aadf8a68c68bd3c",
+  "phase": "集中验收 · 报告与独立评分文件配对",
+  "qualification_passed": false,
+  "new_model_calls": 0,
+  "new_scores": 0,
+  "new_baseline_trials": 0,
+  "related": [
+    "m605-installed-scoring-2026-12-29.json",
+    "m606-trace-reader-2026-12-29.json",
+    "m607-installed-save-2026-12-29.json"
+  ],
+  "findings": [
+    "旧版能展示在线评分并保存评分文件，但把该文件与报告、轨迹一起交给本地读取器时，读取器将其视为无效轨迹并拒绝整组。已保留复现。",
+    "按清单、试验、运行、最终执行尝试、评分编号和判定核对主评分及附加评审。评分程序、规则、输入和评审配置逐项核对。同组文件的项目、组织必须一致，同一试验的两份评分文件须引用同一输出摘要。",
+    "报告省略了组织和项目编号以及输出正文。配对只说明所选文件的关联字段一致，无法证明来源。客户端展示按原字节计算的 SHA-256，可与授权平台的归档摘要核对。只读取报告时不显示配对成功。"
+  ],
+  "ci": {
+    "run": 52582472256,
+    "job": 162702696683,
+    "head": "a857fa0d4e34fc62e418fafd8aadf8a68c68bd3c",
+    "source": "71907e41f24681d6002dde6b564b0214cac2f7e9",
+    "version": "0.1.0-1",
+    "installerSha256": "0a60eada9b3d4238c1691363a035f80959df057b487c109dc1bf191ca06c1346",
+    "asarSha256": "10b2868a844704684a96dbdf2385c5b5eb1b6912db974d501b2578066c0b1fc4",
+    "scope": "ubuntu-24.04-amd64-dpkg-xvfb",
+    "picker": [
+      "matched",
+      "wrong-trial",
+      "wrong-rule",
+      "cancelled"
+    ],
+    "purged": true,
+    "testKey": true,
+    "releaseAccepted": false,
+    "matrix": {
+      "phase": "matrix",
+      "revision": "71907e41f24681d6002dde6b564b0214cac2f7e9",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 1,
+      "starts": 0,
+      "scheduled": 0,
+      "experiments": 2,
+      "positions": 180,
+      "conditions": {
+        "models": 1,
+        "endpoints": 2,
+        "networks": 2
+      },
+      "fixedRerun": true,
+      "baselineEligible": 0
+    },
+    "standaloneLogin": [
+      "http",
+      "https"
+    ],
+    "signedOutLocally": true
+  },
+  "related_ci": [
+    "同一工作流的 macOS Intel 与 Windows x64 内部构建作业成功，未用其证明文件选择或真实实验。记录时 macOS arm64 作业仍在排队，未计通过。",
+    "Ubuntu 签名负例按预期拒绝被修改的 deb 与 InRelease。安装包使用测试密钥，未认定正式发行。"
+  ],
+  "previous_run": {
+    "head": "b36297633d6846246f05313372f0d0780567ce79",
+    "run": 52581241182,
+    "job": 162698420092,
+    "finding": "四个文件选择用例均执行到回执。汇总器将规则错配用例名与客户端的拒绝结果直接比较，导致安装作业失败。已将用例、实际结果分别保留，分别对照预期。对 4 个允许和 8 个不允许的组合做了解析回归。"
+  },
+  "installed_checks": "托管 Ubuntu x64 以测试密钥安装 .deb。在隔离的图形会话从系统文件选择器同时读取三份公开样例，打开主评分证据与脱敏轨迹，检查判定、评分编号、规则摘要、停机方式与事件。分别换错轨迹及评分规则，两次均拒绝，另验取消。未提供真实业务文件或模型配置。",
+  "local": {
+    "desktop": 245,
+    "scale_and_reader": 10,
+    "types": "client + desktop main, renderer, tests",
+    "desktop_roundtrip": "在受控接口上由客户端保存评分原件，与 180 项普通和对账报告、重试后轨迹合读。首项归档原字节摘要、评分和费用编号一致，未为另外 179 项生成评分文件。",
+    "rendering": "macOS arm64 离屏 Electron 读取组件。核对证据筛选和切换、主评分失败和附加评审通过的冲突、缺少主评分文件的单独提示。首次界面测试样本缺评分程序版本，补全样本后复验通过。",
+    "real_archive": "校验历史索引与原件摘要。三轮探索实验的六份报告复读通过。9 条通过和交付状态与原报告一致，对账报告中的评分与账单编号一致，保有 7 份轨迹、92 个事件。这六份报告未附独立评分文件，六次均准确显示分数来自报告，未生成或复用模拟证据。",
+    "real_installed_screen_sha256": "f9d0e84204deecb28d8d05a0ead9e1a50f34f54f48a4f60862b58fe3a4db9617",
+    "temporary_build_cleanup": {
+      "before": 133887643648,
+      "after": 133887909888,
+      "delta": 266240
+    }
+  },
+  "remaining": [
+    "指定局域网 HTTP 发现与 SSH 超时，备用 SSH 入口在握手阶段超时。未重新派发、评分、核实临时站点回收或修改日常安装版。",
+    "待指定站点恢复后，在安装版逐项导出真实评分文件，比对受控归档摘要，复验权限、隔离、真实模型评审、人工复核及故障恢复。原始上游身份与正式组合仍待 M4-07 核准，M6-08 的自然基线、关联重跑与独立故障验收仍未完成。"
+  ],
+  "private_sha256": {
+    "ci-summary.json": "d1ddb6fc64f84249745b9029163f8a28b27211ae49f61007ed03b508c8bc77ab",
+    "ledger-red.log": "3895f5f24df7d4719e24877ddcaa173647dd2cef7f0c36fd5e5ae77142449d8b",
+    "ledger-first.log": "efcbf9190a94283d11ee93781a61ccb3e7e7d516d177ead32123b45758c5c241",
+    "desktop-final.log": "cdd7b721e109b1e9e33a756cc939cb310bbacda841e555418bcdcc52c57fa78f",
+    "renderer.log": "b96f89511681dead86d3f99d65901541e53c2e9ff99142a75d9bf0ca311c174e",
+    "renderer-2.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "checked.json": "8363b3683dfdbe4012972527d68a0755b0b4db52058c3487d946bf7b0c296554",
+    "verified-rows.json": "a54b430f41ba6df344b8d060386ab1b2d30a4b5586f9fd81b383efbea6a48b60",
+    "orders.png": "185735f7e8150e80abde891db6db5e9ac14da26ced173a18be6dea8be90b2c1e",
+    "public-sample.png": "77bdfe3a9ca96225a531e96b55ad1c81069fe4532971d49f9ede54d83cd8e0c4",
+    "picker-inputs.log": "2cf5a9f9f1b5793f4dbbbadf035e91ab8fd2671ef32475b0ca034fee8fa778d6",
+    "receipt-check.log": "06886f82258637b22ec2e2e8e42f39068f6baaf087d9a538148df827fe27101b"
+  }
+}

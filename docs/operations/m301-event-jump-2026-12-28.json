@@ -1,0 +1,62 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M3-01",
+  "related": [
+    "M2-06",
+    "M6-06",
+    "M8-03",
+    "AC-06"
+  ],
+  "phase": "集中验收 · 长时间线定位与事件恢复",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "base": "ea70977857ff50005fdac56d327f0132cace3ede",
+  "source": "9f3f647408e707fbcd746d5aece7f3302e5f9b61",
+  "sample": [
+    {
+      "scope": "M8-03 desktop stream",
+      "cursors": [
+        0,
+        5
+      ],
+      "lastSeq": 1005,
+      "elapsedMs": 265,
+      "previews": 1001,
+      "replayed": 1000
+    },
+    {
+      "scope": "M3-01 desktop journal",
+      "seq": 505,
+      "after": 504,
+      "jumpMs": 7,
+      "events": 4,
+      "nativeSeq": 500
+    }
+  ],
+  "private_log_sha256": {
+    "before.log": "6f44f2fb9d7a303c6e5309812b8964ae2484fc735476746f978458e94e949a60",
+    "main-before.log": "9fbf30135bef6c720a069930e39d419b63e9d26fd90a40b2bd392820d3c1b9c8",
+    "after.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "after-main-test.log": "a2e9241577501c3d87fc0e53deb2187ba114aab1adcfa637a7c89c5b0b034bc4",
+    "long.log": "55d14738d7c9797227629c095928579fd03d3551081f92c08179ed021fae714b",
+    "verify.py": "94a82a7aa8f65600e010790cdea66b03079ff68e7019b60612dd693f14fef52c"
+  },
+  "environment": {
+    "host": "macOS arm64, Node 24.22.1, Electron 45.2.1, Harbor 0.30.0",
+    "postgres": "postgres@sha256:639ab7ceb90e13123085b741fb31ef493fba25463002f6da665352e7b534b652",
+    "runner": "本机临时数据库与 HTTPS 工作台、实际 Supervisor 和连接器、受控 Hermes 事件。Electron 回归使用独立的模拟桌面接口。"
+  },
+  "before": [
+    "每页四条，旧界面缺少按序号定位。新用例在定位入口失败，桌面主进程未提供最后记录序号。",
+    "保留边界前移后原游标可能仍在范围内却不再对齐，按输入错误处理会反复重试失效位置。"
+  ],
+  "checks": [
+    "桌面主进程、渲染和测试 TypeScript 检查通过。run-follow 的 27 个用例通过，覆盖保留边界移动、事件间隙、重复及归属检查。",
+    "Electron 窗口模拟末序号 100003、最早留存 3。越界及非整数不发请求，定位 50001 只读取 after=49998 的 4 条。下一页去除高亮，撤权后不再显示旧页。",
+    "HARNIQO_TEST_DESKTOP_RECOVERY=1 HARNIQO_TEST_LONG_STREAM=1 node --test apps/control-plane/workbench-routes.integration.ts 通过。桌面主进程断线补取后读取尾页及中间页，只有两次事件页请求。中间页重新读取快照和授权，核对原生序号、字符数和脱敏投影。临时 PostgreSQL 已回收。"
+  ],
+  "limits": [
+    "耗时为回环单样本，未计入正式并发或 p95。模拟 100003 为界面序号范围，真实持久化为 1005 条。",
+    "尚需三端安装包和指定机实际并发负载。未部署此版本，未向外部模型发单。"
+  ]
+}

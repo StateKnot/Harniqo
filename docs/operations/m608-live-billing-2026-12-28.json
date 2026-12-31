@@ -1,0 +1,52 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-08",
+  "related": [
+    "M6-03",
+    "M6-06",
+    "AC-18",
+    "AC-21",
+    "AC-22"
+  ],
+  "phase": "集中验收 · 费用实时核对、重试归属与账单更正",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "base": "ccd785237cb9198f49f90b77468fa43d7a7938cc",
+  "source": "ae0088306f95954e905dd4188c5e6e35b33021fa",
+  "environment": "macOS arm64、Node 24.22.1、Electron 隔离渲染器与模拟 IPC，另在回环 HTTPS 工作台与一次性 PostgreSQL 运行受控派发、计价及结算集成。",
+  "before": [
+    "重试费用从 0.12 改为 0.13 后，首次费用 0.02 和执行合计 0.14 保持不变，费用页请求返回成功。",
+    "第二页校验失败后未指明试验范围，重读位置仍指向上一页。"
+  ],
+  "checks": [
+    "实时费用页与完整账本共用分项加总、零值与未知、结算状态与标识、预留及超限核对。对照首次、重试和评分分项，拒绝缺失价格、结算状态矛盾、同页重复运行、错位超限标志。",
+    "模拟第 31–60 项失败，界面隐藏原页金额，重读原目标页后恢复显示。",
+    "PostgreSQL 集成取实际查询页和测试清单交给同一客户端校验函数，核对未派发重试与更正，额外评分的待结算、释放和更正。临时数据库已清理。",
+    "工作台主进程测试 63 项，通过。离线对账测试 5 项，通过，含合成基线、重跑和独立故障样本。控制面、客户端库与桌面主进程、渲染器和测试类型检查通过。"
+  ],
+  "controlled_usd": {
+    "execution": {
+      "pending": "3",
+      "settled": "1.14",
+      "corrected": "3.020000000001",
+      "over_limit": true
+    },
+    "grading_case": {
+      "combined_held": "3.25",
+      "combined_corrected": "0.310000000001",
+      "over_limit": true
+    }
+  },
+  "limits": [
+    "两组金额来自独立受控测试，不代表供应商账单。未更新日用安装版。",
+    "指定环境 M6-04 原实验最终评分与结算未回读。未执行正式 180 项基线、固定重跑及独立故障实验。"
+  ],
+  "private_log_sha256": {
+    "before-main.log": "0f58ec08d66aa87317749489ceb032c810cac5eb5aa92c78b64201e2e8b74563",
+    "ui-before.log": "0f7427d5122141c1f4eab4f84feb4a09936a06cc098973572645b817c60b8abf",
+    "ui-after.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "scale-final.log": "6636d3c878a54e5c4c44bf240d694b6ef311a38bc1291fedf8fe2e519bc599f5",
+    "billing1.log": "cd87f7450ace4d0e0d2debc4da3429f1787c9068c57263e42a686346243776a6",
+    "final-loopback.log": "9ab9da6579f4fc8ff3065b93cb159678e5b4428ef632338becb9273bb9db7da8"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "task": "M4-04",
+  "source": "e04d8f6b7e9ac1d12856aee7907d10547b5f5e22",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "专用 Octop 目标可在新建时开启文件审批。通过工作台上传输入快照、审核单个新文件、拒绝或批准后续聊，按历史与实际字节核准下载。连接器重开核对原生待办，回执丢失不重发。默认文本部署不启用写入。",
+  "checks": [
+    "TypeScript、21 项 Octop 定向检查、9 项共用部署回归及本机 PostgreSQL 17 工作台集成通过。",
+    "受控 Octop HTTP、模拟 WS 与 SSE 覆盖重开后审批、单次决策、回执丢失、参数变化与越界拒绝；工作台集成覆盖实际 HTTPS、JWT、队列、mTLS 及受控对象存储，首轮拒绝无产物，次轮获批下载内容一致，另一账号下载返回 403。",
+    "迁移 060 与工作台回归复跑通过。未更新用户安装包或常驻部署，未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m404-files-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m404-files.log": "77a44956b9f17904eb49c29fee2196086a0bb0dfbb396cbff3999c7c85301fbd",
+    "m404-files-provision.log": "b9367a84506c8db5bb49be685e69cf0823bcf2ff417d7ed7f2e16f4042a761c4",
+    "m201-supervisor-http/route-m404-files-b.json": "71e6e2357b9192d82fc5d993d3e56f9718573cae8a42d6ff86cdb6afec865f53",
+    "m201-supervisor-http/route-m404-files-b.log": "0399594f3dec29e08956c4558f98a7b469cacc86be60fd7ef55bf2f002cc584d"
+  },
+  "remaining": [
+    "完整服务与委派分层用量和费用归因待补。",
+    "真实安装版、固定服务镜像、审批权限、模型元数据、原生重启和停止、文件隔离及下载待集中验收。普通用户只能查询全局审批开关，工具策略变更后必须重新核准。",
+    "原生待办已消失或回执不明时不得推断已批准，尚未声明原生服务跨进程继续生成。"
+  ]
+}

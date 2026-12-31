@@ -1,0 +1,27 @@
+{
+  "task": "M8-04",
+  "source": "efc5ae37c5b4a0e6cbadc181ed829e40cb2b414f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[离线清单工具](../../deploy/private/README.md#离线交付材料)从已验证的实际交付包收集 Node、npm、wheel 和镜像归档的来源、锁定摘要、许可和待复核项。",
+  "checks": [
+    "指定 Linux x86_64 服务器上读取 564d33e8 的既有独立控制包和 Runner 包，核对此前留存的发布清单摘要。分别生成 220 和 100 个组件记录，两份清单通过 CycloneDX 1.6 官方 schema 校验。",
+    "macOS arm64、Python 3.12 的 4 项针对性回归通过。初版测试夹具使用空白 wheel 锁，被文本检查拒绝，改为有固定哈希的测试锁后通过。原始失败保留。",
+    "两份归档共有 99 个 npm 名称与版本组合和 Node，独立控制包另含 115 个 wheel 和 5 个容器归档。独立控制包 20 条待复核记录，Runner 包 4 条有重叠。检查期间未引入新依赖，未安装或发布。"
+  ],
+  "private_report_sha256": {
+    "m804-runtime-standalone.log": "b40573356521f8b4307539db4792ee696d63b6077c77d0bbaf73ff0a1d42d195",
+    "m804-runtime-runner.log": "dbd4fabc226d1ff58de4fdd9dd611de11b84c1985c2531cd021b07eaed5ed2d3",
+    "m804-runtime-schema.log": "6a1dac0415440fcb2ef3c5d59859b3d1567db9425ba1b8db09df5abb1db508bb",
+    "m804-runtime-unit.log": "94dc415386b8bb029cdb1d91b6bc89b5b557bedf607539096935ab441820c096",
+    "m804-runtime-unit-fixed.log": "007c4a08133b11cfd36f849b7a5e01fc24bac3045ac4f717caae00966ad2a6fa",
+    "m804-standalone.review.json": "7f099ed10c0f84d7c7372ba33263cdb32d523e630fc308d9026d0cb91c119389",
+    "m804-runner.review.json": "0dbe117ae891faf3833ad6bee9ededc309b6dc5fc8ffc883f321d8fab51e66a1",
+    "m804-standalone.cdx.json": "e01f13899add19ddbf34256da9d30c86e1407b94cc43af501e3540aeeaebd29e",
+    "m804-runner.cdx.json": "3299f8315c94ed5ae49f71adfb410849bf333579f031224dea1e069abfb73e13"
+  },
+  "remaining": [
+    "历史包有 6 个缺许可正文、9 个许可元数据待核对、5 个镜像待分层核查。缺正文与元数据项有交集。此轮不覆盖外部身份模式的实际归档、最终发布版、镜像内部、VM 或原生组件全量材料。",
+    "M8-04 权限与隔离、原始材料复核、正式发行扫描及集中验收未完成。"
+  ]
+}

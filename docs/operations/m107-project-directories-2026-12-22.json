@@ -1,0 +1,27 @@
+{
+  "task": "M1-07",
+  "source": "9540dd53962996c33619629c9e57e8f335f212cb",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[工作台项目](../../apps/desktop/README.md#select-the-command-target)覆盖聊天、任务搜索与未读提醒、审批、澄清、比较、评测、部署管理。可分页选择尚无部署的项目。切换时关闭旧订阅并恢复选择器焦点。组织沿用[独立入口](../../deploy/saas/README.md#多组织入口)，通过切换环境重新登录。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 桌面相关回归 100/100，隐藏渲染器与未打包 Electron IPC 冒烟通过。控制面类型、契约及指定服务器临时 PostgreSQL 的 HTTPS 路由回归通过。",
+    "项目切换覆盖分页、无部署、同名目标、草稿、未读数、权限提示、迟到响应与焦点恢复。工程版验证预加载接口、未登录拒绝、沙箱与上下文隔离。前两轮新增用例有重名与 ES2023 类型问题，修正后通过。首次预加载参数缺类型，已补齐。",
+    "服务器首次回归缺 Harbor Python 设置。指定已有解释器后用独立临时数据库重跑通过，无真实模型调用。控制面来源 c4ab3cd1。"
+  ],
+  "private_report_sha256": {
+    "m107-scope-contracts.log": "6507d4e296809843d20b200c3c95976da14bc3b68da11da1164790444a197a17",
+    "m107-scope-routes.log": "54e18f83e4a7969312333e75cd1362562a24f8208d3f4e85c40efd3380cbc599",
+    "m107-scope-routes-harbor.log": "29fbed12d9ab38537252d95d8b9de4b6c090bd1294c74dd5148440d9b1fab43d",
+    "m107-scope-desktop.log": "f4fa73ffb9109e2e27019d98377c3cc82ddea23f0e90d7d129db2c328aca0b49",
+    "m107-scope-desktop2.log": "d730e5fed2a2a56999b2072ca1e77524da4eb9f34c4518a77ea1c652afe12886",
+    "m107-scope-project.log": "83602407068dd4304897203db1cd0976e479731568922b86024764d33bee234f",
+    "m107-scope-project2.log": "eedec8b6237882196d3c51a3b598a7ea847a0028466e3744c4ceea908da008d4",
+    "m107-scope-project3.log": "de675413296e7bdd55297cd41e40688d325d186154bb5ead820e26a9b4163583",
+    "m107-scope-native.log": "77d6e219e673bacdf4a9979778ceac4fc1a67bfef3272806688a2c372a4d9db4"
+  },
+  "remaining": [
+    "三端安装版、系统凭据库、两个真实组织入口与身份切换、证书错误、撤权、键盘和读屏、恶意输入检查留待集中验收。一个入口绑定一个组织。",
+    "Vite 渲染器入口超过 500 kB 的提示保留。未更新常驻服务或已安装客户端。"
+  ]
+}

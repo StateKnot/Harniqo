@@ -1,0 +1,204 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-04",
+    "M6-05",
+    "M6-06"
+  ],
+  "cases": [
+    "AC-19 局部",
+    "AC-20 局部",
+    "AC-21 局部"
+  ],
+  "phase": "集中验收。安装版单任务三候选探索实验，首次执行与换配置重开。",
+  "source": "bf15a66768c3cfa8dd757b26bab3cc0d2c1d747f",
+  "server_source": "c709fa1ca7400ae489b23fccfa262d56c971f3bb",
+  "previous": "m605-offline-grading-2026-12-29.json",
+  "scope": "独立新实验。旧实验没有回填分数。三个候选均为 preview，未纳入 180 项正式基线。",
+  "desktop": {
+    "commit": "bf15a66768c3cfa8dd757b26bab3cc0d2c1d747f",
+    "asar_sha256": "0ac329ac38955535cf57af042aa3df18030d8157c6fad2936f658e5c76f15ded",
+    "source_input_sha256": "090f8607fcfa15b5d2e69170c4db02f37ff4ca2f339ab58335bf8a0769fa2b77",
+    "version": "0.1.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "package": "pkg",
+    "installation": "macOS arm64 工程版。原生打包后复制 .app 到独立目录，临时本地签名，校验签名及 ASAR 一致性。未走正式 pkg 安装或公证。",
+    "checks": [
+      "桌面主进程与测试编译",
+      "smoke-submissions 12/12",
+      "两次工程安装版均通过真实浏览器登录和本机退出。自动操作打包后的渲染界面。"
+    ]
+  },
+  "site": "指定 Ubuntu x86_64 隔离项目，HTTP 控制面发现、HTTPS 身份服务及隔离工作台、PostgreSQL、对象存储、原生容器和独立评分 Runner。评分服务先上报可用容量。",
+  "experiment": {
+    "purpose": "exploratory",
+    "dataset": "Harniqo orders v1",
+    "fixture": "examples/evaluation/comparison/orders.txt",
+    "file_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+    "expected": "East=55,West=60",
+    "prompt": "读取附件 orders.txt。仅统计 paid 订单的 amount，按地区求和。只回复一行，格式为 East=整数,West=整数。",
+    "manifest_sha256": "66e1f1da282e8c9800721c194dfc391854a298c96771cba84f77f742e3256886",
+    "task_version_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "verifier_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "tasks": 1,
+    "candidates": 3,
+    "repetitions": 1,
+    "concurrency_limit": 3,
+    "max_runs": 3,
+    "confidential": true,
+    "auto_retry": false
+  },
+  "execution": {
+    "commands": 1,
+    "trials": 3,
+    "runs": 3,
+    "native_attempts": 3,
+    "released": 3,
+    "retries": 0,
+    "harbor": "0.30.0",
+    "confirmed_atif_v18": 3,
+    "checks": [
+      "三份清单镜像摘要与实际启动的三个容器一致。Hermes 的清单版本标为 fixture，单列镜像标签。三个适配器的版本字段均为 fixture。",
+      "三项原生执行具有完整事件计数，Harbor 输入、输出及试验执行身份逐项一致。"
+    ]
+  },
+  "gateway": {
+    "model": "qwen3.8-flash",
+    "reported_group": "qwen3.8-flash-group",
+    "requests": 9,
+    "http_200": 9,
+    "checks": [
+      "逐请求匹配会话和候选。未重试，未回退。三个候选的工具上下文都读取了完整订单。"
+    ]
+  },
+  "grading": {
+    "verifier": "exact_text",
+    "runner": "mTLS Runner API + Supervisor + Resource Broker",
+    "runner_count": 1,
+    "kvm_guests": 3,
+    "guest_network_interfaces": 0,
+    "score_records": 3,
+    "passed": 3,
+    "failed": 0,
+    "errors": 0,
+    "pending": 0,
+    "missing": 0,
+    "checks": [
+      "每项的 Trial、原生 Attempt、Harbor 输出摘要与评分输入一致。",
+      "三个评分归档的正文摘要匹配。停机签名和租约时间匹配，资源 ID 独立，三台虚拟机最终均不存在。"
+    ]
+  },
+  "trials": [
+    {
+      "environment_ms": 22859,
+      "events": 14,
+      "execution_ms": 11544,
+      "grading_ms": 43704,
+      "harbor": "confirmed",
+      "harness": "hermes",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "stage": "preview",
+      "total_tokens": 9880,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "manifest_harness_version": "fixture",
+      "image_version_label": "git-a382af23f4c0-harniqo-qualification",
+      "image_sha256": "0851cc13cd0894b4f25c8a5f2d2215ccbb5185a6ad971055917aed7250546997"
+    },
+    {
+      "environment_ms": 30283,
+      "events": 13,
+      "execution_ms": 14347,
+      "grading_ms": 44689,
+      "harbor": "confirmed",
+      "harness": "openclaw",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "stage": "preview",
+      "total_tokens": 11024,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "manifest_harness_version": "2026.10.8",
+      "image_version_label": "2026.10.8",
+      "image_sha256": "eba17fa04b4ac5616496c2ce374a95afb6db6ff52d8bf73bf87dc8c7b8656cad"
+    },
+    {
+      "environment_ms": 17854,
+      "events": 12,
+      "execution_ms": 11453,
+      "grading_ms": 44006,
+      "harbor": "confirmed",
+      "harness": "opencode",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "stage": "preview",
+      "total_tokens": 13405,
+      "verified": "passed",
+      "reply": "East=55,West=60",
+      "delivery_verified": true,
+      "manifest_harness_version": "1.19.5",
+      "image_version_label": "1.19.5-harniqo-qualification",
+      "image_sha256": "ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c"
+    }
+  ],
+  "display": {
+    "submit": "orders-submit",
+    "reopen": "orders-read",
+    "fresh_profile": true,
+    "same_experiment_and_manifest": true,
+    "headers": [
+      "有效评分成功率",
+      "全部计划交付率",
+      "有效评分覆盖率"
+    ],
+    "first": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "final": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "checks": [
+      "首次和最终每行均为评分通过、交付已核验。逐行展开指令与回复，核对返回正文。",
+      "新配置重新登录，查看项目实验，重开同一份报告，核对三行明细和两行汇总。复查后仍为一条实验命令和三次运行。"
+    ]
+  },
+  "usage": {
+    "total_tokens": 34309,
+    "known_totals": 3,
+    "known_input_and_output_splits": 1,
+    "environment_ms": 70996,
+    "unpriced": 3,
+    "amount": null
+  },
+  "cleanup": "已释放隔离环境。核对七个执行与转发容器、数据库容器、实验网络、临时站点和三台评分虚拟机均已退出或移除。已清理本轮独占磁盘、基础镜像副本及临时工程安装和打包目录。",
+  "limits": [
+    "本轮只有一种客观文本任务，每个候选仅一次。无法据此判断稳定性、排行和重复波动。",
+    "同机隔离环境没有验收生产用户分权。浏览器、模型评审、人审、故障样本、重跑和计费仍需按原条件验证。",
+    "本轮桌面链路仅覆盖 macOS arm64 工程安装版。正式候选准入、跨平台、180 项实跑与结算待验。"
+  ],
+  "private_evidence_sha256": {
+    "archives.tsv": "fe9d20350d4b7865628a18312c650e7b80693b52416574150e79f172166a4bd6",
+    "bound.jsonl": "f57f6bfc03192a5c72846d8ade02f0f20b12097ef81f42ac746876984fe13b92",
+    "counts.tsv": "b69ac21f659335fd5c61c33e096b9813108f149001cad042feb0f126179a3372",
+    "exchanges.tsv": "c7f51de8cf6061a89227506c5c90e68cdaf4e701527c143f1b12e26a074dc887",
+    "grades.tsv": "c7a0a662c011169b9bd7c45f4abe0ea13b9dc11f5ce683efbb39772cb457ffa7",
+    "jobs.tsv": "a577d888aae3c60f7315529b910a02555bdda75a1f3b341e0c0b8338988c678b",
+    "plan.tsv": "3127e744963a0cc29cc3c2e301e45eeb27930958d01b6fe62d1c32a98c3b00af",
+    "report.json": "1729e2111a7fb8c3ea5df0215a4b28348baba3a525aff62f2a2e9aabd75711b9",
+    "requests.jsonl": "c9bd59472f1b9ad73770a606d184fe97ab013288d42a5828a500bd03cee0eac1",
+    "tool.jsonl": "4477955c1cc420ba3590f3da7ca3959eb56d18b9ad37435bc39f6716390add97",
+    "submit_receipt.json": "71be6af46799920f986f5f8a205da4f34ebd3210952196b1b3a6e4d605901a1f",
+    "read_receipt.json": "65a6bd2c75b1d30e702624d282eaaa32c05d05a80a8af1ef68302fa1b2d2e485"
+  }
+}

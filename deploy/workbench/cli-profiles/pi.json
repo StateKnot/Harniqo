@@ -1,0 +1,11 @@
+{
+  "id": "pi",
+  "argv": [
+    "pi",
+    "--no-tools",
+    "--no-session",
+    "--print",
+    "$prompt"
+  ],
+  "stdin": false
+}

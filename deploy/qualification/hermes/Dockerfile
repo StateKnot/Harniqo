@@ -10,7 +10,8 @@ RUN printf '%s  %s\n' '0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9
     CFLAGS='-O2 -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_SESSION -DSQLITE_SECURE_DELETE -DSQLITE_THREADSAFE=1 -DSQLITE_MAX_VARIABLE_NUMBER=250000' \
       ./configure --prefix=/opt/sqlite-fixed --disable-static && make -j2 && make install
 FROM ${PYTHON_BASE}
-LABEL org.opencontainers.image.source="https://github.com/NousResearch/hermes-agent" \
+LABEL org.harniqo.file-protocol="1" \
+      org.opencontainers.image.source="https://github.com/NousResearch/hermes-agent" \
       org.opencontainers.image.revision="a382af23f4c067d23463b5781958684c2cda82bc" \
       org.opencontainers.image.version="git-a382af23f4c0-harniqo-qualification" \
       io.harniqo.scope="trusted-native-interface-qualification"
@@ -64,6 +65,25 @@ COPY --chmod=0444 transport_audit.py /opt/hermes/transport_audit.py
 # Each native managed worker discovers this reviewed builtin through the
 # upstream registry; parent-process registration would not survive worker exec.
 COPY --chmod=0444 entrypoint.py /opt/hermes/tools/harniqo_qualification.py
+# Hermes calls clarify inline (outside registry handlers). Preserve the live
+# callback and charge the same workspace step before a question can block.
+RUN python3 - <<'PY'
+from pathlib import Path
+path = Path('agent/inline_tool_executors.py')
+source = path.read_text()
+target = '"tools.clarify_tool", "clarify_tool", ("questions", "questions")'
+if source.count(target) != 1:
+    raise RuntimeError("Unknown inline clarify dispatcher")
+path.write_text(source.replace(target, '"tools.harniqo_qualification", "harniqo_clarify", ("questions", "questions")'))
+# Keep the task input and history intact. Apply the launcher's frozen instructions
+# through the native per-turn system prompt, including resumed API sessions.
+path = Path('gateway/platforms/api_server_runs.py')
+source = path.read_text()
+target = 'ephemeral_system_prompt=instructions, session_id=session_id, gateway_session_key=gateway_session_key,'
+if source.count(target) != 1:
+    raise RuntimeError("Unknown native Runs prompt binding")
+path.write_text(source.replace(target, target.replace('=instructions,', '=_harniqo_instructions(instructions),')))
+PY
 ENV PATH=/opt/hermes/.venv/bin:$PATH PYTHONPATH=/opt/hermes \
     HOME=/data/hermes HERMES_HOME=/data/hermes \
     HERMES_WRITE_SAFE_ROOT=/data/workspace HERMES_SAFE_MODE=1 \

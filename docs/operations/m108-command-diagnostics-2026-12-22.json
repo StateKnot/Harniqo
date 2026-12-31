@@ -1,0 +1,28 @@
+{
+  "task": "M1-08",
+  "source": "fef08dae7c68836b023bb60d7ed3646b8efb5e1a",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[指令诊断](../../apps/control-plane/README.md#从请求编号定位后台执行)以服务端请求编号关联已授权的 Run 回执和后台执行绑定，错误日志仅记录固定字段。私有 API 通过本机套接字提供存活、就绪及 Prometheus 指标。排空、封存和升级预览不报告可接单。[日志保留模板](../../deploy/private/README.md#监控与运维日志)单独配置 Harniqo 日志空间。",
+  "checks": [
+    "控制面类型检查通过。指定服务器 PostgreSQL 17、HTTPS、独立 Worker 回归验证请求编号、错误字段、回执与实际执行绑定，验证排空、封存、恢复与升级预览。模拟连接器，无真实模型调用。",
+    "本机 Node 24.22.1 的发现与采样 8 项、私有套接字、两类安装配置与升级切换 6 项检查通过。最初本机回环被沙箱限制，获准后重试通过。安装配置测试中 Runner TLS 失败来自故意构造的反例。",
+    "11 服务器的隔离路由回归分别对应 11594cc4 和 7d20b5a6。systemd 255 在临时目录检查服务语法及日志配置一致性。未安装或启用日志策略，未重启现有服务。已把套接字测试加入 Linux 工作流，未触发远程 CI。"
+  ],
+  "private_report_sha256": {
+    "m108-diagnostic-type.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m108-diagnostic-control.log": "8101c7b7902d0378a05d2aa94ad0cd95dbde078da7ad8e5ad2af0b4dad2d88ff",
+    "m108-diagnostic-local.log": "e67302ddbf33341faddfe80fbf23caf8e9facd2b62c599ca80b276e10eabba89",
+    "m108-diagnostic-routes.log": "fd2794c29056637cf0182848905faeebad3e95e424c79216b6fbc7c7915e127d",
+    "m108-diagnostic-monitor.log": "696374e594bb3bd11b759fe0197cb5b8e12b054e65385d7a802b4d7d80904e17",
+    "m108-diagnostic-unit.log": "6e6739e93c69d64b8cf415ea9bab2abc43c19752473f7be817525de381f1efcf",
+    "m108-diagnostic-ready.log": "d0f73eff55ae656ed54a42fd967c2013cd77212595265fea1892d8b50779232d",
+    "m108-diagnostic-ready-routes.log": "4eda6dbdd659a72be232493a812e5e51eba7fcfbc13482d842a192695d97c9d9",
+    "m108-diagnostic-final-types.log": "301fd7b9ce3d498b8d50782f1ec95cd5fa40cc6ff89ad494f015a1d38c239bb8",
+    "m108-diagnostic-journal.log": "9fb2183cf68e8a1cebf74601547cf9212305495208b77131dd70291e5308de44"
+  },
+  "remaining": [
+    "对照现有组织、项目和部署记录补齐身份、配置及授权变更审计与受限查询，核对操作人、时间、对象和实际变化。",
+    "真实部署的日志轮转与限额、运维采集、敏感内容检查以及真实多节点诊断留待集中验收。执行绑定日志不能充当原生启动或完成证明。"
+  ]
+}

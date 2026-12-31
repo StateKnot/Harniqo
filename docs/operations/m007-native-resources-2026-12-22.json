@@ -1,0 +1,61 @@
+{
+  "task": "M0-07",
+  "source": "d5bd744fa01bc7a2f267a599ab0c83afdff5c8fe",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IN_PROGRESS",
+  "checks": [
+    "本机 macOS 26.6.2 (25G83) arm64，24 GiB，当前用户可见的有效代码签名身份为 0。临时干净检出，Node 24.22.1、pnpm 11.5.2 按锁安装桌面依赖。沙箱内离线安装的策略检查无法访问注册表，改用获准访问的锁定安装。",
+    "本机类型检查通过。受限环境 161/164，登录与 MCP 三项回环回调失败，独立复现监听 127.0.0.1 返回 EPERM。允许本机回环后同一套件 164/164 通过。Electron 45.2.1 临时内部包实际启动、渲染和隔离检查通过，使用独立配置且未登录，已清理临时副本。",
+    "Windows Server 2025 x64、Ubuntu 24.04 x64 和 macOS 15 Intel CI 的任务摘要确认源码、类型检查、测试、打包、启动隔离及归档检查。构建输入摘要与本机一致。归档摘要取自工作流，服务摘要取自制品元数据，未重新下载二进制。"
+  ],
+  "remaining": [
+    "托管 macOS 26 arm64 仍排队，未计入 CI 通过。未验证安装、登录下发、系统凭据、更新、签名、公证或正式发行。目标桌面、签名渠道、独立恢复资源与授权待按验收基线落实。",
+    "指定执行机的局域网 SSH 连接及转发入口握手本轮超时，未能更新工作区或确认当前资源。"
+  ],
+  "private_report_sha256": {
+    "m007-local-resources-full.log": "91ccd057e2436b6c150b9fadd642d03d6ecf6a7e3edf1940530f8191f9c7eb57",
+    "m007-local-build.log": "0d2a878552b04a03e6a450b3a9406beea48bc3f4e0b283a7f85bfdc61f4927e9",
+    "m007-arm64-package.json": "87fd1a47d41409424e61c8f7486942d795c3f127cff785fb3a48f58562bf3cf0",
+    "m007-arm64-inputs.json": "e58c4ca9836dbe8e064b5d8a2019564d6c415ae7355725d3e5bd440b01f775e1",
+    "m007-arm64-smoke.json": "29c6c2a79ba4ae3104cb786c7f0aa833dbbd585b4165943b7f376112a5f5d8b7",
+    "m007-arm64-unit.log": "a95323b3253b2bd33e4da8e8b8b85b50b600becf0fd1e5bf092eeef8260f2215",
+    "m007-loopback-check.log": "dae83005fb39e0cd1537acd98ba5dbe558f437820f3550a1c3013f1e1c69cdab",
+    "m007-arm64-unit-native.log": "5b63cebe8d7d457b749c8ff9a3e525379b3daf5f86546079e4b998d9a91b5c71"
+  },
+  "desktop_ci": "https://github.com/StateKnot/Harniqo/actions/runs/51082117467",
+  "ci_completed": [
+    {
+      "job_id": 157729723457,
+      "runner": "windows-2025",
+      "platform": "win32-x64",
+      "archive_sha256": "7b07fea83ed85ebb4df41220371b6cc2e0acd9f2aab6cf037b379dfe252c168c",
+      "source_input_hash": "a1090165c8c805866b67052cc1eb969d1ff0155f80192f6c3b6300ee2e7a67c6",
+      "artifact_id": 17557680577,
+      "service_digest": "sha256:2779e57093fa9632f4566c940020705cb783590e3eaaccdd745671c4bafb206b",
+      "expires_at": "2027-01-05T14:28:48Z"
+    },
+    {
+      "job_id": 157729723692,
+      "runner": "ubuntu-24.04",
+      "platform": "linux-x64",
+      "archive_sha256": "e11efcb19bf781a26b77773965683c6371f9278f51f2e7ad2f27b8e26209ea94",
+      "source_input_hash": "a1090165c8c805866b67052cc1eb969d1ff0155f80192f6c3b6300ee2e7a67c6",
+      "artifact_id": 17557541450,
+      "service_digest": "sha256:e42b812f3b6589c217c8c4188595466a7c0ee802d9ecb6fe127a1616c252c0c4",
+      "expires_at": "2027-01-05T14:28:24Z"
+    },
+    {
+      "job_id": 157729724066,
+      "runner": "macos-15-intel",
+      "platform": "darwin-x64",
+      "archive_sha256": "1e82ed3c4c21632d8d6d1f0c6225475c18d00c8dec89b97c8a4c5a759d8b8224",
+      "source_input_hash": "a1090165c8c805866b67052cc1eb969d1ff0155f80192f6c3b6300ee2e7a67c6",
+      "artifact_id": 17556779142,
+      "service_digest": "sha256:1968357181bd53feaec3940f5b87a2b58de12af7ee93689f999d929201a48a6a",
+      "expires_at": "2027-01-05T14:30:28Z"
+    }
+  ],
+  "local_source_input_hash": "a1090165c8c805866b67052cc1eb969d1ff0155f80192f6c3b6300ee2e7a67c6",
+  "installation_verified": false,
+  "release_accepted": false
+}

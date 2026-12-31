@@ -1,0 +1,38 @@
+{
+  "task": "M6-02",
+  "related_tasks": [
+    "M6-03",
+    "M6-08"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "54a6f512ed151678f5a448120dd415b5c6218201",
+  "parent_status": {
+    "M6-02": "IMPLEMENTED",
+    "M6-03": "IMPLEMENTED",
+    "M6-08": "IN_PROGRESS"
+  },
+  "coverage": [
+    "AC-18 preflight",
+    "D07"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron window with controlled experiment responses.",
+  "regression": "Desktop accepted a freshly hashed preview marked unblocked despite 120 eligible trials and only 119 project runs remaining. No real dispatch was involved.",
+  "checks": [
+    "Type checks passed for main, renderer and tests. 79 workbench, project and deployment tests passed.",
+    "Preflight rejected missing quota and concurrency blockers, a spending shortfall masked by a quota blocker and an eligible preview release in a baseline. It accepted an exact-fit 180-trial fixture with 180 grades, concurrency 4 and 225 USD of reservations. No experiment was saved or started by these checks.",
+    "The controlled window showed 60 eligible and 120 incompatible trials. It separated project, organization and experiment run limits, concurrency, project balance and an experiment cap, including a 0.000000000001 USD shortfall. Filtering by release mismatch selected 60 rows, then zero for the stable candidate. Changing conditions and opening a new exploratory preview preserved the full matrix."
+  ],
+  "limits": [
+    "Displayed gaps describe the preview snapshot, not a live reservation. Actual authorization, price availability and current balances are checked by the server.",
+    "No production deployment, model calls, 180-run baseline, fixed rerun or fault injections were performed. Native candidate qualification and installed client acceptance remain open."
+  ],
+  "private_log_sha256": {
+    "m602-baseline-red.log": "dbb9432d1df91d99ae02ac5a6868a08cbf73c1a0d08eaa54d311278d0c67be68",
+    "m602-baseline-fixed.log": "a7bb7c30f754ba33740eb3d57b298c1ee584ac07fc660c2061813884fc304e2c",
+    "m602-budget-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m602-budget-window.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m602-budget-workbench.log": "b9ce29305e043d935e26b257f27e845a782c7e07889d61ece3f63d0fff3a4090",
+    "m602-budget-source.log": "dc87f7242a02e2a173b9233a138c81773d21495c99f3cd640d247bb7531c64ca"
+  }
+}

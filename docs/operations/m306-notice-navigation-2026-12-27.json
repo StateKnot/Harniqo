@@ -1,0 +1,37 @@
+{
+  "task": "M3-06",
+  "related": [
+    "M8-02",
+    "D03"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "related_status": {
+    "M8-02": "TODO"
+  },
+  "source": "c94e2caae183f82893614287734b1e8c326b01b9",
+  "environment": "macOS arm64, Node 24.22.1, Electron 源码窗口及受控桌面接口。未向系统投递通知。",
+  "before": "原系统通知点击回调只激活窗口。加入受控点击场景后首次因缺少定位入口失败。首次类型检查还发现测试中的监听器退出断言被静态收窄，改成显式检查注销后状态。",
+  "verified": [
+    "主进程 56/56，通知文字只含规定摘要。定位使用单独传递的项目与运行编号。",
+    "Electron 受控窗口模拟接收预加载层事件。其他项目被忽略，按编号重查，正文引用同一编号的其他任务被过滤。没有标记已读或重试，返回原搜索草稿。撤权后清空陈旧详情，卸载移除监听。",
+    "主进程、渲染及测试 TypeScript 编译通过。干净源码构建与启动冒烟通过，核对受限预加载接口和窗口隔离。源码检查未授权分发。"
+  ],
+  "source_input_hash": "0826a8e036b9ad1b2b811a093095c0c508ce268f499545c82ec732be31f47273",
+  "remaining": [
+    "指定环境未部署，三端安装版系统通知允许或拒绝、点击、撤回与重开仍待真实设备验收。",
+    "构建报告渲染包超过 500 kB。系统通知点击依赖桌面进程仍在运行。"
+  ],
+  "private_report_sha256": {
+    "m306-notice-red.log": "9fe3fd0a2dad6c949f82fc736926f851265696b78954a1e4edff42b0c2d517f2",
+    "m306-notice-types.log": "5c50d45958fe5629e3632c4c631a856f66aee89dfe6e3308ae5781126b218ae2",
+    "m306-notice-types-fixed.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m306-notice-navigation.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m306-notice-workbench.log": "bad18b24d0c85271bb29a52610a524f34b3fdb1e9f9a1427a7f5029064573b30",
+    "m306-notice-exact.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m306-notice-final-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m306-notice-build.log": "2d8f8c361067c771f17d051281b3afa54c9df31a819801dfbb6b847ab0432d66",
+    "m306-notice-smoke.log": "c84476ea0062e80007a7e705e35db4db3173eaf6c8b7077210ee09286cad73da",
+    "m306-notice-source.log": "0383466c00c8b42b14de4f10b6f8ab321d9ffe7876fd530df5d64f9711a9373c"
+  }
+}

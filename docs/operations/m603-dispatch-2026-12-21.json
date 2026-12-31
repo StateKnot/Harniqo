@@ -1,0 +1,27 @@
+{
+  "task": "M6-03",
+  "source": "c9cf8bf14f720c89c3da996c7913126e8b4c29ba",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "客户端可启动、暂停派发、恢复、取消及回读每项试验。控制面保留不兼容项，复核清单与输入摘要，复用文件快照、独立工作区、Run 队列和预算预留。重复命令回读现状，已受理 Run 停止前仍占并发。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 两端类型检查、461 个契约样例、46 项工作台与附件测试、隔离 Electron 控件和 PostgreSQL 17.11 HTTPS 回归通过。",
+    "180 项受控实验有 60 项不兼容，1 项带附件获准，119 项未准入即取消。确认停止由夹具写入，未调用真实模型。另检查只读权限、跨项目拒绝、过期修订、同键重放、运行中无法领取第二项和取消后仍保留 180 项。",
+    "首次整套路由测试超时，保留原 60 秒限制，隔离复跑及最终队列改动后均通过。首次桌面测试等待条件误匹配暂停文字，改为等待执行中状态后通过。"
+  ],
+  "private_report_sha256": {
+    "m603-contract.json": "b0ef2826fe543594d6d0626ee3647e09623c5d998fbde86ddf5234801abfdb07",
+    "m603-queue-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m201-supervisor-http/route-m603-dispatch.json": "4b9d8ec65c7e969e09de06ca02deeb54e684270858efa134f0f935920622442a",
+    "m201-supervisor-http/route-m603-isolated.json": "566d16ef3308a914ddfbe7a984328e9bb64c235f359eb3653b4753dec79933ad",
+    "m201-supervisor-http/route-m603-queue.json": "4be1ae6b4398b4fd47431dbd3fd68f1d998fbd16544dfa01eb32c3650d550b4e",
+    "m603-desktop-fixed.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m603-ui.log": "bfb57706a369caf57ae4bb40853fbe97ce9555f432a15f23035ae8226d3d23fe",
+    "m603-ui-fixed.log": "fc5a76c441b2560dc0452e45f3788987f5e3d91216f8468abb9c52e25311b38e",
+    "m603-unit.log": "faef55307ecf787b87beb0f7c63cfd188e9bc590e44105f959247c66adba4fa7"
+  },
+  "remaining": [
+    "Provider 并发、跨组织和项目公平性、同 Run 多 Attempt 安全重试与重启核对、评分和重试成本累计仍待实现。",
+    "集中验收三端安装版、真实模型和 VM 隔离、故障注入、并发容量、180 项全部实际执行和用量对账。未升级常驻服务。"
+  ]
+}

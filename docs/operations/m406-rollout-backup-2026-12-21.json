@@ -1,0 +1,22 @@
+{
+  "task": "M4-06",
+  "source": "ad6549df8fbd68bd9f088b5ec17f58a324081add",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "运维可按待核验作业读取当前源修订的会话、工作区和实例清单，备份已有的应用一致性导出并恢复到独立目录。复制前后核对作业清单，逐文件读回验摘要，保留旧工作区。",
+  "checks": [
+    "本机控制面类型检查、PostgreSQL 17.11 接口回归、运维入口语法和三组文件测试通过。",
+    "首次接口断言误读完成回执顶层字段，修正为 job.target_revision_id 后复验通过。真实数据库和受控实例夹具验证只列出源修订工作区，等待前、取消后均拒绝。",
+    "本机临时二进制夹具验证多会话共用工作区、分块复制、恢复、新目录限制、文件权限、软链接、摘要损坏、清单变动及缺失工作区。"
+  ],
+  "private_report_sha256": {
+    "m406-backup-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m406-backup-copy.log": "082c4a0ea8740771b744f5059ccea885bb72816c6c7e29b69dcf81981221c304",
+    "m201-supervisor-http/route-m406-backup-plan.json": "28b05849ba21ebf39baa4c22de37a5b32fb3b691d8d37bf69d882f84e38771d1",
+    "m201-supervisor-http/route-m406-backup-plan2.json": "0dbfde2874763b42943553e56ea77a8afe40fd35562670451eb81477a00953d1"
+  },
+  "remaining": [
+    "依赖可信离线导出，应用一致性须由原生导出端确认。当前恢复到独立目录，不向运行实例写入。",
+    "原生数据导出、格式转换、匹配备份恢复到目标实例及失败处理待开发。安装版、实际负载和恢复演练待集中验收。"
+  ]
+}

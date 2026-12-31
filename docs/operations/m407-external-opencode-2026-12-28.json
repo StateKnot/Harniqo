@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-06",
+    "M4-03"
+  ],
+  "case": "AC-15",
+  "phase": "consolidated_acceptance",
+  "source": "a7620812587dabec59d6598c880edd1c088fb598",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": {
+    "server": "Designated Ubuntu amd64 host, isolated PostgreSQL and object store, disposable issuer, HTTPS workbench, mTLS provider connector, test-only external_native preview release. No production routing or user data.",
+    "native": "OpenCode Server 1.19.5, prestarted independently with read-only provider launch files. Harniqo enrolled a separate read-only Session on the running provider.",
+    "image": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+    "adapter_sha256": "a16c81f8f6f5fe070d0e1645a91bacbcb5c81b40be7324f7bf544e028013ebcf",
+    "provider_entry_sha256": "5d38d7941f44cd6400e8327e81af67c57efe63f53fb074ee72caba9544d96807",
+    "provider_guard_sha256": "3caf5fe17c8fe535f7738266b6df98efa85014c76fbfb4ac7ba950ff22bcbc79",
+    "model": "Controlled OpenAI-compatible streaming endpoint. Synthetic qwen3.8-flash and different-model labels. No live inference or provider identity claim."
+  },
+  "prior": [
+    {
+      "source": "39afb3bf9913fb8ea5d4d041aa081e06a6b4abcd",
+      "result": "Four direct connector lifecycle runs passed. Initial fixture used an invalid container receipt path; fixed in the private setup.",
+      "runs_sha256": "6aae8d15a88703a5ce2ce6d33fea90a696a8b49037010439cf9d99f73a64cc7d"
+    },
+    {
+      "source": "7202001473ab82d7a729bbba8e9e698f6e420878",
+      "result": "Fixed a fixture import before enrollment. Reproduced silent acceptance of a different upstream model. Native messages retained the configured ID. The wrong reply was visible as succeeded.",
+      "runs_sha256": "819bf54e7b765ce2bcfacae521f221bc306f2ec8732869d4a982aee9c830531e",
+      "store_sha256": "7dd7e56c85181a9935577112c53bee5f0145afc2eab8a207eb24695afe61295c"
+    },
+    {
+      "source": "83a202ff22899c5054242e1bc26132b6a586b57e",
+      "result": "Retested matching and substituted streams with the provider hook. Only the matching response succeeded. Follow-up revision bounds retained buffers and rejects ambiguous multi-line events.",
+      "runs_sha256": "b7f22c234c17a8ef2ec61578113ae50a4fb5bfe7389c847f2f58048725b1384f"
+    }
+  ],
+  "checks": [
+    "Provider connect created a separate native Session. A second enrollment was refused. Publish produced the expected pinned Worker target.",
+    "An unauthorized subject received 403 for lifecycle, admission changes and cancellation. External configuration, preparations and configuration revisions each returned 422 CAPABILITY_UNSUPPORTED.",
+    "Draining preserved one active run and writer. New work received 409 DEPLOYMENT_DRAINING after completion. Reopening restored acceptance with zero active writers. Admission and submission keys replayed without duplication.",
+    "One native Session across all successful turns. Six Runs with one Attempt and one upstream dispatch each. Cancellation returned no output. The mismatched turn emitted model_mismatch without the substituted text in the snapshot or events, and without a verified served model. The next request contained the preceding valid answer and excluded the substituted assistant text.",
+    "Verified member history, release identity, final status and contiguous event replay for all six runs. No artifacts or reconciling transitions.",
+    "Provider container ID, running state, PID, start timestamp and restart count unchanged across execution and connector termination. Separate authenticated Session check succeeded after disconnect. Disposable projects and containers released."
+  ],
+  "turns": [
+    {
+      "action": "drain",
+      "state": "succeeded",
+      "events": 8
+    },
+    {
+      "action": "resume",
+      "state": "succeeded",
+      "events": 8
+    },
+    {
+      "action": "cancel",
+      "state": "cancelled",
+      "events": 7
+    },
+    {
+      "action": "again",
+      "state": "succeeded",
+      "events": 8
+    },
+    {
+      "action": "mismatch",
+      "state": "failed",
+      "events": 6
+    },
+    {
+      "action": "after",
+      "state": "succeeded",
+      "events": 8
+    }
+  ],
+  "private_evidence_sha256": {
+    "enrollment": "461857420081a2462f078977d0b1aad1cf3682a28eb1b9ca08a54fcfa33cedd2",
+    "model": "4bfc5829849f10e7611e2139a6b8aff773f2123c3db45c7356626e8764d01f92",
+    "post_disconnect": "1d7a112471c3544cb681ea31cde8a7e9ce6bb74503172ba830cb3b59f2481f1d",
+    "runs": "3defa1c58ad2eda49096fa47b8fde540ee387cbeb600ec890e106bc66000a458",
+    "store": "fcacaf100eee1c9ac346ac28fda913261fc0a545c89771be672b564ec82ed732"
+  },
+  "local_checks": "macOS arm64 Node 24.22.1, control-plane tsc --noEmit, release support check, 158 tests passed without skips from the runtime adapter matrix including deployment tests.",
+  "limits": [
+    "External logical turn cancellation does not prove remote billing stopped. Provider configuration markers rely on a trusted operator and do not establish actual model weights.",
+    "No installed client, persistent deployment, production VM, real gateway model identity or stable release certification in this run. No other provider inherits these results."
+  ]
+}

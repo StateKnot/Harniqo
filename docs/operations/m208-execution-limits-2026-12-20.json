@@ -1,0 +1,26 @@
+{
+  "task": "M2-08",
+  "source": "101f582acc7bcb77c957e82921c9a96b0fa5b2ab",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "受管 VM 为每次 Hermes 工具调用单独授权。输入按规范化 JSON 的 UTF-8 字节数估算预留，输出按请求允许的最大值预留。首个超限原因保留，已授权操作可能继续。运行失败后桌面自动展开用量，实耗和账单独立显示。",
+  "checks": [
+    "macOS arm64 开发检查通过。PostgreSQL 17 和受控 Hermes 验证并发争用、重复授权、限额与停止。",
+    "控制面与桌面类型检查、277 个契约样例、15 个生命周期用例通过。工具入口拒绝与超时、TLS 本地分流、来宾配置、桌面用量及隐藏 Electron 窗口回归通过。",
+    "初版迁移外键错误已修正并通过新库回归。未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m208-steps-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m208-steps-contracts.json": "0def9a7f61a96febe6722f23df42d079d3225c2b3027db7d24231f1ff4028178",
+    "m208-steps-tools.log": "fa73ca6eb5663d06e5c3f48955f64c00f1f1fc2900c37859000e322251de6ebb",
+    "m208-steps-transport.log": "78b9e4d5bb55567b8b3b80a7a104b3c4c8a055e87a0a3f031e42726eefd9325b",
+    "m208-steps-guest.log": "06d396ba1aa29d2796a3601dcdb858ce2236a672dd8d7b6ca28f03f15abb7218",
+    "m208-steps-desktop.log": "510f316ed06734af8dcd8719fa86d14341e51b41f7ea4ccb1494a6de6cec9029",
+    "m208-steps-renderer.log": "8b9d5129879f27aa8731073bcdf71903bac706a118ccd6a7b1da8c4325999e34",
+    "m201-supervisor-http/route-m208-steps-fk.json": "4178dfc28dd6844ab5fe5427ce9ee8b37d8550b42d2b9873c6b5dba82fa4da0a"
+  },
+  "remaining": [
+    "迁移 036 前排空 VM，升级网关、来宾基础盘及 Hermes 镜像。在指定服务器用安装版验证真实并行工具、超时、中断、重试、预算和账单。",
+    "输入单位为估算。直连 BYOK 使用原生轮数与时长限制，受管网关不对直连流量或最终账单承诺硬封顶。"
+  ]
+}

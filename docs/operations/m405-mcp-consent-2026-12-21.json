@@ -1,0 +1,26 @@
+{
+  "task": "M4-05",
+  "source": "25b64f9bc40942c33dacaf6b0b1a9d762013c22c",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "客户端从指令区打开个人 OAuth 授权，主进程校验系统浏览器回调。控制面一次性交换票据并绑定成员、会话与部署修订。刷新保留指令和附件，授权后须主动下发。个人撤销、收回提交权限和撤销安装会阻止新调用并安排凭据清理。",
+  "checks": [
+    "macOS arm64、Node 24 开发检查通过。396 个契约样例、控制面与桌面和网关类型检查、10 项桌面管理测试、3 项回环与能力测试、22 项网关测试和隔离 Electron 交互通过。",
+    "本机 PostgreSQL 17.11、HTTPS 控制面、合成身份与受控 OAuth/KV 服务核对错误成员、修订、挑战、票据替换、重放、未授权下发、撤销及重新授权隔离。成员失去提交权限和安装撤销后核对清理入队。",
+    "系统浏览器由回环测试驱动代替。没有调用真实模型、实装客户端、外部授权服务、真实 OpenBao 或物理 VM。"
+  ],
+  "private_report_sha256": {
+    "m405-consent-types.log": "76b56925bd6c7952bcdd852675106f596340b4dfbb1a67e515c3b93ae2df26c6",
+    "m405-consent-final-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m405-consent-contract.json": "d7b034879d030d663e14cf9dca010fd4409af2b1b7fec9d552b8e3ec9fc0e0d9",
+    "m405-consent-desktop.log": "716c51f8fd934e25218d830f872bc36a4fd6a5200e12fd4aef24fb4847456cb6",
+    "m405-consent-renderer.log": "363dd852b49e30ab75dd0ab9f36fdd142482bd7a50a320f95f57bdde626f6177",
+    "m405-consent-loopback.log": "29c6af44da48c3180bb9e6b6042f57edafd1273b784947548974e889a3d735b8",
+    "m405-consent-final-egress.log": "64b3d05113e277a2e3bc0ce8053ccb616e49322342d43aba68e624a92a19e35f",
+    "m201-supervisor-http/route-m405-consent-withdraw.json": "6f5dd8b0b8ef9bfa1a08bf6f247d5e002ff25cce14cdcb3c2de5807c7010f29c"
+  },
+  "remaining": [
+    "集中验收在指定环境使用真实 OpenBao、支持 S256 和撤销的预注册 OAuth 客户端及更新后的受管 Hermes VM，验证实装三端系统浏览器、工具连通性、续期及撤销重试、隔离和故障恢复。",
+    "对照 M4-05 全部退出条件验证模型、技能、MCP、记忆、审批、发布与弃用，核查历史快照不变、授权依赖与 Secret 版本。"
+  ]
+}

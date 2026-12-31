@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "plugin-dify",
+  "version": "1.0.0",
+  "protocol": "dify-stream",
+  "path": "/v1/chat-messages",
+  "health": "/v1/info"
+}

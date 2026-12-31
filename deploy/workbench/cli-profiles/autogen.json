@@ -1,0 +1,9 @@
+{
+  "id": "autogen",
+  "argv": [
+    "python3",
+    "/opt/harniqo/sdk-turn.py",
+    "autogen"
+  ],
+  "stdin": true
+}

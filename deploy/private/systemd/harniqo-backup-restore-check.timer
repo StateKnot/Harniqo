@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore and verify a complete Harniqo archive
+
+[Timer]
+OnCalendar=*-*-01 02:17:00 UTC
+Unit=harniqo-backup@restore-check.service
+Persistent=yes
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

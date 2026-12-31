@@ -1,0 +1,21 @@
+{
+  "task": "M2-05",
+  "source": "e5d68adddd15bbd01406cde79e3097526e0d73d5",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "虚拟机停止前按原 Attempt 与请求摘要只读查询丢失的启动回执。平台在同一事务核对原生身份和宿主停机证明，缺少回执时保留未知状态。确认停机后按取消意图或意外中断分别结案，保留工具记录缺口及未知用量，不自动重发。",
+  "checks": [
+    "在 macOS arm64、Node 24.22.1、PostgreSQL 17.11 和受控 Hermes、签名停机样例下，验证已知、迟到、缺失、冲突、并发重报和非取消意外停机，均只保留原 Attempt。",
+    "控制面类型检查、266 条契约样例、8 项 Supervisor 测试及 PostgreSQL 工作台回归通过。断电和宿主资源环境未实测，未调用真实模型。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-vm-interruption-crash.json": "dcfd63c1ea764df830a9e2500ba190913197dad5556d37dd9031c811a59ce0fa",
+    "m205-interruption-contracts.json": "ead6b601b3e27d8624f26d9b01e9e762b93a15505f29d85f5df1b6b5ce2b7325",
+    "m205-vm-interruption-runner.log": "1dabfa85c3411bb734a00c8c0d40c5bbec15120916d8f7d75b1c1b13562eed60",
+    "m205-vm-interruption-tsc.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8"
+  },
+  "remaining": [
+    "AC-07、AC-08 在指定 Linux/KVM、真实 Hermes 及安装版上集中核对进程强杀、重复派发、长任务、授权过期、实际停机和取消竞态。",
+    "虚拟机物理停止后不能复活原进程。保留磁盘以供核对，未取得停止证明时不释放工作区。工作区自动分配和回收归 M2-02/04。"
+  ]
+}

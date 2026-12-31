@@ -1,0 +1,68 @@
+{
+  "task": "M3-07",
+  "related": [
+    "M1-06",
+    "M2-06",
+    "AC-04",
+    "AC-06"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "9eeba49f2ba5c43f04ab15d1732e4693324a244f",
+  "environment": "macOS 26.6.2 25G83 arm64，Node 24.22.1，Electron 45.2.1。临时用户目录安装，同一内部包。两个独立 PostgreSQL 17.11 临时站点，浏览器 OIDC 登录，HTTP 发现，HTTPS 工作台。",
+  "sourceInputHash": "b7f037badf0b9cced546e7e4bc630273b3f9606632d523b5d09d4489145b8a88",
+  "installedAsarSha256": "b5aa7b7236673213cc5af38fef0e53b65ad0af2764e63514a1d0d706ae2e75e2",
+  "change": "原“重新确认提交”在查无记录时会重新发送。现将仅查询回执与按原编号重试下发分开。原窗口只读查询要求本地原编号一致，不能移除记录，使用原部署及原会话。",
+  "checks": [
+    "新增主进程回归先失败，随后核对错误编号、禁止移除、暂未查到、访问拒绝、原文及回执恢复。桌面回环授权测试在受限环境中未通过，允许回环后同组 86 项全部通过。主进程、渲染器及测试类型检查通过。",
+    "初次界面断言覆盖无关按钮，且引用了刷新前的编辑器。改为重新定位当前控件并分别核对两个按钮、项目、部署和输入框锁定。隐藏 Electron 全套通过。暂未查到时保留附件和草稿，第二次查询成功恢复原任务，未再次下发。",
+    "同一安装包分别运行 --installed-lookup 和 --installed-receipt。事务成功后断开 202 响应。原窗口点仅查询回执，确认任务编号、指令原文和受理状态并清空原草稿。第二站点在重启后点查询上次提交，同样恢复，两个站点分别仅有一次提交和一次查询。清理临时安装。"
+  ],
+  "limits": [
+    "本项仅到 accepted。两套临时站点均使用 Node 校验临时 CA 的回环传输，未验证指定主机常规网络、真实执行端、Windows 或 Linux 安装。日用应用未替换。"
+  ],
+  "private_sha256": {
+    "firstMain": "5da3e063a19afd755d26b64a1727a4154abd7cb56aa01f80cfd75445f40d573e",
+    "sandbox": "74f5c6c5a61b940c8e5d7481f4bcaa917b6413a44b979bae8fdc61d9c1ec03ca",
+    "firstUI": "5ea360ab43c82720614365d1f792556d5e6557af337a416fc1db344b3593765e",
+    "desktop": "d0cdabbbe2ffb55ebf02df70d4950553ff94ebb9c6f21ec4863294b71efd4469",
+    "renderer": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "both-build.log": "b67c9924fdfbb3c00f5af301ad5dbf9e31cacfc201f31a97f306f9a672a70e4c",
+    "both-live.log": "21060c5245d77092a1b96653c6c9f29e6b8d9cce3bdd6e698bc2600067968b04",
+    "both-site.log": "1b40e8eb11a2f1f3f7e94d96da21a72e6ff25caa3b730a290f847f726a75c994",
+    "both.json": "785d71daa416154e5538a04c76bba14be73fc5e13984764c937bde6b7be46872"
+  },
+  "cumulativePerSite": [
+    {
+      "phase": "submit",
+      "posts": 1,
+      "lookups": 0,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "phase": "recover",
+      "posts": 1,
+      "lookups": 1,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "phase": "live",
+      "posts": 1,
+      "lookups": 1,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    }
+  ]
+}

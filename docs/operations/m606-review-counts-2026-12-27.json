@@ -1,0 +1,40 @@
+{
+  "task": "M6-06",
+  "related_tasks": [
+    "M6-07",
+    "M8-02"
+  ],
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "89c948deb9f2568b73ac8e21befb2ee6c4d2ee19",
+  "parent_status": {
+    "M6-06": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "coverage": [
+    "AC-21",
+    "D07"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron window, simulated 180-trial experiment, temporary JSON export and offline reader.",
+  "regression": "The client accepted two reviews assigned to ungraded trial 145 with a consistent aggregate of one reviewed trial.",
+  "checks": [
+    "The client and offline exchange reader reject review counts on an ungraded row even when the number of reviewed trials remains unchanged. The reader rejects a supplemental judge absent from the task definition.",
+    "Controlled report separates reviewed trials from those with approvals or answers and preserves the fixed denominator. Current and historical reports count trials. The active filter shows individual actions, including multiple reviews of one trial.",
+    "Export retained two reviews for one trial. The existing author and project restrictions still apply. Aggregate exports omit reviewer identities and reasons.",
+    "Main, renderer and test TypeScript checks and 63 workbench/project tests passed. Checked 36 primary and secondary grade state combinations including verifier errors."
+  ],
+  "limits": [
+    "This check establishes review eligibility and aggregate consistency. Counts alone cannot distinguish two eligible trials with swapped review totals.",
+    "Real baseline and reliability experiments, simultaneous reviewers, production isolation and installed desktop acceptance remain open."
+  ],
+  "private_log_sha256": {
+    "m606-review-report-red.log": "425a99ae68e244698c4965a67627f51e00e97b8ed0c60a6145dc691ed5bc068c",
+    "m606-review-report-fixed.log": "f082b8bbb9ee2eaba9c135601d55b39bb4d27bfba93fc54ccfad11464be1d866",
+    "m606-review-window.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m606-review-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m606-review-regression.log": "b898405939a41022d2283da2c8f598ca41fb4b403121828fbe0018e031be53a6",
+    "m606-review-eligibility.log": "197d719aa7ffae39a713ebc8639892b9f0b40f58ae50b6f17ef28974eaeb61d1",
+    "m606-review-source.log": "0e4cbc7cd5536158af4cd3ebe9242884445acf1e2e58a16565d507c51cdebe15"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "task": "M7-01",
+  "source": "1342f33d7073965d5a8e7681dafde59a98c045d9",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "从[单份执行计划](../../deploy/private/execution.md)生成预备服务、Runner、各槽位网关配置，隔离角色文件，输出网络定义、systemd 单元和登记文件。安装前按实际服务账号检查配置、绑定和基础盘。",
+  "checks": [
+    "macOS arm64 上双槽位生成与消费者读取、错误配置拒绝等 3 项通过，既有安装器 7 项回归通过。",
+    "使用临时证书和非生产测试输入调用 Runner 安装检查、托管宿主配置读取器、网关绑定预检。重复网络和端口、数据库角色错配、跨项目绑定、私钥错配及受理后主密钥变更均被拒绝。未注册、未读取真实模型密钥、未启动系统服务。"
+  ],
+  "private_report_sha256": {
+    "m701-execution.log": "9c23e319e3ee344a8be452d3ffa79e39bfa1667a5350add25808b8da4842789b",
+    "m701-private-regression.log": "b5bcc12a6632ebb519920c087e15ae7cdb69d5f5cec0971000431714d034cd2b"
+  },
+  "remaining": [
+    "本轮 11 服务器局域网 SSH 超时，备用入口关闭连接。Linux 身份切换、磁盘核验、服务和网络启用未实测，控制包 Harbor 依赖下载及完整安装结果待取回。",
+    "AC-23、AC-26 仍须干净环境安装、实际执行与评分镜像、网络隔离、对话和实验验收。"
+  ]
+}

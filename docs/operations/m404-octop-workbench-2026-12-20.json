@@ -1,0 +1,27 @@
+{
+  "task": "M4-04",
+  "source": "433da562a61a24f3ad010e1895c9ec52cda3ef97",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "桌面和控制面识别 Octop 目标，Worker 通过 mTLS 向绑定专家的同一线程下发指令，记录回复、任务历史和停止状态。执行端持久化每次尝试与模型确认，断线不重发。新增专用容器准备、配置核对、发布入口及数据库迁移 059。",
+  "checks": [
+    "macOS arm64、Node 24、PostgreSQL 17 受控工作台回归通过，覆盖同线程两轮、取消、模型不符、未授权读取与未开放能力拒绝。",
+    "控制面与桌面类型检查、354 个契约样例、39 项桌面、14 项 Octop 适配器及 8 项共用专用部署回归通过。原生 HTTP 使用本机受控服务，WS 帧和 Docker 控制使用替身，无真实模型调用。",
+    "初始目录夹具错误声明停止保证，修正为仅请求确认。取消任务的响应按实际契约检查空文本，并断言无回复泄露。保留失败报告及最终回归报告。"
+  ],
+  "private_report_sha256": {
+    "m404-contracts.json": "7d34b8f860c8c58d5dcdf2a60869762488a8416ba1dfff0f29c863c02a912a59",
+    "m404-cp-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m404-desktop.log": "848d31926ce4c1ed30682dfb2602abef36cc028c4063a45a7d279f6a18520d7f",
+    "m404-adapter-final.log": "c9baa71e881b8220a37db04b6baa4d1a47a961ab3d7086abd1af7ffa7a5b3f62",
+    "m404-provision-a.log": "91c7645e5ec16bd9035afd8c6d4b9819b6b34cdbf0cc97cb0944a273a1ab27c2",
+    "m201-supervisor-http/route-m404-rounds-a.json": "2c6fe32b68ae93aac56d1da72278aac222f929c71f7626b1186f011c3a835f6f",
+    "m201-supervisor-http/route-m404-rounds-b.json": "0ba0f3e5d761300f0a03397430dfaf9fd6f612ac09f920aea8a949bc462ef886",
+    "m201-supervisor-http/route-m404-rounds-c.json": "3bfc828124fb98fe0d6a08f2e5804dedf8bf07c506ac3a56eacce5e2ee632cf7",
+    "m201-supervisor-http/route-m404-rounds-d.json": "6041024ca3ef16e7fa82bc32d63548c514052cf54f8f5546ad27c746056ff878"
+  },
+  "remaining": [
+    "原生文件与审批、跨进程续接与限制、完整服务和委派分层用量归因仍依照 M4-04 与 AC-16 补齐。当前仅开放文本与原生续聊，无法验证的计费数据保持未知。",
+    "集中验收时在指定服务器使用固定 Linux amd64 镜像、已批准模型及安装版，执行真实账号映射、双轮原生对话、断线、停止与历史核对，验证完整服务、SDK 与 ACP 实验身份不混用。"
+  ]
+}

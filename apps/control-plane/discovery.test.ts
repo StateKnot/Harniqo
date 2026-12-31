@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:https';
+import { createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { discoverPlatform, DiscoveryError } from '@harniqo/client';
 import { createControlPlane } from './discovery.ts';
+import { WorkbenchAccessError } from './workbench-access/index.ts';
+import { WorkbenchProblem } from './workbench-routes.ts';
 
 const metadata = {
   issuer: 'https://identity.example.invalid/realms/harniqo',
@@ -109,4 +111,57 @@ test('client stops at redirects, rejects malformed JSON and bounds the TLS respo
       error instanceof DiscoveryError && error.code === code);
     assert.equal(calls, index + 1);
   }
+});
+
+test('sealed upgrade preview scopes workbench reads to one member and refuses commands', async t => {
+  const {randomUUID}=await import('node:crypto');
+  const organizationId=randomUUID(), principalId=randomUUID();
+  const platform={platform_id:randomUUID(),platform_epoch:randomUUID(),build_id:'preview',
+    software_version:'0.1.1',selected_contract_version:'0.1.0',supported_contract_versions:['0.1.0'],
+    feature_flags:[],minimum_component_versions:{desktop:'0.1.0',runner:'0.1.0',execution_agent:'0.1.0'}};
+  const server=createControlPlane(metadata,tls,{
+    canaryMember:organizationId+'/'+principalId,platform,db:{} as never,
+    reserveAndEnqueue:async()=>{throw Error('must not enqueue');},
+    authenticate:async token=>{
+      if (token==='limited') throw new WorkbenchAccessError('QUOTA_EXCEEDED');
+      if (token==='busy') throw new WorkbenchProblem('QUOTA_EXCEEDED');
+      return {organizationId:token==='other-org'?randomUUID():organizationId,
+        principalId:token==='other-user'?randomUUID():principalId};
+    },
+  });
+  t.after(()=>server.close());
+  const url='/v1/handshakes';
+  const payload={component:'desktop',software_version:'0.1.0',supported_contract_versions:['0.1.0'],build_id:'upgrade-probe'};
+  await server.listen({host:'127.0.0.1',port:10097});
+  const call=(path:string,authorization:string,method='POST')=>new Promise<{
+    status:number|undefined; marker:unknown; limit:unknown; data:unknown;
+  }>((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',servername:'localhost',port:10097,path,method,ca:tls.cert,
+      headers:{authorization,'content-type':'application/json'}},res=>{
+      let text='';
+      res.setEncoding('utf8').on('data',chunk=>{text+=chunk;}).on('end',()=>{
+        resolve({status:res.statusCode,marker:res.headers['x-harniqo-canary'],
+          limit:res.headers['x-harniqo-limit-scope'],data:JSON.parse(text)});
+      });
+    });
+    req.on('error',reject).end(method==='POST'?JSON.stringify(payload):undefined);
+  });
+  for(const authorization of ['other-org','other-user']) {
+    assert.equal((await call(url,authorization)).status,403);
+  }
+  await t.test('only organization request admission marks a quota response as rate limited',async()=>{
+    for (const token of ['limited','busy']) {
+      const response=await call(url,token);
+      assert.equal(response.status,429);
+      assert.partialDeepStrictEqual(response.data,{code:'QUOTA_EXCEEDED'});
+      assert.equal(response.limit,token==='limited'?'organization-requests':undefined);
+    }
+  });
+  const handshake=await call(url,'member');
+  assert.equal(handshake.status,200);
+  assert.equal(handshake.marker,'restricted');
+  assert.deepEqual(handshake.data,platform);
+  const blocked=await call('/v1/organizations/'+organizationId+'/projects/'+randomUUID()+'/deployments','member');
+  assert.equal(blocked.status,503);
+  assert.equal((await call('/v1/auth/discovery','member','GET')).status,200);
 });

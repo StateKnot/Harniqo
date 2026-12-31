@@ -1,0 +1,33 @@
+{
+  "task": "M7-07",
+  "source": "5abeb9edc7a382a8c8242075081868257ae1ec8a",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[会话详情与任务中心](../../apps/desktop/README.md#脱敏诊断包与遥测)支持用户主动预览脱敏 JSON 和摘要，二次确认后保存到所选位置。主进程仅导出固定字段，绑定任务和版本，保存对话框前后复查授权。默认关闭使用统计和崩溃报告上传。",
+  "checks": [
+    "桌面类型检查、45 项诊断及工作台等回归、隐藏 Electron 交互和实际开发构建启动自检通过。",
+    "macOS arm64、Node 24.22.1、Electron 45.2.1。以合成运行快照和模拟文件选择器验证真实写盘、预览字节一致、私有字段排除、过期、跨项目、撤权与退出。首次测试的 MCP 回环回调失败，允许本机回环后全组通过。pnpm 自动检查尝试重装依赖且未执行成功，后续直接运行仓库已安装编译器。",
+    "隐藏窗口的任务数据与文件选择使用模拟接口。修正测试筛选条件，复现并修复诊断组件和重跑组件 React key 冲突。覆盖打开、取消、关闭、保存、切换任务及重跑回执。构建提示部分分块超过 500 kB。",
+    "开发构建在临时配置目录中启动，补齐自检中漏列的 dataset 和 experiment，核对真实 preload 接口与无用户激活拒绝生成。启动自检处于未连接状态，未替换安装版。"
+  ],
+  "private_report_sha256": {
+    "m707-types.log": "741b1eaf67b66d027adbd484bfebc6db01e17d18241ded7484d7f0975ba72697",
+    "m707-types-renderer.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-desktop.log.1797908611": "376bb8aef84070e703b5a416b038d6e550568173716d1008ca93f15a76bc7248",
+    "m707-desktop.log": "c73a30c60069ffcaa38e0ecebf82f548d341d9c3143890f037ccbca82b61c8c0",
+    "m707-regression.log": "dc38d9f2237a98f8f108c0a270470cf5a27ed739e42d6cc15dd7cbf0dc6fc445",
+    "m707-electron.log.1797908699": "7a689ab8060577f0965388af9e4fada95eaa54ffd8098045f3a79291fc2d4ba0",
+    "m707-electron.log.1797908750": "2ded15e50b90f9a7b72d2fbe5fc558b0dfdcbfa049cfc158f6665bc440b7394d",
+    "m707-electron.log.1797908783": "7a49d0b220b49a7b070f78b7b4796920f25f1b4b1748774b85f3cb3e9676cc67",
+    "m707-electron.log.1797908814": "67fb8dc625dfe38e865847770ab7adb668e5692f54630ba98d0ceeb2270870d9",
+    "m707-electron.log.1797908879": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-build.log": "696231f327da10cc1f3e68abaafcb16273e5dbe13f93ff1e276c2221a72b038a",
+    "m707-native.log.1797908833": "0e0b417fb102851b208630b72df29ba3615166972846077244a3ad04aa8ddb5c",
+    "m707-native.log": "71c99f5bc1cad2473762477dc7e752681c036cda7f0891fb407a31a2eba29e7e"
+  },
+  "remaining": [
+    "继续实现组织约束和项目保留设置、影响预览、输入/历史/原始轨迹/产物/报告/审计的导出、删除及保留作业、对象回收和备份边界。",
+    "待集中验收三端安装版、真实身份切换、撤权及本机保存、网络外传核查和发行包敏感信息扫描。11 局域网 SSH 超时，备用转发连接关闭，未更新服务器。"
+  ]
+}

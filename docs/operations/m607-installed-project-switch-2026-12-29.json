@@ -1,0 +1,117 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07",
+    "M6-01",
+    "M1-04",
+    "M1-01"
+  ],
+  "partial": [
+    "AC-03",
+    "D07"
+  ],
+  "previous": "m607-project-reselection-2026-12-29.json",
+  "mac_installed": {
+    "source": "88e69d649602154cfa2b408cfd13df20541f8d78",
+    "source_dirty": false,
+    "source_input_sha256": "f86a2a3ed67b6b5d6bf8307751fd2eddd7e2e7c2c2936ca0c8a64c305fe5e52d",
+    "installed_asar_sha256": "df4f7b04e6ed2e9c65a448efa89999e10e8832247d6c9ec28754128deee44f74",
+    "scope": "Mac arm64，本地签名内部安装副本。外部 OIDC 站点、PostgreSQL 17.11 和控制面均为本机临时实例。使用隔离的 Chrome 浏览器完成登录授权，桌面端核对 HTTP 发现和 HTTPS 工作台，验收后在客户端退出。未改动常用站点或安装。",
+    "command": "bash deploy/identity/qualify-session.sh --installed-dataset <installed-executable>",
+    "precondition": "同一测试项目发布内置 20 项任务集的项目可见版 v1 与保密版 v2，重新从桌面打开 v1。核对界面版本、读取请求、数据库版本链及两次发布。",
+    "change": "临时站点在收到读取原项目实验列表的请求时，以同一数据库事务撤销该账号的原项目授权并授予另一项目只读权。原有服务端路由正常处理读取请求，未替换响应。核对来自两个项目的读取顺序与 HTTP 状态。",
+    "result": "原请求 403，原任务集版本和实验编辑器清空。点击“刷新并选择工作台项目”，原项目不可见，剩余项目未被自动选中。明确选择后显示只读，没有个人部署和编辑输入框。重新读取实验列表返回 200，界面为空且没有原版本标识。",
+    "receipt": {
+      "phase": "dataset",
+      "revision": "88e69d649602154cfa2b408cfd13df20541f8d78",
+      "posts": 0,
+      "lookups": 0,
+      "commands": 0,
+      "runs": 0,
+      "events": 0,
+      "jobs": 0,
+      "holds": 0,
+      "publications": 2,
+      "experiments": 0,
+      "reopened": 1,
+      "latest": 2,
+      "reads": [
+        [
+          "previous",
+          403
+        ],
+        [
+          "remaining",
+          200
+        ]
+      ]
+    },
+    "tests": "主进程与测试类型检查、245 项桌面回归通过。",
+    "cleanup": "前后运行的 Docker 容器集合一致。保留私有日志、签名与构建信息后删除专用安装副本及构建目录。",
+    "private_evidence_sha256": {
+      "site": "2ef8e767998be3c8b948c6e2aa42a785feabf049ec94324ad74ba94a2fcb1d56",
+      "build_info": "01d56e79a1e1cb5cceaf7be9d3b857eaa0407d7f468ebb97d38f9ba223a774b5",
+      "desktop_tests": "47ecc98b7771130ef9a0790424ecd5dada43f6db5e462b727436ee3b3676960c"
+    }
+  },
+  "native_builds": {
+    "head": "ff2db7a12f170cc73902740504729067bd2e8469",
+    "merge": "ec322804cd0e834f197feca2d9dcc19557370bbd",
+    "tree": "fa904f00fa5f2d1c46dc47855851c0b086fc413a",
+    "source_input_sha256": "8269487dc4c2f29e11fac34760ba37a2c682f9eae6c15ac0b79536627c67c7fb",
+    "run": "https://github.com/StateKnot/Harniqo/actions/runs/52534116596",
+    "jobs": [
+      {
+        "job": 162534846097,
+        "runner": "windows-2025 / x64 (unsigned internal build)",
+        "arch": "x64",
+        "archive_sha256": "11f49de6ec0b4497ca86ccea384f2b35f88129681dc64d2a91c743e460c6dd4e",
+        "packaged_launch": true,
+        "installation": null
+      },
+      {
+        "job": 162534846743,
+        "runner": "ubuntu-24.04 / x64 (unsigned internal build)",
+        "arch": "x64",
+        "archive_sha256": "26c865883b183c77537441130b3816bf55e6f1945f1a90237968bc331e6dd204",
+        "packaged_launch": true,
+        "installation": "ubuntu-24.04-amd64-dpkg-xvfb",
+        "standalone_login": [
+          "http",
+          "https"
+        ],
+        "external_dataset_reopened": true,
+        "installed_asar_sha256": "3fc823eff7619b102e98632a20106c1c50c5d875152593ff5c5fc3e8e8ae2a38"
+      },
+      {
+        "job": 162534846778,
+        "runner": "macos-15-intel / x64 (unsigned internal build)",
+        "arch": "x64",
+        "archive_sha256": "a63c2bd2b79989dfacb9a97b772c1624481aabe8782004479b60dec1826f1734",
+        "packaged_launch": true,
+        "installation": "macos-x64-user-bundle-install",
+        "os": "15.8.3",
+        "installed_asar_sha256": "59b99815474402045a74edf0966031fe167047c39f304a5d37a97dbe8f80feff"
+      },
+      {
+        "job": 162534846849,
+        "runner": "macos-26 / arm64 (unsigned internal build)",
+        "arch": "arm64",
+        "archive_sha256": "c56ca682c5fdd8d5c7dfe8bdcf2e5f9d543a0e2c8c404f469c2523d030cd5682",
+        "packaged_launch": true,
+        "installation": "macos-arm64-user-bundle-install",
+        "os": "26.7.3",
+        "installed_asar_sha256": "9b3255344e494845e89f56812c60f8f2c4f4d78f7a968e4864d6f0aa1d425917"
+      }
+    ],
+    "scope": "受控界面修复版的四平台原生构建。GitHub 合并提交与分支头的源码树一致，四项构建输入一致。核对任务日志中的归档摘要与安装回执，未独立下载全部归档。此运行早于上述安装版撤权用例扩展。Windows Server 仅验证打包和启动。"
+  },
+  "remaining": [
+    "本次授权变化发生在实验列表请求。原生保存面板打开期间撤权并切换项目的组合用例仍需在指定服务器复验。",
+    "指定服务器临时站点与评分资源的回收待恢复连接确认。",
+    "Windows 11 实装、三端正式签名及完整端到端、M6-07 完整权限矩阵和实际到期清理。",
+    "实际模型与生效参数独立证明、正式候选准入、M6-08 的 180 项自然基线和单列可靠性实验。"
+  ],
+  "model_requests": 0,
+  "baseline_credit": 0
+}

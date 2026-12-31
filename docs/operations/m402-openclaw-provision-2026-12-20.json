@@ -1,0 +1,23 @@
+{
+  "task": "M4-02",
+  "source": "5295f78af44d5ba1d201e708c351175028e8c82c",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "新增专用部署准备与发布命令。禁外网的临时容器执行原生设备握手，宿主连接器留存独立私钥，按普通或审批配置核对最小权限。执行容器固定镜像、设备、工作区、挂载、网络与模型配置，Worker 通过双向 TLS 比对绑定后才注册。修复 Hermes 精简工作区因共享事件校验依赖缺失而无法启动的问题。",
+  "checks": [
+    "本机 macOS arm64、Node 24.22.1 类型检查、35 项定向回归与 Hermes 工作区源码包入口检查通过。Docker 与原生 Gateway 由受控替身提供，未调用模型。",
+    "覆盖普通与审批配置、启动暂未就绪、管理员权限拒绝、错误项目、错误设备与网络、重复发布、未就绪拒绝发布。实际使用本机回环 mTLS、临时证书、专用 SQLite 账本和 Worker 注册目录。首次握手因消息分隔符错误而超时，修复后两种配置均通过。",
+    "源码包入口首次加载因缺少完整校验库而失败。改用原始 HermesLogRecord 的 Ajv2020 独立生成代码，按需加载 OpenClaw。生成结果一致性与边界对照通过，从提交归档提取后核对 Hermes 入口，不启动 VM。"
+  ],
+  "private_report_sha256": {
+    "m402-provision-a.log": "68ea607afb827755a231394f3d0f6598efb5c03b50c0908d64bd522351a27b14",
+    "m402-pair-guest.log": "890a21e125312285f2dfcfe9a3628e08df8e027e03f2642548963ad3f5e85609",
+    "m402-pair-guest-b.log": "71b8bc4f92573b77aaad7e90dace7fbbef974573c68a51c1cb3c3fdbcda4975d",
+    "m402-pair-types.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m402-pair-all.log": "e440659b73a303c2205c3f432d3e1f8393acefa8f0fecffde6734f9823908199"
+  },
+  "remaining": [
+    "按 deploy/workbench/openclaw.md 在指定 Linux amd64 主机核对真实固定镜像、离线配对状态持久化、宿主机再连接、项目隔离、设备权限、拒绝错误授权与真实进程停止证明。旧手工容器缺少绑定标签，升级前需排空迁移。",
+    "集中验收时用安装版、真实 Gateway 与模型验证连续指令、事件与回执恢复、取消、文件审批、用量及 M4-07 兼容矩阵。M4-05/06 负责通用配置与部署生命周期，M3-02 负责跨类型传递。"
+  ]
+}

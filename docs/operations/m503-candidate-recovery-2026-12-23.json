@@ -1,0 +1,36 @@
+{
+  "task": "M5-03",
+  "related": [
+    "M5-06"
+  ],
+  "source": "97241390dd5141dc40fc1d7eba2899c9c8c11a2b",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "展开单候选后遇到记录失效、旧事件清理和重新连接",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64，Node 24.22.1，Electron 45.2.1。隔离的真实渲染窗口，桌面接口受控，两个候选。未连接实际部署或模型。",
+  "regression": [
+    "展开候选后重连，若其运行详情已不可查，返回按钮随详情一同消失，其他候选被隐藏。现由对比页提供返回入口。",
+    "查看较早的事件时，服务端清理范围前移而运行版本未变，界面仍呈现旧页。现依据已确认的清理范围显示可读事件，保留最终回复。"
+  ],
+  "checked": [
+    "旧页读取途中，当前候选记录不可查。清除该候选详情，返回并排结果核对另一候选仍可见。延迟释放旧页请求再重试，确认未恢复旧事件。",
+    "仅翻页返回记录不存在时清除该候选详情与产物操作。项目权限撤销后整份对比退出。",
+    "从旧事件返回最新页再切回旧页。服务端清理至序号 4 后重连，确认过期提示、旧事件消失、完整回复保留。",
+    "渲染器类型检查和 Electron 窗口回归通过。构建工具提示测试包分块体积超过 500 kB。"
+  ],
+  "reproduce": [
+    "cd apps/desktop",
+    "node_modules/.bin/tsc -p tsconfig.renderer.json",
+    "node scripts/test-configuration-editor.mjs"
+  ],
+  "private_log_sha256": {
+    "m503-expand-red": "b21f5bf52794060d6af940098f76e294da5fd2c95523d55f221b1cd36fa059a4",
+    "m503-trace-red": "7cc3ae1a827a5d2aa66a436f0332e18939667531e23b2f38c29c209efcd1dfbc",
+    "m503-trace-green": "2570b8d6a1601577ade1dd90f308896a3c8eb899b2fc71b06ddd1cc09b10179f"
+  },
+  "remaining": [
+    "M5-03 与 M5-06 仍需指定环境、三端安装版和至少三个正式 Harness 进行真实对比，含 AC-17 单候选失败与取消、重新连接、费用、选择和重跑。"
+  ]
+}

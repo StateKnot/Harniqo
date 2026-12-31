@@ -1,0 +1,26 @@
+{
+  "task": "M6-03",
+  "source": "ecff998db4fdb9f4aa438b17ae35a78934b25e0f",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "桌面实验作者可按原计划分页查看每项试验、首次及重试的模型和环境用量。整份实验只累计当前有效账单，单列更正前金额、预算占用、待结预留、分币种估算和缺失用量，超过上限时提示。",
+  "checks": [
+    "macOS arm64、Node 24.22.1，控制面和桌面类型检查、471 个契约样例、46 项工作台测试、Electron 模拟界面的零值与未知、更正及翻页检查通过。",
+    "临时 PostgreSQL 17.11、HTTPS、受控 Runner。180 项计划核对跨页汇总、未定价和跨项目及非作者拒绝。另用两次尝试的受控账单核对待结预留、漏项拒绝、完整账单更正、超上限与幂等回放。",
+    "整套接口测试两次超出 60 秒，启用慢查询记录后同一限时下通过，耗时约 53 秒。未见带 experiment_usage 名称且超过 50 毫秒的记录，超时原因未确定。无付费模型或真实 VM。"
+  ],
+  "private_report_sha256": {
+    "m603-usage-contract.json": "b4a9e72d9c5e02daae93a016fdb39d31efb493dfcf6f86b05d2d611e45867d99",
+    "m603-usage-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m603-usage-desktop.log": "c781445113cee140c09c514b548fd9b65c0bdbf2a861f48b3a36dfd05055a78e",
+    "m603-usage-unit.log": "4ffa6dc539bf1a5e4dd47fc072f03f08c5d1cb91611e1fb653d44d3d32cb9494",
+    "m603-usage-ui.log": "f34c058cabe526661d4492132548aba2577f4b7628f527a8faf9a091d7414662",
+    "m201-supervisor-http/route-m603-usage.json": "f66ce69eb21d524a6bb9f941e62b536aba6f7a68891b178c6866241bf227660c",
+    "m201-supervisor-http/route-m603-usage-b.json": "1b98a63fc7c9f111a0269c4f82aedfd7f56b00389e71095943a87901d95d0e8b",
+    "m201-supervisor-http/route-m603-usage-duration.json": "88378cf007e7cd0a1d1d671c97ee390c23a4a70e3ef9873ad226c0d4b2d3f2d2"
+  },
+  "remaining": [
+    "独立评分费用与 M6-05 评分尝试联动，存储归因和完整报告与 M6-06 联动。",
+    "集中验收核对真实账单与估价、180 项执行及断点恢复、安装版和集成回归稳定性。"
+  ]
+}

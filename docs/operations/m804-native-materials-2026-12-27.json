@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "cases": [
+    "AC-26"
+  ],
+  "source": "8cd07d2c03fe94e936fd92312d2a645aaa4367a8",
+  "qualification_passed": false,
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, pnpm 11.5.2, Electron 45.2.1",
+  "task": "M8-04",
+  "parent_status": "IN_PROGRESS",
+  "pins": "m804-native-archives-2026-12-26.json",
+  "before": [
+    "The installed material verifier and channel read-back accepted changed native notices.",
+    "The update CLI signed a test feed despite a substituted Chromium notice on both darwin and win32 fixtures."
+  ],
+  "checks": [
+    "33 targeted tests passed across distribution, installed receipts, macOS and Windows release scripts, signing, updater and read-back. Missing, changed and wrong-target materials are rejected. Failed validation produces no signed manifest.",
+    "Node macos-release.mjs --check built a clean ad hoc app with temporary preview policy. Expanded PKG and verified application archive plus four materials. No upload or installation.",
+    "CycloneDX 1.6 validated against three cached schemas verified against the previous evidence. Native notice digests match this host distribution and prior arm64 archive. Ubuntu Python and shell syntax checked."
+  ],
+  "package": {
+    "asarHash": "19d2203afe9b3d6bb6bc08283a2ac26fb3d952e399a2b89abb1c5d4ee2a79c8d",
+    "sourceInputHash": "bde13ea6e2de8c1560e5ce985c77f3dda46e4a89c2af08ada3b5a1e49b99661b",
+    "sbomSha256": "5ff067bcb0e56f088ff883e358ec535598d754ae860faed178c1e0d7668594cb",
+    "noticeSha256": "5c1ad26d8e552dc0e3cd308e29b61c166b1a41e54e9d9dbd39cc604456eeebc2",
+    "cpu": "arm64",
+    "checkOnly": true,
+    "notarized": false
+  },
+  "components": 12,
+  "native": {
+    "harniqo:target": "darwin-arm64",
+    "harniqo:license-sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+    "harniqo:chromium-notice-sha256": "214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741"
+  },
+  "remaining": [
+    "New MSIX and deb unpacking and native installations on four targets, production signing and release channel not verified.",
+    "Bundled native library provenance, redistribution terms, offline images, access and egress isolation require additional evidence."
+  ],
+  "private_log_sha256": {
+    "m804-shell-red": "33d080db0ec4143bc0021a7347113d3fa34aae057e5d2f187a935d073f8e0894",
+    "m804-signing-red": "7cc47d4e93ffe7a96ca15a176951fee33d44d1e6cfbde79506d24298ec9d039e",
+    "m804-final-materials": "0053303bddf71f940da351ee6966aa363e5edb6f1743be5546587d9f5aaee421",
+    "m804-pkg-materials": "3e726b80ac1f104f143dcb7a58458447d701b300eda5acbfb1f8f1d8c6695beb",
+    "m804-bound-schema": "cf36fb311224ce3d5d5625ae8940b94433ac9218698d975e0f817200955ed5e9"
+  }
+}

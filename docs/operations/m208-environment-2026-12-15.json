@@ -1,0 +1,22 @@
+{
+  "task": "M2-08",
+  "source": "9d08dd45297d2a8f178b11c5760cef152f2dd9c9",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "工作台「本次用量」按执行尝试显示工作区分配、释放、占用毫秒数和配置额度，取消等待停止证明时保留占用。缺失起点或时钟回拨保留未知时长。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、mTLS 受控原生端回归通过，覆盖正常与取消、迟到计数及授权。",
+    "首次回归新增字段未注册响应契约，返回 500。补齐 Schema 与 OpenAPI 后，243 组契约、控制面和桌面类型、5 项桌面用量测试及隐藏 Electron 受控渲染回归通过。"
+  ],
+  "private_report_sha256": {
+    "m201-supervisor-http/route-env-usage.json": "4ab0b4fc2e215710716afed47c599db938634f421c972581e0405cf496fbd8ea",
+    "m201-supervisor-http/route-env-usage-contract.json": "594ad5e66e5016693227d81f19271cae2ec8f76019bf1445ab07bfdab16d441d",
+    "m208-environment-contracts.json": "cdba16951b6d8ddd91be1b7bbc0e112b2767fed4c6287802149f152892b1e7fa",
+    "m208-desktop-usage.log": "1d609dd79513780ba9d035cab2e7eb9eb50388faa36f23f41d45cfcd8849d199",
+    "m208-renderer.log": "c1c4eb0f4489d65b4bc6a112026fb9153001a05ae7b26da234898b7c5aad8cd1"
+  },
+  "remaining": [
+    "该口径仅计独占时间，未测量实际 CPU 和云资源账单。价格、结算及强制限额仍待交付。",
+    "指定环境迁移、真实 VM、安装版及故障验收集中执行。"
+  ]
+}

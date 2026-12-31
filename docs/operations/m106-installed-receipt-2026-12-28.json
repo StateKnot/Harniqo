@@ -1,0 +1,48 @@
+{
+  "task": "M1-06",
+  "related": [
+    "M2-06",
+    "AC-04"
+  ],
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "source": "ea5225fda75e14e6f06fa6b524ed91a92e42b05d",
+  "environment": "macOS 26.6.2 (25G83) arm64，Node 24.22.1，临时用户目录安装，ad-hoc-local。回环 HTTP 发现，临时外部 OIDC 与工作台 HTTPS，独立 PostgreSQL。",
+  "sourceInputHash": "6e1f1c4dd3b3d8a73b6d283e43cf9fbc34786e30dd877d2b07ae5d9dcafdb278",
+  "installedAsarSha256": "be1cd70f33b5a33b483a617ba86d925b13bd0b6f1586ebfbb84d5c1525254092",
+  "method": "deploy/identity/qualify-session.sh --installed-receipt。两次启动同一安装版，复用临时客户端目录。首次浏览器登录后在工作台点击提交，事务已提交，在发送 202 前主动断开响应。界面显示受理未确认。退出后重新登录，点击查询上次提交，按原键取得同一个 Run，界面恢复原文与 accepted。核对安装文件摘要不变，移除临时安装。",
+  "cumulative": [
+    {
+      "phase": "submit",
+      "posts": 1,
+      "lookups": 0,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    },
+    {
+      "phase": "recover",
+      "posts": 1,
+      "lookups": 1,
+      "commands": 1,
+      "runs": 1,
+      "events": 1,
+      "jobs": 1,
+      "holds": 1
+    }
+  ],
+  "regression": "桌面主进程及测试类型检查、12 项冒烟边界测试通过。原 --external 回归通过，撤权后活动流在 1514 ms 内关闭，外部撤销、过期与登出检查通过。",
+  "limits": [
+    "本例只验证到事务受理。测试场景用 Node 校验临时 CA，仅允许固定回环业务地址。未改变系统信任或日用客户端。未启动 Worker 或调用模型。",
+    "指定环境常规网络栈、跨平台版本窗口、重复投递的执行效果分别核对。"
+  ],
+  "private_sha256": {
+    "guard": "105f398647c3e049264116a27fec9f4bcc3756c9ba1bd65cd7ecbf6615f33494",
+    "build": "07e83ca812880d4bc42d59662e76f931a057f98dd2db592f2b33b11aeb76dbb6",
+    "site": "e723c5c121f3a878a7df74fbba29d6bf74dd10cade8b829cb7a96cc6641d6576",
+    "install": "1eb62d687e9e4571e66af83987e11749d19604262803b2e1415d7cd7bc3f45dd",
+    "external": "67e3c4164b48815041761d424301d4861c3c80dc31461f5d10eadb7416fb32c7"
+  }
+}

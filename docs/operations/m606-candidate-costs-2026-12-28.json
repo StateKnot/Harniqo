@@ -1,0 +1,103 @@
+{
+  "date_utc": "2026-12-28",
+  "task": "M6-06",
+  "related_tasks": [
+    "M6-07",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-21",
+    "AC-22"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "5c9c366aa695950367df0113d33a3f9b1d3b5166",
+  "scope": "从终态报告按候选核对执行、重试、评分和预留，再定位该候选的所有计划试验。按需复用对账导出的整份账单核对，屏幕只接收候选汇总。",
+  "environment": "macOS arm64，Node 24.22.1，隔离 Electron 渲染器与受控 IPC。另用独立桌面业务进程访问本机 HTTPS 控制面、临时 PostgreSQL 17.11 和 Harbor 0.30.0。测试数据库已停止。",
+  "before": [
+    "桌面主进程拒绝候选费用请求，返回 invalid_workbench_input。渲染器用例因缺少核对按钮失败。",
+    "首轮类型检查发现界面断言可能返回 undefined，修正缺行时的布尔判断。"
+  ],
+  "checks": [
+    "桌面主进程、渲染器及测试代码通过类型和编译检查。工作台 63 项通过。拒绝过期报告、被撤销的读取权、错误的项目和清单、跨页汇总不一致、已核对总量与各明细之和不符，以及最终复查时首批结算单身份改变。对账导出同样拒绝变化的首批明细。",
+    "Electron 受控渲染通过。打开报告不拉取整套账单。核对失败隐藏候选费用，刷新报告清除上次核对。能查看已结算中的重试、评分和未定价账单，并跳转到指定候选的试验。",
+    "check-scale.test.mjs 6 项通过。合成账单含 180 个试验。末页第二个候选的评分待结，第三个候选的评分包含 12 位小数更正，各候选已结算金额分别为 3、2.97、3.000000000001 USD，第二个另有预留 1 USD。首次加重试的工作台样例中执行 0.14（其中重试 0.12），评分 0.03，累计 0.17 USD。",
+    "启用 HARNIQO_TEST_DESKTOP_RECOVERY 的 workbench-monitor.test.ts 与 workbench-routes.integration.ts 两项通过。受控取消实验经过数据库、HTTPS 和独立桌面业务进程，按冻结顺序核对六页账单及导出。"
+  ],
+  "observed": [
+    {
+      "scope": "Harbor terminal recovery",
+      "nativeAttempts": 1,
+      "reissued": 0,
+      "receipt": "confirmed"
+    },
+    {
+      "scope": "M6-02 desktop matrix",
+      "purpose": "exploratory",
+      "positions": 180,
+      "eligible": 120,
+      "uniqueTrials": 180,
+      "incompatible": 60,
+      "reportMatches": true
+    },
+    {
+      "scope": "M6-06 cancelled trial usage",
+      "allocationMatched": true,
+      "modelRecords": 0
+    },
+    {
+      "scope": "M6-06 candidate costs",
+      "candidates": 3,
+      "admitted": [
+        1,
+        0,
+        0
+      ],
+      "unpriced": [
+        1,
+        0,
+        0
+      ],
+      "settled": [
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "scope": "M6-06 desktop experiment",
+      "planned": 180,
+      "valid": 0,
+      "cancelled": 120,
+      "incompatible": 60,
+      "ledgerPages": 6,
+      "bills": 180,
+      "traceEvents": 4
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "private_log_sha256": {
+    "red-main.log": "df00d503c519c98fa9be60947fa8649ceb7843fc8c046ae572f98937af52c1b6",
+    "red-ui.log": "c3322e3f5ea8b44c6ff8042f6a346c98f48edb73f9d7c1834d8ab82a5480df27",
+    "types.log": "85cd6d5804f00998bfd28eda098d7eb7799593844ebefd8967f87b6f1276ccb8",
+    "types-green.log": "35dcce76098f8094ff5b1a2d7da0b15ae8a678fa9caba5019431a708208c23e3",
+    "receipt-compile.log": "7c375fc6f393ddf0f74b2b59f71512175de76ecdd69ffac0227e25298a34cba5",
+    "scale.log": "ea0045aa31fd81e270029f9eac7442a8d94e233c9550def3495ef9f28d23d11c",
+    "workbench-green.log": "50a13e82e08a09fff61f48a52e85e6a95797d8abefae45566e486ab3f685cbd8",
+    "ui-final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "https.log": "05a5c49e5c75582224ee89a984c9e6ad27ce1891437e028f26ca49dd2b432c85"
+  },
+  "limits": [
+    "每页单独采样，复查整份汇总和首批明细，未取得跨页统一事务快照。存储按项目结算。",
+    "受控取消实验没有调用模型。未更新用户安装包。指定服务器两条 SSH 路径超时，M6-04 原探索实验评分、结算和回收待复核，未重发。M6-08 仍需正式候选、真实基线与独立故障实验。"
+  ]
+}

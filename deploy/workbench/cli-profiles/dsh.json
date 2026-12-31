@@ -1,0 +1,10 @@
+{
+  "id": "dsh",
+  "argv": [
+    "dsh",
+    "--profile",
+    "headless",
+    "$prompt"
+  ],
+  "stdin": false
+}

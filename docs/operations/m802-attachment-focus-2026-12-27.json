@@ -1,0 +1,23 @@
+{
+  "task": "M8-02",
+  "parent_status": "TODO",
+  "case": "D09",
+  "phase": "consolidated_acceptance",
+  "source": "4d078443a50a7e6920030a7bbf7e61ec45dc7cea",
+  "environment": "macOS 26.6.2 arm64, Electron 45.2.1, Node 24.22.1",
+  "reproduced": "picker did not return focus",
+  "regression": [
+    "Hidden Electron window with controlled file responses. Each remove action identifies its attachment.",
+    "Focus returns after selection and failed removal. Successful removal moves focus to the next file or back to Add.",
+    "A delayed picker response preserves focus in the command text area.",
+    "Main, renderer and test TypeScript checks passed using the installed compiler directly. The pnpm wrapper requested dependency reinstallation, which was not performed.",
+    "Temporary unsigned packaged app launched with an isolated profile. Offline rendering and isolation passed."
+  ],
+  "remaining": "Real file dialogs, keyboard and screen reader checks in each installed native target, plus all other D09 and M8-02 conditions.",
+  "asar_sha256": "9b59341de59f566dac6083e1c7f2a1f09bc60f4cf35e045f0df95b3b4630aa1c",
+  "receipt_sha256": {
+    "red.log": "162ffadf9d534354c6bbf29101de33e1fdbc695d6f1513182f1d911e7ee5751a",
+    "final.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "apple-smoke.json": "bfc4e80261d1cb5ee7f0595efd3b5266cd39950c37746cf89d4d3183daca477e"
+  }
+}

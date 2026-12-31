@@ -1,0 +1,31 @@
+{
+  "task": "M6-02 / M6-07",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "0880a40e70a650ec98f0280311a337666e1a3c38",
+  "parent_status": {
+    "M6-02": "IMPLEMENTED",
+    "M6-07": "IMPLEMENTED"
+  },
+  "coverage": [
+    "AC-19"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, local HTTPS/JWT and controlled execution.",
+  "regression": "GitHub Actions 52036342380 on 2489854f failed the fixed-rerun contract. A blocked or consumed preview returned experiment_changed instead of invalid_workbench_input.",
+  "checks": [
+    "Reproduced locally and kept the existing integration expectation. Only an observed candidate change now marks an expired review. Blocked and consumed confirmations remain invalid.",
+    "61/61 desktop workbench tests and both HTTPS routes and monitor tests passed. No save after capability drift. The two requests for a lost receipt shared a key and body. The parent stayed unchanged and the two plans had 360 distinct trial identities. No rerun was started.",
+    "TypeScript and source inventory passed. Distribution approval remains false."
+  ],
+  "limits": [
+    "真实固定版本重跑及成本核对待验。"
+  ],
+  "private_log_sha256": {
+    "m607-confirm-regression-red.log": "4c8eb375e1b76bceb5f75d3b00af66192ec12331316664eb24ca5a3dc00d8e54",
+    "m607-confirm-regression-fixed.log": "66aadf4af40b3cdabc84366bd07ce54c2128af071d24f4a2fad8702845b30aa0",
+    "m607-confirm-workbench.log": "0f6a9f66ac3f8f1296f5978dc3e55fe1e88c12017b9b22d5caae1a9135bbf586",
+    "m607-confirm-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m607-confirm-routes-fixed.log": "164a16ae7db2acdc553a90953de563bee0fd6fcc1d26d972bc9b466d375a7ebf",
+    "m607-confirm-source.log": "61f5dfbe9eca04c048dd71244e23471bd6c9b8aa49dd9bac5836fcaebc9275ac"
+  }
+}

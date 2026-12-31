@@ -1,0 +1,33 @@
+{
+  "task": "M1-03 / M8-02",
+  "phase": "集中验收",
+  "date": "2026-12-27",
+  "source": "9f374f550589055a1438a447d9b007f90702d221",
+  "parent_status": {
+    "M1-03": "IMPLEMENTED",
+    "M8-02": "TODO"
+  },
+  "coverage": [
+    "D01"
+  ],
+  "environment": "macOS arm64, Node 24.22.1, isolated Electron window with controlled IPC and independent local OIDC callback tests.",
+  "regression": "A delayed success after clicking cancel could open a workspace before the sign-out response. Receiving the sign-out result first allowed a new login to start while the old request was pending.",
+  "checks": [
+    "Both response orders kept the environment locked until settlement. The cancelled account did not trigger a deployment read. A failed cancellation could be retried. Failed local cleanup was surfaced.",
+    "The Electron workflow continued through login, environment switching and logout. 16 session, environment and OIDC cases passed, including callback reuse and credential rotation. TypeScript and source inventory passed."
+  ],
+  "limits": [
+    "三端安装版、实际浏览器和系统凭据库待验。",
+    "Vite reported the existing test bundle size warning. No distribution approval."
+  ],
+  "private_log_sha256": {
+    "m802-cancel-order-red.log": "f9de62e11a339d91689dd40c4faef0239cd18a8781c89b02063ccc68eea25607",
+    "m802-cancel-order-red-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-cancel-order-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-cancel-order-fixed.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-cancel-retry-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m802-cancel-retry.log": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "m802-cancel-session.log": "b9ebfea4d6d9d56f758acf6ebb83c8ebd0e829efb61179e3b016bcd2e7dd7b90",
+    "m802-cancel-source.log": "a94233818f9312c756e6d75449940de4428e8b36fb8a5e24ff0ec55443e24b3b"
+  }
+}

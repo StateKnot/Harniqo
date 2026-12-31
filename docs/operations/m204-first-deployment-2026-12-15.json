@@ -1,0 +1,42 @@
+{
+  "task": "M2-04",
+  "code_commit": "18600598f24173e31778349d7837cd6619377e8c",
+  "status": "IN_PROGRESS",
+  "scope": "Empty project and first member flow implemented. A maintainer can create a Hermes deployment, publish an operator-approved configuration and explicitly allocate a personal Session for a submit-capable project member. No Session required to bootstrap. An unconfirmed runtime remains ineligible for submission.",
+  "environment": "macOS arm64, Node 24.22.1, local disposable PostgreSQL 17.11 and an isolated Electron renderer. No installed package, live provider or designated host deployment.",
+  "checks": [
+    {
+      "private_log": "m201-supervisor-http/route-first-bootstrap-bound.json",
+      "sha256": "c9fb3249bf344ae7f430336f88eb5995a461f58a134fc63e4f12fef4c1f65d22",
+      "scope": "Disposable PostgreSQL 17.11 and loopback HTTPS. Real project-only seed replay, permission grant, project option, provisioner registration, empty directory, creation, draft, publication, first member, binding and readiness gating. Includes concurrent replay, wrong revision, read-only member, lost management rights and option withdrawal/restoration."
+    },
+    {
+      "private_log": "m204-first-contracts.json",
+      "sha256": "d1920b2083926a71ae19eaef1f97794fda0cc35675cdc905f7d058f13fa226ae",
+      "scope": "Schema and OpenAPI validation, 223 fixtures and 15 lifecycle transitions."
+    },
+    {
+      "scope": "TypeScript control plane and desktop main, renderer, tests.",
+      "result": "passed"
+    },
+    {
+      "scope": "Desktop project deployment tests. Includes trust of created identity, malformed name, explicit new access and stale context.",
+      "passed": 7
+    },
+    {
+      "scope": "Offline Electron hidden-window renderer regression. Simulated service and desktop bridge, real React components. Create from empty, same-key retry on response loss, edit and publish, explicitly grant the selected member, display the new preparation. Existing cleanup and retry cases also passed.",
+      "result": "passed",
+      "firstGrant": true
+    }
+  ],
+  "development_corrections": [
+    "Corrected template import table alias and identity subject ambiguity exposed by the database regression.",
+    "Checked absence of the optional previous-session flag for the first personal Session."
+  ],
+  "remaining_implementation": [
+    "Managed VM provisioning and retirement in M2-02/04."
+  ],
+  "consolidated_acceptance": [
+    "On the designated host, create from a genuinely empty project, authorize a member, provision the real runtime and submit and resume from installed clients. Verify failure, cleanup, draining, revocation and account boundaries."
+  ]
+}

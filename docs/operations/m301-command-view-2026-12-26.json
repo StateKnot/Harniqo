@@ -1,0 +1,68 @@
+{
+  "task": "M3-01",
+  "related_tasks": [
+    "M1-07",
+    "M3-02"
+  ],
+  "cases": [
+    "AC-05",
+    "AC-06",
+    "AC-09"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "date": "2026-12-26",
+  "source": "7d85ad717e5c77a51a50996a661d3809df66b196",
+  "environment": "macOS arm64, Node 24.22.1, Electron 45.2.1. Isolated hidden renderer with synthetic IPC for account, project, deployment and turns.",
+  "before": [
+    "The command button ended at y=3274 in an 800 by 568 viewport after login. The deployment and input ended at 2073 and 3097.",
+    "Submission left the response outside the reading view. The first focus fix positioned the text area under the sticky navigation.",
+    "The compact view initially placed the submit button below the minimum window. The follow-up label could promise native resume for a version with unknown support."
+  ],
+  "after": [
+    "The 800 by 568 renderer checked visible project, deployment, prompt and send controls. The send action remained visible while typing. Shortcuts focused their named destinations.",
+    "Two distinct command IDs used the same selected deployment and session. The accepted run and reply became visible. Continue returned to the input without submitting. Unknown resume support offered only a return to input.",
+    "The minimum and default viewport checks added capture pauses to the same renderer scenario. Five TypeScript projects passed. The existing Vite warning about chunk size remains."
+  ],
+  "captures": [
+    {
+      "viewport": [
+        640,
+        488
+      ],
+      "button_bottom_css_px": 448.29,
+      "log_sha256": "5d6dc00e3b33f2e65c2e1de2a982f3dbfe432ddcf1428b3cd6450338751847f5",
+      "image_sha256": {
+        "home": "10e7004b67c3cecb05018878f4821a4a0a74e57038560c2055eff44e00a5efd6",
+        "reply": "3640d5588492f4ce6d52127adec15b11f7ab3d44cb1976a0ab7ad3c86a9a5c3a",
+        "resume": "db887a57e4ce6cb65809d6054baf1f2136a76f61629ad290ecd4c86422930150"
+      }
+    },
+    {
+      "viewport": [
+        1100,
+        728
+      ],
+      "button_bottom_css_px": 495.38,
+      "log_sha256": "48505fcb4bad361386056cdb074fb08a568473b5821a4532eb2064f8f1fd48fc",
+      "image_sha256": {
+        "home": "56987f67138c6ea23c8ca45987abe5867ffbd3c07364e2499fd2d7dc4c35c025",
+        "reply": "b31bc20fa6512143cdeb9c7dfa03818ee31faba685af89aa55f32afbb1fa5f63",
+        "resume": "3f6371db0bae3d32897e322aa287106f4fde0f74fb5bb1d2799c40f83bfdf8a0"
+      }
+    }
+  ],
+  "logs": {
+    "view-red": "6f2cb21c518e6d6abc6bf976b909b3f4983ad80a615ad00f3269e9b3770e128b",
+    "send-red": "6e12abe4b1fa5f3abab40ff4966fcf693beff011832a3f3ee3752bb4e861f2ea",
+    "send": "57c30d0f474c9a05c8fda14adbca65b645411bf4a4c6211db8fb7be038efbece",
+    "min-red": "acbea74f6f0cb14343d9925fee050617518e16c601c9c536ede67aa644b2a9d7",
+    "resume-red": "671944ff6bc2098b8473d1a9b281692c80880ecf89654a25bbf821e5e54bd7ef",
+    "view-final": "51d1f5f0594bba4f9f145ebbe7ef6b1f7a07cc1ca141b0d2e0acfc4d545310a6"
+  },
+  "remaining": [
+    "No real identity or Harness calls in this renderer check. Verify installed builds, native resume, concurrent sessions, event replay and large logs on the designated environments.",
+    "Keyboard focus assertions do not establish screen-reader or complete keyboard-only acceptance."
+  ]
+}

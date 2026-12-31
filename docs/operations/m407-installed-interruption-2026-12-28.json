@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "cases": [
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "06cd373858c139abcb36c8ad63653467d851ffec",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "desktop_source": "75a2db09243b108ff3a827b4fd2df7596005fd8e",
+  "desktop_sha256": "6c7295f320e0ce5c378f6f8da473c35f0486bc3c8060a1f6bc1e54b85eae32e9",
+  "procedure": "同一临时项目、一个 Worker、三种专用原生容器。用两个独立安装版进程通过测试账号分别提交，收到受控 HTTPS 模型请求并确认运行中后，强制停止该任务连接器。32 秒后用原状态重启。按同一台主机时钟核对健康目标的受理和终态均在离线窗口内。每条命令要求界面、服务器回复和预期标记匹配，核对 Run ID、Attempt 计数及受控模型请求次数。",
+  "initial_site": {
+    "server_source": "8c78d82c8a53f22ce756efa085af472428e48529",
+    "db_check_sha256": "0dee37d199e72eee03e4eb9451ada386d1a31d627aec56994b574763bc23ba72",
+    "fault_log_sha256": "72ac36608c4490b06c255d94100a4a3be63daaecdb50d8d2edec231d4cc6ee08",
+    "failure": "Hermes 旧候选 75bb26db 在转发请求前退出，安装版 95 秒等待结束时仍在 provisioning，连接器中断尚未触发。另一条 OpenCode 命令成功，不作为 Hermes 故障恢复通过依据。",
+    "pairs": [
+      {
+        "interrupted": "openclaw",
+        "peer": "opencode",
+        "offline_seconds": 32.145,
+        "peer_start_offset_seconds": 7.2,
+        "peer_end_offset_seconds": 18,
+        "original_end_offset_seconds": 37.1,
+        "original_desktop_sha256": "8dd26b8d3b823ec1aaaa498f8658b1925ac74c4287feb27247e177d8c2bad6f1",
+        "peer_desktop_sha256": "29d0772690815c56eba29965e6be5bde976dec7affde251adca14336438a9ac6"
+      },
+      {
+        "interrupted": "opencode",
+        "peer": "openclaw",
+        "offline_seconds": 32.016,
+        "peer_start_offset_seconds": 3.7,
+        "peer_end_offset_seconds": 26.9,
+        "original_end_offset_seconds": 34.1,
+        "original_desktop_sha256": "069d4238bc151af892924c599077aa0aed545400d2f6bb09bf36be27ee385d1d",
+        "peer_desktop_sha256": "da4cf8df6c1717c91f84175d6f7894f247e776f245aa715428a6016d2ab04e14"
+      }
+    ]
+  },
+  "limits": "受控模型用于复现时序，不计实际模型和用量。临时预览清单，非生产准入。现有 LAN、Windows、Linux、外部部署和其他能力仍需另验。",
+  "recheck_site": {
+    "server_source": "06cd373858c139abcb36c8ad63653467d851ffec",
+    "db_check_sha256": "8c7445415ae0d66e049af83622d146bf2eb829b1e71f0f70cbac18c5ad0328ea",
+    "fault_log_sha256": "cba47a77554bfe6ecdcdb5d91629c46f30793d891d26642055580e199866481f",
+    "change": "候选清单改为 2df3fbe2，保留 tool_policy。按清单读取镜像，重建全新测试项目。服务端和适配代码无变化。",
+    "pairs": [
+      {
+        "interrupted": "hermes",
+        "peer": "opencode",
+        "offline_seconds": 32.044,
+        "peer_start_offset_seconds": 9.7,
+        "peer_end_offset_seconds": 15.4,
+        "original_end_offset_seconds": 36,
+        "original_desktop_sha256": "418c99a0c21eb9b1e0c71d57ac77e883cc8efcf512648276b53e91b9f1e9489d",
+        "peer_desktop_sha256": "a56aa70751de57d0611b7d704ec0fde71f3b4d62b5879e9c449451d9aa88982c"
+      }
+    ]
+  },
+  "result": "3 组各自通过。中断前均为 running，离线进入 reconciling，重新启动连接器后原 Run 成功。每组两条界面命令均收到正确结果，每条仅一次 Attempt、一次受控模型请求。上表时间相对故障起点，任务时间四舍五入至 0.1 秒。",
+  "cleanup": "本轮临时项目、数据卷、容器、网络及 SSH 转发已结束。回收 Mac 临时安装和登录目录，私有日志另存。"
+}

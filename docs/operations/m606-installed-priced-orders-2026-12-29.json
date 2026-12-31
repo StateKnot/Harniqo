@@ -1,0 +1,239 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-04",
+    "M6-05",
+    "M6-06",
+    "M6-08"
+  ],
+  "cases": [
+    "AC-19 局部",
+    "AC-20 局部",
+    "AC-21 局部"
+  ],
+  "phase": "集中验收中的单任务探索实验。候选为 preview。正式规模基线未运行。",
+  "previous": [
+    "m606-installed-orders-2026-12-29.json",
+    "m608-pinned-pricing-2026-12-29.json"
+  ],
+  "site": "指定 Ubuntu x86_64 主机上的隔离项目。HTTP 发现、浏览器 OIDC 登录、HTTPS 工作台经本机回环转发。临时 PostgreSQL、对象存储、原生容器、mTLS 独立评分服务。",
+  "server_source": "7308e627554216759c9c28f3d30696cb0537af19",
+  "submit_build": {
+    "commit": "7308e627554216759c9c28f3d30696cb0537af19",
+    "source_input_sha256": "c6d8ca719497e4e0442bd18b66bca955123e52bf3d86bccda8af43418fce6788",
+    "asar_sha256": "4407a03c2f5c8aea104824c80e167f655abf289b5d20eb887b4542338ab34051"
+  },
+  "reopen_build": {
+    "commit": "26a22e625609fe490a0097e147fb60dd8340eaa5",
+    "asar_sha256": "ed412972564ab1347a608ca42a81b0708234e829275e9ae84f2ad3f4bd400520",
+    "source_input_sha256": "67bdf715df6136b12a873de2b585486ea6a6b2eace59c09f019327c18cc1f772",
+    "version": "0.1.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "installation": "macOS arm64 原生打包的 .app，复制到隔离安装目录，在本机临时签名并验证签名及 ASAR。通过安装版自身验收入口操作实际渲染界面。未安装正式签名或公证的 pkg。",
+  "checks": [
+    "主进程、渲染端和测试编译通过。安装与提交检查 18/18 通过。",
+    "两场均先检查三个评分槽就绪和实验库为空。每场从安装版发布订单任务，三个候选各派发一次。未启用自动重试。"
+  ],
+  "failed_experiment": {
+    "status": "failed",
+    "trials": 3,
+    "attempts": 3,
+    "scores": 0,
+    "reason": "首个网关响应未通过模型组、模型名称及重试和回退标记检查，转发随即停止。同一时间窗口有网关 500 和解析错误，无法单凭时间确认根因。客户端连接中断后已恢复。",
+    "evidence_sha256": "b3e864ef9153c1014ad4a2bb0678c326f52fdd5c0457c10165ca6793e6a032b2"
+  },
+  "experiment": {
+    "purpose": "exploratory",
+    "input": "与 examples/evaluation/comparison/orders.txt 内容一致的内置示例附件",
+    "task": "仅汇总 paid 订单。East 为 47 + 8，West 为 31 + 29。",
+    "expected": "East=55,West=60",
+    "manifest_sha256": "93b545d9319f29d1dfb8b9e90a9a6a879de7584215d5e102f865b50c1b6cd3a5",
+    "experiment_id_sha256": "04116915b92be3ca17e426a3f132e7cf8f2a3412bce9381ea1e101c61659817e",
+    "version_sha256": "548e1286f8b0f6655289577804c78301739befc6c105ed51ec3bb0f5b43bee44",
+    "verifier_sha256": "9ec867b3c87df6ace4347400396a9075e119bd945e1258414dcf9d01338edfe5",
+    "repetitions": 1,
+    "concurrency": 3,
+    "commands": 1,
+    "trials": 3,
+    "attempts": 3,
+    "retries": 0,
+    "eligible": 3,
+    "new_experiment": true,
+    "confidential": true,
+    "auto_retry": false,
+    "max_runs": 3,
+    "input_sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97"
+  },
+  "upstream": {
+    "model_group": "qwen3.8-flash-group",
+    "provider": "经授权的模型网关",
+    "calls": 9,
+    "http_200": 9,
+    "checks": "每个原生会话各 3 个调用。模型组、模型名、单一配置、回退与重试标记和返回摘要通过。三个候选均通过工具读到完整订单数据。仅证明网关归属。"
+  },
+  "scoring": {
+    "kind": "exact_text",
+    "kvm_count": 3,
+    "network_interfaces": 0,
+    "passed": 3,
+    "failed": 0,
+    "errors": 0,
+    "missing": 0,
+    "check": "三个独立资源。逐项核对 Trial、原生 Attempt、Harbor 0.30.0 输入和输出摘要、评分身份、归档、租约、停机证明签名及资源消失。"
+  },
+  "trials": [
+    {
+      "currency": "CNY",
+      "environment_estimate": "0.022831",
+      "environment_ms": 22831,
+      "events": 14,
+      "execution_ms": 14487,
+      "gateway_input": 9523,
+      "gateway_output": 253,
+      "grading_ms": 43957,
+      "harbor": "confirmed",
+      "harness": "hermes",
+      "input_tokens": 9523,
+      "model_estimate": "0.020311",
+      "output_tokens": 253,
+      "price_sha256": "d36d44716862f70fbcabf661f068b76b36057370f5d90406a954a28f37a6d5a2",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "8f9c8fdf5a1aedddc50bb30a5e5d3a71e070951f043cf965165165831bbd2946",
+      "stage": "preview",
+      "total_tokens": 9776,
+      "verified": "passed",
+      "version": "fixture",
+      "reply": "East=55,West=60",
+      "delivery_verified": true
+    },
+    {
+      "currency": "CNY",
+      "environment_estimate": "0.029235",
+      "environment_ms": 29235,
+      "events": 13,
+      "execution_ms": 12408,
+      "gateway_input": 10709,
+      "gateway_output": 239,
+      "grading_ms": 43419,
+      "harbor": "confirmed",
+      "harness": "openclaw",
+      "input_tokens": null,
+      "model_estimate": null,
+      "output_tokens": null,
+      "price_sha256": "af18d99a5ebc2c8f88617a4aaa79fd24225757ced012e821c8e20dbcb435bd4b",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "294456cda1773886b4ee855a1234218a9115352abef05cee1c024ad9cc0ba545",
+      "stage": "preview",
+      "total_tokens": 10948,
+      "verified": "passed",
+      "version": "2026.10.8",
+      "reply": "East=55,West=60",
+      "delivery_verified": true
+    },
+    {
+      "currency": "CNY",
+      "environment_estimate": "0.017871",
+      "environment_ms": 17871,
+      "events": 12,
+      "execution_ms": 10858,
+      "gateway_input": 13088,
+      "gateway_output": 326,
+      "grading_ms": 44131,
+      "harbor": "confirmed",
+      "harness": "opencode",
+      "input_tokens": null,
+      "model_estimate": null,
+      "output_tokens": null,
+      "price_sha256": "5c69c654edc9fb4cfff8bf512d4d8b477ac608011232fcee744fcb329f77ecd8",
+      "reason": "matched",
+      "requests": 3,
+      "score": 1,
+      "score_id_sha256": "94388d3b21b86df85cda51e8da4b4c10f7a0cb94c7dc0138f0e82b8534fa0e97",
+      "stage": "preview",
+      "total_tokens": 13414,
+      "verified": "passed",
+      "version": "1.19.5",
+      "reply": "East=55,West=60",
+      "delivery_verified": true
+    }
+  ],
+  "display": {
+    "headers": [
+      "有效评分成功率",
+      "全部计划交付率",
+      "有效评分覆盖率"
+    ],
+    "first": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "final": [
+      "3 / 3 · 100%",
+      "3 / 3 · 100%",
+      "3 / 3 · 100%"
+    ],
+    "problem": "提交后和独立重开均在读取费用时失败。原检查选择了报告中的首张表，未等到费用表。",
+    "fix": "bd0a2afc 定位到表格行数。26a22e62 为实验执行与评分账单提供独立无障碍名称，安装版按名称等待账单。",
+    "reopen": "新配置重新登录后从项目实验重开同一份清单。三行的原文、交付、评分 ID、价格版本、用量和估算逐项与服务端核对。前后仍为 1 个实验命令、3 次执行和 3 份评分。修复后仅重开，无新派发。"
+  },
+  "usage": {
+    "total_tokens": 34138,
+    "gateway_reports": 9,
+    "confirmed_totals": 3,
+    "confirmed_native_splits": 1,
+    "environment_ms": 69937,
+    "estimates": {
+      "currency": "CNY",
+      "environment": "0.069937",
+      "environments": 3,
+      "model": "0.020311",
+      "models": 1
+    },
+    "settled": 0,
+    "amount": null,
+    "notes": [
+      "独立核对九份网关用量回执和原生执行总量，每项相等。OpenClaw 与 OpenCode 缺少可确认的原生输入输出分项，界面保留未知。网关分项仅作验收比对，未回填。",
+      "三张测试价卡独立冻结。核对 Hermes 模型估算和三路环境估算。无真实账单。"
+    ]
+  },
+  "reference_comparison": {
+    "previous_total_tokens": 34309,
+    "matched": false,
+    "note": "原脚本固定核对上一场 34309，原样重放至该断言失败，保留日志。新场九份网关回执、三份 Attempt 及报告均为 34138，逐项合计另行核对。未更改旧场数据或断言。"
+  },
+  "limits": [
+    "首场和复验分开记录。每场仅一种任务，每候选一次，不能推断可靠性或排名。",
+    "正式组合、不同任务评分、跨平台、独立故障与 180 项正式基线及实际结算待验。Hermes 为真实原生镜像，清单版本标签仍为 fixture。",
+    "未更新常驻服务或用户原有安装。"
+  ],
+  "cleanup": "已确认两场临时站点、专属容器、网络和六个分配槽释放，评分虚拟机均不存在。临时安装及此次三个打包目录已回收。",
+  "private_evidence_sha256": {
+    "archives.tsv": "788f3012a4b5e2937a38825a6a0e74aa78d0bd499efbbb0ad2f90575d9a79e1a",
+    "bound.jsonl": "004a80ea06573a73bb4d9bc72b19b2687915d17a27f0ab6847b6eb3eef95572f",
+    "cards.json": "d2eaab97019572c11141241f24b09d711c608f443092deb372187b55e68e0ba7",
+    "counts.tsv": "b69ac21f659335fd5c61c33e096b9813108f149001cad042feb0f126179a3372",
+    "exchanges.tsv": "c7f51de8cf6061a89227506c5c90e68cdaf4e701527c143f1b12e26a074dc887",
+    "grades.tsv": "352750d47f6efde70cd62a0f702e9504a9efc6ee9157eead384e5ab0eaf9430a",
+    "jobs.tsv": "5617e5551a8dcbf66799528e304b3f359d59178283039241c024f879eab582e2",
+    "meter.tsv": "8520ee9e2db335b838b18c8f15d0c4376935ac37292d760f314856ee4a6587d6",
+    "plan.tsv": "7ad48e2d17ee3b9e5c040e9b2bfbedc1319495078467c8d5e1ece7bc1d5e6ad2",
+    "report.json": "620519324f1d8578d9a0626430088ec0e48a2b3a7b58fc6d505dffe91531390a",
+    "requests.jsonl": "c9bd59472f1b9ad73770a606d184fe97ab013288d42a5828a500bd03cee0eac1",
+    "stream-usage.jsonl": "a13476b12a43215a2d4c246ed60df0f269c8f08dd70a74682e93cf4416853e95",
+    "strict-previous.log": "9884d34e1caa2bdfb0334098e47772c7617abafb95a2f331f4625cae40c882b0",
+    "tool.jsonl": "4477955c1cc420ba3590f3da7ca3959eb56d18b9ad37435bc39f6716390add97",
+    "read_receipt": "91bd1e95c04d4ef46a786dd17496e79ba57150d88e1007e66b874b0f1ff59d74",
+    "failed_gateway": "9b5095811d61e8677589e2d7395aa2e1b6cf6cf49208efda730f83187d143b60",
+    "failed_ui": "516a4c3ecc3b17eb0e2245961f8a996657903f9c186d0901165cf885a52a1c9a",
+    "summary.json": "438bb0e34fc6b29845f8bcc5a3fc2dc3a7c41db38d8040b329605c7235b62b00",
+    "verified.json": "756efc5669151e465cd7fc2f41a762bc8cebbdaac0146ae3272d79919d5fb8e6",
+    "final-tests.log": "e04e62fd96a2d9626b7d4a0357047e4cd353ff153bd42e54b945681b97b5c3ae"
+  }
+}

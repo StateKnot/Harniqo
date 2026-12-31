@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-02",
+    "M4-03",
+    "M2-05",
+    "M2-06"
+  ],
+  "cases": [
+    "AC-08",
+    "AC-09",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "ff1aa4645c6b12087c70d33a01700414a0e4930e",
+  "environment": {
+    "server": "Designated Ubuntu amd64. Separate disposable projects, PostgreSQL, object store, HTTPS API, shared Worker, mTLS connectors, dedicated native Docker deployments. Preview catalog. No change to the permanent workbench.",
+    "model": "Controlled HTTPS streaming responder. One synthetic request per turn. Cancellation response delayed by 18 seconds. No paid inference or actual provider attribution.",
+    "pins": "deploy/workbench/runtime-support.json",
+    "opencode": "1.19.5",
+    "openclaw": "2026.10.8",
+    "images_verified_against_local_docker": true
+  },
+  "initial_api_check": {
+    "source": "df007d8bb8c076760635cd6414e742b4db43b4af",
+    "runs": 6,
+    "terminal_states_per_harness": [
+      "succeeded",
+      "cancelled",
+      "succeeded"
+    ],
+    "history_checks_passed": true,
+    "limitation": "The log filter kept request start and generation markers but omitted the model input observations. No continuity claim from these six turns.",
+    "private_database_sha256": "bb05f01d6c43e9ea81e152c22a77035d909c010899beb148748eadb40177ade1"
+  },
+  "native_api_check": {
+    "source": "df007d8bb8c076760635cd6414e742b4db43b4af",
+    "procedure": [
+      "On each runtime submit a first turn, a delayed turn, an immediate follow-up and a final turn after the delayed response was generated. Repeat command keys, check denied submissions and denied stop requests, and verify the same command still identifies the original Run.",
+      "Stop only while running and after observing the model request. Require stopping without confirmation, one terminal event, a matching stop replay and a confirmed late stop. Recheck all terminal snapshots and run verifyRecordedRuns against the authenticated API.",
+      "After stopping the test connectors read their SQLite journals in read-only mode. Compare each assignment with the database including tenant, project, principal, workspace, Run, Attempt, release, deployment revision, runtime, native session, epoch and lease and instance generations. Match writerExited to the native Run in the journal, proof, observation and database. Verify terminal state, output and release before the next acceptance."
+    ],
+    "observed": {
+      "runs": 8,
+      "one_attempt_per_run": true,
+      "distinct_sessions": 2,
+      "one_native_session_per_harness": true,
+      "one_workspace_per_harness": true,
+      "ordered_release": true,
+      "proofs_bound": 8,
+      "provider_requests": 8,
+      "artifacts": 0,
+      "reconciling_events": 0,
+      "terminal_states_per_harness": [
+        "succeeded",
+        "cancelled",
+        "succeeded",
+        "succeeded"
+      ],
+      "event_counts_per_harness": [
+        8,
+        7,
+        8,
+        8
+      ],
+      "assistant_context": "Both follow-ups contained the first answer marker. Both final turns contained the immediate follow-up marker. No later model input contained the delayed answer marker.",
+      "opencode_seconds": [
+        10.9,
+        11.86,
+        11.95,
+        11.92
+      ],
+      "openclaw_seconds": [
+        22.22,
+        23.18,
+        22.23,
+        22.24
+      ]
+    },
+    "private_sha256": {
+      "database": "367db0a168f0e44e1b02870f7b7b9a15cd4a2ee442bd1d44b88835df690968f1",
+      "per_runtime_journal_summary": "d9a0a13a5d6162917066cca6bbabcbe8790fd9a03b7d5cb76e7ca1d36e802c76",
+      "model_markers": "8c908b440ad1714341456cc8031dfcce0267605d732ea0930b18a907cb637dab",
+      "driver_log": "84dd17ce4c4b33a181641eb98ae5a8ec3e895e0ed5bf810f197be9ece274c658",
+      "driver": "bb2067cd0b5edb44789a3d94bec687e7e52501451afcdda211f2681730a1ba89",
+      "site": "583f853ec2101d62d8e367324dbf9ba7d7bd2f8923e57cb9ed0b5e76248d03fb",
+      "responder": "d8b32d84f307c6fe56e5cd3207208856ad71995f15643ef68dea4d7ba225a9a7"
+    }
+  },
+  "installed": {
+    "environment": "macOS arm64 0.1.0 internal build. Two fresh profiles of the same temporary installation. LAN HTTP discovery, HTTPS OIDC browser login, isolated API via SSH local forwarding with original hostname and certificate.",
+    "checks": "Main and test TypeScript compilation, eleven smoke checks, package identity and installed startup passed. Verified the selected deployment and Harness before each submission. Clicked the enabled Stop control on the exact running turn. Checked visible cancellation, no reply and no Hermes lease message. Rechecked both receipts against SQL and connector journals after the delayed responses.",
+    "runs": 4,
+    "proofs_bound": 4,
+    "terminal_states_per_harness": [
+      "cancelled",
+      "succeeded"
+    ],
+    "stop_commands_per_harness": 1,
+    "provider_requests_per_harness": 2,
+    "one_attempt_per_run": true,
+    "event_counts_per_harness": [
+      7,
+      8
+    ],
+    "same_native_session_per_harness": true,
+    "one_workspace_per_harness": true,
+    "ordered_release": true,
+    "artifacts": 0,
+    "followup_reply_matched": true,
+    "opencode_seconds": [
+      10.89,
+      11.87
+    ],
+    "openclaw_seconds": [
+      22.18,
+      22.25
+    ],
+    "private_sha256": {
+      "asar": "12b9d4cb360e8e8c84f0cf575bd0fac0949a92439c4451300236dfac18564916",
+      "opencode": "a3deb962a462b94521f2ff6dc899af37feaa12ee126938fe54064f3d970e68a9",
+      "openclaw": "bee1735b5815895f3ca10acb102e81e83399125bc441567fb2de7562d1d622e2",
+      "database": "914260e288fc0a1956c608493e92ac7bf5baeb5526a2c8020d02bf08734ccc06",
+      "model_markers": "2d505fd6e2fadec174de529b7cbdd732f006402e300ae0a4c81d8407b68cd607",
+      "per_runtime_journal_summary": "1a44cb981d6615d4f29f9c60197bd9762b1771a365e2d53dce0d854f4074e8a3",
+      "site": "8c036ed65a29ac90ed28abf4a28a75e2e5a1b767cdb27a65d00369d81075e9fd"
+    }
+  },
+  "temporary_sites_tunnel_and_installation_removed": true,
+  "limits": [
+    "Times are individual acceptance-to-terminal intervals, not click latency or performance thresholds. Stopping the writer does not recall an upstream request or prove that charges stopped.",
+    "No promotion to stable. The existing real AgentOS results identify the routing group only. Formal comparison also needs a reviewed matrix with matching requested and served model, effective and published configuration digests for each stable native candidate.",
+    "Separate installed and API sources. Windows, Linux, other profiles, production VM isolation, real model and release acceptance remain open."
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-28",
+  "task": "M6-06",
+  "related": [
+    "M6-05",
+    "AC-20",
+    "AC-21"
+  ],
+  "source": "7152dc9baaac1c744f82980a4344e8f509c48e08",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS arm64，Node 24.22.1，独立 Electron 窗口，180 条受控试验数据与模拟 IPC。",
+  "before": "筛出客观评分与模型评审冲突后，试验详情没有通向人审记录的入口。新增回归在 conflict links to its review 失败。",
+  "checks": [
+    "候选试验详情直接打开现有人审编辑器。保留冲突筛选及展开行，返回时键盘焦点恢复到原按钮，来源行收起后回到刷新报告。",
+    "没有人审权限或撤权后不显示入口。评分编号相同但执行尝试不一致时提示刷新；重新读到一致状态后恢复入口。",
+    "在试验 1 留下未保存意见后，从报告打开试验 2 时保留试验 1 草稿，无额外读取或保存。显式放弃后可以打开试验 2。",
+    "人审次数从 2 变为 3 时提示刷新，报告原有快照计数保持 2。主评分与附加评审保留。渲染器类型检查、完整配置编辑器回归通过。"
+  ],
+  "command": [
+    "cd apps/desktop",
+    "node_modules/.bin/tsc -p tsconfig.renderer.json",
+    "node scripts/test-configuration-editor.mjs"
+  ],
+  "private_sha256": {
+    "before": "9df18ed9075faccecd01ffcb5028b85775f0c9f0d4467b3681815629a49ffc5d",
+    "after": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "limits": [
+    "仅桌面渲染器。未验证安装包、真实评分 VM、实际人审存储、三端和 180 项正式基线。",
+    "指定机和备用 SSH 均超时，原生探索实验的独立评分、结算、回收待核对。没有重发原任务或改变评分记录。"
+  ]
+}

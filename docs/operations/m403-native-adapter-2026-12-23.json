@@ -1,0 +1,44 @@
+{
+  "task": "M4-03",
+  "related": [
+    "M4-07"
+  ],
+  "source": "37dd9461fb7bcc5f585c55ba3c8b085838ab9ebc",
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "parent_status": "IMPLEMENTED",
+  "case": "OpenCode 原生会话的丢回执恢复、审批拒绝后续聊和停止",
+  "result": "PASS",
+  "environment": "macOS 26.6.2 arm64，Docker Linux amd64，断网且根文件系统只读，非特权用户。仅使用 Debian 基础文件系统，未启动数据库。原生 OpenCode 及生产适配器，模型流与回执丢失由容器内测试程序控制。",
+  "inputs": {
+    "node": "24.22.1",
+    "opencode": "1.19.5",
+    "model": "local-qualification",
+    "base": "harniqo-m102-postgres@sha256:d13db94ae661d517c5ed57c509a578d5ea64aae639871ba25294f4f42d83de28",
+    "opencode_binary_sha256": "7df4e4136301f16589b0f30bf91a61380fca5f8ef22dd36570f5ebe1d4ec802c",
+    "node_archive_sha256": "6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6",
+    "adapter_sha256": "c113a4817a91ec73cb2b2f5b14a7ea7cd47694d3ccf6cd1eb884363cd65a24d8"
+  },
+  "regression": "原生拒绝写入后服务空闲，最后一条助手消息具有完成时间，finish 为 tool-calls，唯一的 write 为 error。原适配器持续返回 unknown，无法继续下发。两次原生超时及定向失败已留存。修复仅对本次执行中已确认拒绝且调用与参数指纹相符的终态返回 failed。",
+  "checked": [
+    "真实鉴权拒绝错误密码。首条指令丢弃 204 回执，重开适配器后恢复，只有一次原生 POST 和一次受控模型请求。再次重开按游标无重复事件，第二轮请求含首轮问题和回复。",
+    "两次原生 write 均在审批前无文件。重开适配器后允许一次，核对文件内容、摘要和执行归属。拒绝另一次，文件不存在，工具完成事件报错且该任务失败。同一会话继续接收下一条指令。",
+    "旧任务停止未影响当前请求，停止活动任务后确认 cancelled 及上游连接关闭。",
+    "90 项跨适配器和连接器回归通过，覆盖回执丢失、参数或调用不符、服务仍忙。控制面与连接器类型检查、发布清单校验通过。"
+  ],
+  "reproduce": "scripts/qualification/runtime-runs.md#offline-opencode-adapter-regression-m4-03",
+  "private_log_sha256": {
+    "native-input": "2d111dcf8d7bc63e147d65cf70826256390387f6817c970b8309858fdcabae8e",
+    "versions": "6daf538ebcfa85000b5b79eb9f192bea2915aec1b64b077be3b8fff493c2a9aa",
+    "native-02": "8e15f8de17a787a421adbfc6971fde27dd5ba9ff0837e84311f75cf9ef52b116",
+    "native-03": "39b6ee96e25c06466d2ade09b2a9a7f2e3aa71f335cecc4ac5e126979e5f5c3a",
+    "deny-red": "627f272034b882e74944dcde9ee7b719acc6582e0f47da57f1949a4356e1bf18",
+    "native-final": "9881eccda541e3bbe3717c722715cd32d86c2050ae99143c834541548ec0f64a",
+    "matrix": "96aff2c99473fa924f8a89660605378f09cea57df9f885ad1413e120f130cf50",
+    "types": "72b86740ac2287968ea1ba16c64c4d4e908e8f71c158358a67eeea125d37a1de"
+  },
+  "remaining": [
+    "指定服务器尚未同步。生产镜像、目标模型、安装版、VM 隔离、强停止和正式兼容矩阵仍须独立验收。",
+    "受控模型未使用真实凭据或付费额度。未据此认定任何正式支持组合。"
+  ]
+}

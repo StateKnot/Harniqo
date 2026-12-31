@@ -1,0 +1,27 @@
+{
+  "task": "M3-07",
+  "source": "ab0104801d1c04f74684ef52d98c168e11f4f7d5",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "会话和任务中心区分执行失败、项目授权、模型响应错误、限流、预算、续接拒绝、流中断和执行状态未知。显式确认后可为符合条件的失败交互任务创建关联新 Run 和独立 Attempt，复用冻结输入并重新准入，保留原终态和用量。",
+  "checks": [
+    "本机 PostgreSQL 17.11、HTTPS/JWT、受控 Hermes、回环 TLS 网关及 Electron 检查通过，覆盖相同命令并发、独立执行身份、撤权、续接拒绝、模型 429、丢失回执和取消。",
+    "336 个契约用例、控制面与桌面类型检查、45 个主进程和事件流用例通过。复现并修复核对中切换到失败时旧诊断残留。",
+    "未调用外部模型，未更新安装包或指定环境常驻版本。"
+  ],
+  "private_report_sha256": {
+    "m307-contract2.json": "c47707be35a26472d8dd6156e84c39569ab592a53a080deb9d4db1d1f6b8f92b",
+    "m307-types3.log": "81fd3cca7c84f8f183dd3c5929f1b2bef73265ac55b8f1a76ced8101151142c8",
+    "m201-supervisor-http/route-m307-scoped.json": "2d3bae142bca1dd7a6f8c91a008ef1a08b654e9ff5fde5f55001c5559327396c",
+    "m307-egress.log": "b88c2d893a880bb7a28f04f7fda27a1ee99c712c74b010e0b96cfa7e49ddae6f",
+    "m307-stale-diagnosis.log": "ae54e2aa23ec2e9f59d48af2dba8ce43f81c74c294854241cbcc15e415ff5be6",
+    "m307-ipc-final.log": "b6ad69bd99bbdbd89e4f90b98f49905c08c62810846b56c77f4179c5f86e1998",
+    "m307-interface-final.log": "5037d4606ebb3729f382971a439f598339a7ff144da5f3e658de00fcb0f8215a",
+    "m307-ui-final.log": "8618a57d104664ac44441b39ecb23ecb20b0f779580cd687c090dc9a58e74f36"
+  },
+  "remaining": [
+    "指定环境三端安装版真实模型故障、断网、恢复与取消竞态、费用和外部副作用核对。无可靠模型回执的路径只显示执行失败。",
+    "全量回归时核对旧 store 和 execution 单测采用的裁剪迁移集，生产引导和本轮请求联调使用完整迁移至 050。",
+    "批测 Trial 同一 Run 下的多 Attempt 归 M6，跨 Harness 迁移归 M3-02 和 M4。"
+  ]
+}

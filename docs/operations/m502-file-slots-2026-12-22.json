@@ -1,0 +1,23 @@
+{
+  "task": "M5-02",
+  "source": "cbd5668f2b38c603084dcd1cc31aca1c98c626ea",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[迁移 128](../../apps/control-plane/workbench-store/128-workspace-file-requirements.sql) 在专用工作区分配前按冻结任务的附件、产物评分及候选必需能力筛选。纯文本任务仍可使用符合要求的文本实例。",
+  "checks": [
+    "macOS arm64、Node 24.22.1 类型检查与 PostgreSQL 17.11 HTTPS/JWT 调度回归通过。",
+    "复现仅文本实例被分给附件任务。无匹配时不占用，混合实例时选支持文件者。Octop 开启输出审批要求文件，OpenCode 可执行纯文本。同步修正旧测试忽略候选固定能力的假设。",
+    "覆盖独立取消、预算释放后继续调度及批测分配。受控计划 180 项，仅准入 1 项，真实模型调用 0 次。"
+  ],
+  "private_report_sha256": {
+    "m502-red.log": "51862aa548cb1398a0a9d065689c334f70075d1dd4219beb5d2964239947e096",
+    "m502-slots.log": "72d9062c604cf6495001120faf2439f4eae7c94174ad08e173e14ffdfa1f8d37",
+    "m502-file-policy.log": "08a7a941a211dcbf4c4d9e039d0ee1e9b85ca1f344c78d0fdabbe536a9920834",
+    "m502-requirements.log": "0425e824492ec7280afa251b033f828202c37f80b436384a7b96a30a10273934",
+    "m502-done-types.log": "44f4220a45c555c79bd50fbe3efd4d044ef2e745a71f853a654ef99ca6715b8c"
+  },
+  "remaining": [
+    "指定服务器升级与至少三个正式 Harness 的 AC-17 实跑",
+    "真实跨平台、文件和记忆隔离、完整 180 项批测及用量对账"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "task": "M7-07",
+  "source": "a342fc524e16714c9871e2faccc4f8c78efee1fa",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[工作台与任务中心](../../apps/desktop/README.md#导出任务与会话数据)可按预览范围保存个人任务或会话 TAR 包。包含指令与回复、留存事件和原生日志、输入与产物、关联比较或实验报告、审批与澄清审计元数据。流式检查授权与对象摘要，桌面端验证归档结构和回执，写盘前复查范围及权限，显示文件 SHA-256 和轨迹裁剪提示。",
+  "checks": [
+    "契约、控制面和桌面类型、临时 PostgreSQL 17 与 Fastify、桌面端文件校验、16 项桌面回归和隐藏 Electron 交互检查通过。",
+    "macOS arm64、Node 24.22.1、临时库迁移至 112。使用合成身份和对象字节验证两个范围、指令、输入、产物、留存和裁剪轨迹、审批操作、跨项目拒绝、失效预览与撤权。将接口生成的 TAR 直接交给编译的客户端校验和写盘，再用 Python tarfile 独立核对条目、内容及摘要。",
+    "桌面回归覆盖分块读取、路径越界、截断、额外尾部、内容损坏、错误回执、覆盖前撤权、取消及临时文件清理。隐藏窗口使用模拟接口检查敏感数据警示、取消、摘要、轨迹裁剪和权限变化。Vite 提示部分分块大于 500 kB。"
+  ],
+  "private_report_sha256": {
+    "m707-export-contract.log": "4dca0cbe6c367b9a9b9706a90a126d153222d218c5bcf2a073ca62d312a4492b",
+    "m707-export-control.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-export-types.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "m707-export-desktop.log": "0099a05370a08b5fcb920184cf1d6968bf1ff35b2f0e298120bb95c6e6940fad",
+    "m707-export-electron.log": "1496a0421b49417000cfe3939668b6fe6f39a73d79d8aab40cd3d8b97280ed26",
+    "m707-export-db.log": "7d865199fb6bf31a6537db3601895d8cb896ba94810091753a3a0e8f397a511e",
+    "m707-export-bridge.log": "bbef52cff1b88dc7227f97d29cf29acafda8a13f434a71500cc4891c38d636bb"
+  },
+  "remaining": [
+    "未实装到常驻服务或用户客户端。真实对象存储、关联比较与实验报告的实数据、多轮大包、活动传输撤权时限、真实身份和三端安装版留待集中验收。导出仅含当前可访问和仍保留的数据，不能恢复已裁剪的内容或撤回本机已有副本。",
+    "继续开发实际删除、自动保留处理、共享引用与活动工作区保护、对象回收、备份恢复后的处置。"
+  ]
+}

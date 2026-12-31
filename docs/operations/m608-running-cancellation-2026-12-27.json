@@ -1,0 +1,43 @@
+{
+  "task": "M6-08",
+  "cases": [
+    "AC-18",
+    "AC-19",
+    "AC-21"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "parent_status": "IN_PROGRESS",
+  "qualification_passed": false,
+  "source": "7adca8a00b5e13b76a31c6bb701b88fff5100754",
+  "environment": "macOS arm64, Node 24.22.1, disposable PostgreSQL 17.11, loopback HTTPS with test identities and controlled connectors. Hidden Electron renderer with fixture bridge.",
+  "before": [
+    "A Run ID with no start counted as an observed cancellation. A trace containing only cancelled passed the scale check.",
+    "Previous revision 67699094 failed the runtime matrix (run 51993899495). The fixture expected native evidence for a component report. Harbor setup then skipped. Reproduced the catalog failure locally. 64286b4a verifies the stored release separately and requires no native eligibility for this fixture."
+  ],
+  "checks": [
+    "631 contract fixtures (292 valid and 339 invalid), 15 lifecycle cases, client, control plane and desktop TypeScript. The pnpm wrapper requested an install. Used local workspace compilers directly without replacing dependencies.",
+    "18 shared report, scale and runtime matrix tests. Synthetic 180 + 180 and five marked samples. Reject no start, authorization time alone, terminal in place of start, absent terminal and repeated or reversed terminal. A retained running event at zero milliseconds is valid.",
+    "Hidden Electron filtered cancellation targets while the progress counter changed from zero to one of two, then showed the start sequence and isolated the unadmitted cancellation. Two desktop main process dataset and experiment tests passed.",
+    "Two HTTPS route/monitor tests and one separate PostgreSQL execution race test passed. M5 controlled three-way comparison retained output, with one failed and one cancelled result. M6 retained all 180 planned trials (120 cancelled, 60 incompatible, one admitted). Zero model calls for this matrix. Fixed rerun had 360 distinct trial identities across both plans. No queued cancellation counted as a running stop.",
+    "The route test exercised queued cancellations and began before the final desktop trace validation was shared. Positive running cancellation and trace integrity were tested with synthetic events. No real stop proof or paid execution claimed."
+  ],
+  "private_report_sha256": {
+    "m608-cancel-red.log": "1cb5ffafa6907a5d2241c75f9a8e82cdaffa1d0cf3d40405b14bdde354b8c905",
+    "m608-cancel-types.log": "150224983535c0a7f6a250eba3250c0d50eb0f27cbb5a70bb6315cfd2baef863",
+    "m608-cancel-contracts.json": "96918f9947a48b6156b2a87bb50db121a3af4e1221f4f32367495af4798be3e8",
+    "m608-cancel-types-final.log": "7489977e7d22bdd975042809c60a2c11a02a586914ea2835fb7b7779edb5b241",
+    "m608-cancel-shared-types.log": "1dcd130c4b306b592838855864482e16c1b737529c189d353f8614d0ca2301f2",
+    "m608-cancel-ui-final.log": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "m608-cancel-shared.log": "2823dbeff04e351e6e7d6a600ddb6a6d6c4a90eef65b9154a538f07d33cff202",
+    "m608-cancel-main.log": "03857488d943e82ecee5c4d3448f0171f4d36426efb2db74d4eb94827bb7323c",
+    "m608-cancel-routes.log": "b20a5ba21327b3ddcf1b934dfc23960a84d552148350b72c8b2ba1ce63a7c1df",
+    "m608-cancel-routes-recheck.log": "6bc35d09b8b90a5055b3bcfa0a2e83355c18beb2e25bbd2c8c0212adc7decc6d",
+    "m608-cancel-execution.log": "b8fb229539edf35c2ac929e7e292ec72bf123b4feca9bd8a879701bd94d1159b",
+    "m608-cancel-source.log": "61be992d33d43b620fd29268b9e154ef4f8ef568c975a4e0c1a9ee0865581b54"
+  },
+  "remaining": [
+    "Designated service unreachable over direct and forwarded SSH. No installation or deployment change.",
+    "Need three eligible independent stable candidates, an isolated runner and grader, approved budget and live models. Run baseline and rerun, five separate fault observations, stop proofs and full billing reconciliation."
+  ]
+}

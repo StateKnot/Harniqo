@@ -1,0 +1,25 @@
+{
+  "task": "M4-06",
+  "source": "e00517b30910e10bf87adde00cfd85e2b53ac3a7",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "控制面按作业、两端发行与修订核对备份和运维报告，准备服务按成员在新工作区执行已核验的 HOME 布局迁移或恢复对应旧版本的原始备份。缺少匹配回执不能绑定，旧工作区保留，完成后仍暂停接单。",
+  "checks": [
+    "本机控制面类型检查、5 项专用主机与文件回归、PostgreSQL 17.11 / HTTPS / JWT / mTLS 接口回归通过。",
+    "首次数据库迁移遇到修订号与 UUID 同名，改为显式参数后通过。增加真实准备服务领取过期租约与回执回归后整套有一次超过 60 秒，未改超时重跑 45.73 秒通过。测试使用临时数据库、模拟主机与心跳，未调用模型。",
+    "主机测试首次复用被占用的夹具槽位，隔离测试主机后通过。真实 SQLite 及临时目录覆盖丢回执后幂等重试、记忆作用域、配置重建前删除旧配置、数据库文件迁移、回退和保留源数据。Docker 与 systemd 为受控夹具。"
+  ],
+  "private_report_sha256": {
+    "m406-transfer2-types.log": "40bda2ff0a2e6f819e135de21a34da2a1b3886c0bb2a4b9925b3d1383565aaa3",
+    "m406-transfer-host.log": "a990e45c072a7d66ff99c481a853ba06d983759e857eae8a6a491330bcb8843f",
+    "m406-transfer-host2.log": "ea6c48efc5fd0d0573b694d6b85b97d74860a95ffadf32698da8a077fce555ee",
+    "m201-supervisor-http/route-m406-transfer.json": "d5269165ecb1ff217f672a4765277ee23195ad19dbfdb61c18e2a44e6d137d3b",
+    "m201-supervisor-http/route-m406-transfer2.json": "414574b129837db75b319c1b48fc527f9c9c24ea3886df75454ec3dfbf04e414",
+    "m201-supervisor-http/route-m406-transfer3.json": "8c5e18369085076724d60666474cd0e9e29095e62b90247a5c3433a6dea56740",
+    "m201-supervisor-http/route-m406-transfer4.json": "1645cefda95ed162fabd989432cf2f14ab623ebd54fb754d75af546cb9e90826"
+  },
+  "remaining": [
+    "当前支持专用 Hermes 的受限 HOME 布局转换和匹配原始备份的恢复，不执行未知数据库结构变更。运维须提供真实资格报告并把原始归档放入指定主机私有目录。",
+    "VM 原生导出、迁移、恢复待实现，真实实例和跨版本故障验收待集中进行。"
+  ]
+}

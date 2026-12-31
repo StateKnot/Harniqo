@@ -1,0 +1,23 @@
+{
+  "task": "M7-01",
+  "source": "513645bd634c26ec98cce95269c578df96cca666",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[私有控制包](../../deploy/private/README.md)固定 SeaweedFS 与 OpenBao 来源，安装器支持本地建桶、离线保管解封材料、按项目分发独立 API 和网关令牌、检查配置、启停保留卷。保留客户自备 S3 路径。",
+  "checks": [
+    "Ubuntu 24.04 amd64 隔离容器首次启动及重建后均通过 S3 写读删，重建后 OpenBao 重新解封并读回原值。macOS arm64 和 Linux 各 5 项安装回归通过。",
+    "11 服务器导出两个固定镜像并校验配置摘要。实测 OpenBao 5 份中 3 份解封、跨范围写入拒绝、网关新建拒绝、CAS 更新及换发令牌。无客户数据、模型调用和常驻服务变更。",
+    "初次重建时主节点选举使写入超时，改为等待选举完成再检查 S3。systemd 255 忽略凭据通配配置，改为逐文件生成 API drop-in，拒绝含令牌的投影。使用 Node 24.22.1、相同版本的应用源码和暂存依赖检查，未安装完整控制包。"
+  ],
+  "private_report_sha256": {
+    "m701-services.log": "9b9f28694e7251bed2cd6447d2879d97d4fc53dba83e09c90633f4eaf8a36131",
+    "m701-data-units.log": "72354e8a52ecfa9a8dc66c6f93b8ee35dcaeee5fd94efc8678932733165d610e",
+    "m701-data-images.json": "db87e302d46c1878fe3b59281ae35a2356e0e98b10d22ad43567f7e15a6f4847",
+    "m701-before-readiness.log": "5201e64b26c7172c0fa66571ce47d575b484506d893e7163eda636b6b57a4888",
+    "m701-data.log": "81122f9f05c27507804d0de121e028d70fe285937358a991f8ea1829e370ceea"
+  },
+  "remaining": [
+    "Harbor wheel 下载仍在进行。控制包完整安装、受控执行资源离线交付、模型凭据与远端网关仍需实现或检查。当前 OpenBao 仅供本机 MCP 授权。",
+    "AC-23、AC-26 集中核对客户受限网络、干净节点安装与卸载、双身份、真实对话和实验，验证备份、凭据轮换及生产权限。"
+  ]
+}

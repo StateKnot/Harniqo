@@ -1,0 +1,57 @@
+{
+  "task": "M3-07",
+  "criteria": [
+    "PR-03",
+    "PR-07",
+    "AC-04",
+    "AC-06",
+    "AC-08"
+  ],
+  "date": "2026-12-23",
+  "phase": "集中验收",
+  "source": "a8a545090a20cd142e57fc05d61db5208b0437f1",
+  "environment": "macOS 26.6.2 arm64, Node 24.22.1, Electron 45.2.1, PostgreSQL 17.11, HTTPS/JWT, Hermes Adapter 与受控网关",
+  "result": "PASS",
+  "scope": "失败运行显式重跑、回执丢失和取消边界的本机子项",
+  "parent_status": "IMPLEMENTED",
+  "reproduced": [
+    "原面板卸载后未确认请求消失，重新确认可能使用另一个编号。",
+    "前一重跑尚未返回时，另一个入口可再次发送。服务端已有唯一约束，本次没有观察到重复执行。"
+  ],
+  "checks": [
+    "桌面主进程、renderer、测试、控制面类型通过。工作台、文件、导出和诊断共 62 项串行通过，包含丢失取消回执、终态确认、旧版本取消、代停权限。重跑单独验证并发拦截、拒绝换键、必须重新读取、同版本迟到快照不能重新开放重跑。",
+    "隐藏 Electron 窗口使用受控接口。连点两次确认只提交一次，回执未知后自动查询并显示已受理的后继编号。未查到时切到只读任务再返回，未自动重发，用户明确确认后沿用原请求编号。Vite 仍报告大于 500 kB 的分块。",
+    "workbench-routes.integration.ts 启用 HARNIQO_TEST_DESKTOP_RECOVERY。桌面业务进程通过 HTTPS 查询失败来源，提交一次，测试传输层将同一写请求并发投递两次，检查两份 202 内容相同后模拟回执丢失。重读来源的 next_run_id 找回新运行，未再次提交。服务端不同键返回 409，后继只启动一次，继承原指令和输入快照，执行尝试独立，原失败记录保持不变。"
+  ],
+  "integration": [
+    {
+      "scope": "M3-07 desktop lost rerun",
+      "posts": 1,
+      "deliveries": 2,
+      "foundByRead": true
+    },
+    {
+      "scope": "M3-07 rerun",
+      "desktop": true,
+      "newStarts": 1,
+      "distinctAttempt": true,
+      "originalPreserved": true,
+      "concurrentReceipt": true,
+      "otherKey": 409
+    }
+  ],
+  "limitations": [
+    "未使用真实模型、指定服务器或三端安装版。执行端与 VM 断联、自然完成与取消竞态、跨平台重新登录仍须现场复验。",
+    "本地未确认提示依赖当前工作台的运行缓存，切换项目或重启后需重读原任务。原编号按来源运行及版本重建，平台按原授权与唯一约束处理。"
+  ],
+  "private_logs_sha256": {
+    "main-red": "311efde40c14de8036a20191f7520fc71e308ae20a2c2fd0ee99fa4a322f36c6",
+    "ui-red": "baa5cb0aa77643fa03d2735b84d4bda6bb6a2e325754f2dcd38b4fd4405e787e",
+    "main-guard": "ea8319aa8be830a70ea5ff4fc7c61794e2bae159fecaaabd8469dd4159282c04",
+    "types-all": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "render-types": "ead2ffa99ca50ffd0788c0dd2e4e055a562206206a4df561868da25ad6627d54",
+    "ui-final": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "workbench": "b6edd21a2125faa71314832235f586fcfdd9b47e62598e04ffde7f3e0abdfcfc",
+    "rerun-https": "630e591a79100cfb26f097a9ea627808a8d6d4716f9c3b7e2e73d8e71bd36a2a"
+  }
+}

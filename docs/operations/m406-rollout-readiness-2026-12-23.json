@@ -1,0 +1,87 @@
+{
+  "task": "M4-06",
+  "criteria": [
+    "AC-14",
+    "AC-15",
+    "AC-24"
+  ],
+  "date": "2026-12-23",
+  "source": "b0c7cd62902eb00f3f6a37795a679ce0a6ae7974",
+  "phase": "集中验收",
+  "scope": "托管版本切换、依赖撤销与回退入口，指定站点只读迁移检查和隔离空库演练",
+  "result": "PASS",
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS arm64, Node 24.22.1, Electron, PostgreSQL 17.11, HTTPS/JWT, synthetic VM receipts, controlled gateway. Designated Linux host, Node 24.22.1, PostgreSQL 17.10 in an isolated temporary container.",
+  "faults": {
+    "before": [
+      {
+        "fault": "installation",
+        "targets": 3,
+        "members": 3,
+        "result": "completed"
+      },
+      {
+        "fault": "release",
+        "targets": 3,
+        "members": 3,
+        "result": "completed"
+      }
+    ],
+    "after": [
+      {
+        "fault": "installation",
+        "targets": 0,
+        "members": 0,
+        "result": "REVISION_CONFLICT",
+        "emptyBlocked": true,
+        "recovery": "draining"
+      },
+      {
+        "fault": "release",
+        "targets": 0,
+        "members": 0,
+        "result": "REVISION_CONFLICT",
+        "emptyBlocked": true,
+        "recovery": "draining"
+      }
+    ],
+    "counters": "targets 和 members 分别是部署就绪目标数和作业就绪成员数。撤销前 3 名成员均已就绪。emptyBlocked 表示撤销后再将可接单成员清空，独立复核提交失败且仍能创建回退作业。"
+  },
+  "checks": [
+    "部署排空时未释放的停止请求阻止发布。正常发布后恢复接单并执行受控任务，原修订的快照与回复保持一致。外部服务生命周期限制、兼容性记录不匹配、旧绑定隔离和回退由工作台套件覆盖。",
+    "依赖检查在准备期生效。提交切换时锁定可用配置选项、指定发行登记及 MCP 安装。无成员时也禁止失效版本完成。两项故障试验均回滚测试事务，未改动现场数据。",
+    "隔离 Electron 验证部分就绪及零成员依赖失效时不能完成切换，允许确认回退。控制面和桌面类型通过，626 项契约样例、15 项状态转换通过。"
+  ],
+  "site_preflight": {
+    "service_source": "0135fb01",
+    "live_applied_before": 6,
+    "live_applied_after": 6,
+    "pending_range": [
+      "006-session-run-history.sql",
+      "132-rollout-readiness.sql"
+    ],
+    "runtime_connections_at_inspection": 2,
+    "isolated_rehearsal": {
+      "starting_steps": 6,
+      "rolled_back": 127,
+      "committed": 127,
+      "final_steps": 133,
+      "repeated_steps": 0,
+      "source_and_target_fingerprints_matched": true,
+      "site_data_copied": false
+    }
+  },
+  "limitations": [
+    "补测首次在 Runner 握手过期处中断，未进入故障断言。保留失败记录，未修改超时或源码，全新临时数据库复跑通过。Vite 仍提示大分块。",
+    "未在现场停服、应用迁移或替换客户端。未验证真实成员负载下的并发撤销、跨节点失效、原生 VM、真实模型、三端安装版、数据恢复和独立备份。空库事务回滚不覆盖线上故障恢复。"
+  ],
+  "logs_sha256": {
+    "m406-ready-red.log": "88cf4940817cdacafd1876cfbad9b8ad22f33fc7d31ea9d19096e0174874ba4d",
+    "m406-ready-green.log": "a82c38d2bf0c770428283aefa3d787a399d67e2d46cd206acbfc87056e3e830b",
+    "m406-ready-final.log": "ee389b8cdb710a270b5a56c26131fcde99d3ec8c2afeee967690c839841e8efc",
+    "m406-ready-retry.log": "644e35178efd70ce78fb352fc9761fc35d2c4425ea0b18dfc2ddb70b766cdc78",
+    "m406-ready-renderer.log": "a37b86001d4181ee8e4b31808bbab448860b0fb4bb80c3236cf8acd2ae252bca",
+    "m406-ready-types-all.log": "a551aa9f8e4b2dc069707ed111eb54f5008fb6dc0508dba4934c89565ddc9b96",
+    "m406-ready-contracts.log": "01be2aeb5d70ac025fd05fc03dad27040963de0b69362271d49e5a75fc76bfbf"
+  }
+}

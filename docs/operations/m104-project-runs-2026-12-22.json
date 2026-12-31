@@ -1,0 +1,27 @@
+{
+  "task": "M1-04",
+  "source": "242008548766e3d97eeb7b86443fe5cd396e8873",
+  "phase": "development",
+  "parent_status": "IN_PROGRESS",
+  "delivered": "[任务中心](../operations/IDENTITY.md#查看项目任务与代停)支持同项目成员按会话查看指令、事件、用量与产物，分开记录已读。维护者可以填写原因代停单次运行，实际操作者和理由留在受限审计表，界面等待执行端确认。",
+  "checks": [
+    "11 隔离 PostgreSQL 17.10 与 Fastify 授权回归通过。Mac 端 37 项工作台测试、隐藏 Electron 控件回归、两端类型检查和 601 个契约样例通过。",
+    "11 临时数据库使用已暂存源码、无网络容器和临时套接字。先复现获授角色的同项目成员看不到任务，再验证会话筛选、不同成员已读互不影响、跨组织与跨项目访问被拒、撤权后读取和重放被拒、原提交人离开后任务仍保留。合成登录身份，数据库及应用授权实际执行。产物字节来自内存对象接口，HTTP Range 206 内容核对通过。",
+    "同键并发代停只生成一个回执和一条审计，改原因冲突，过期修订被拒。仅验证请求落库并进入 stopping。桌面模拟传输验证回执丢失与撤权，Electron 受控接口验证只读、填写原因、确认等待和同一会话筛选。Vite 提示部分块大于 500 kB。",
+    "五份隔离源码和依赖副本按哈希和占用情况核对后清理，11 可用空间增加 112738304 字节。Mac 临时测试输出已回收，保留工作区依赖和契约校验环境。"
+  ],
+  "private_report_sha256": {
+    "m104-shared-runtime-red.log": "57aada0e2ffea997f02c7cb1a3675c07070b6100cb26f500d5b2ea52609f11a0",
+    "m104-shared-session.log": "17fa5cad975dbf9c0e2ac1d7c1a794655691f4d32eb14d824ebcdff2fe2fa9f4",
+    "m104-shared-contract.log": "716e4362cebda78d04293d222122f2fb4ed0321fc3709d6200a44de49f68281d",
+    "m104-shared-control-final.log": "00d3d20600d5ecb5294689a96c114b87ba185e488392d6f5204818eea04f6cf8",
+    "m104-shared-types-final.log": "d81db6b96ff376bee64018b1c9cef3db7c57174ec1b31cedea1f6e5c383dba90",
+    "m104-shared-workbench.log": "ffd8ae9c07769e76bfb613cebc5524cba625e897b86aef4a0cc33b8706183ae2",
+    "m104-shared-renderer-final.log": "a8756cf054bafaddd362c417b7240827eef7064d11dd938fb22d4a01c7f4d80c",
+    "m104-shared-cleanup.log": "11cbf38bf0cc08b8c1d18a91d9777f4a7883e118bf21634d4486cf87171c4495"
+  },
+  "remaining": [
+    "对比和实验仍按提交人授权控制操作，尤其是尚未生成 Run 的队列任务不能由维护者整体代停。核对项目输入文件读取与当前授权的覆盖。",
+    "AC-02/03 集中核对三端安装版、真实身份、真实双组织、对象存储、活动下载与订阅撤权、完整路由回归、运行停止及终态确认。本次未变更常驻服务、真实租户或安装包。"
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "task": "M1-03",
+  "related_tasks": [
+    "M1-06",
+    "M1-07",
+    "M2-04",
+    "M2-05",
+    "M7-01"
+  ],
+  "cases": [
+    "AC-02",
+    "AC-04"
+  ],
+  "phase": "consolidated_acceptance",
+  "date": "2026-12-27",
+  "source": "b7ccc2be541501395c4f070f73d682ce8d626914",
+  "base": "7f225e67ae46add67f928b993ca5af4d48c26488",
+  "qualification_passed": false,
+  "parent_status": "IMPLEMENTED",
+  "environment": "macOS arm64, Node 24.22.1, isolated Chrome, disposable Keycloak 26.8.2 and PostgreSQL 17.11. Loopback HTTP discovery, HTTPS login and business API. External Keycloak realm and client with distinct API audience. Signed JWTs, real JWKS and private installer settings, schema bootstrap, initial project management grant.",
+  "commands": [
+    "bash deploy/identity/qualify-session.sh --external",
+    "bash deploy/identity/qualify-session.sh"
+  ],
+  "external": {
+    "authorized_projects": 1,
+    "controlled_deployments": 1,
+    "distinct_runs": 1,
+    "first_stream_sequence": 1,
+    "denied_status": 403,
+    "denied_count": 7,
+    "denied_routes": [
+      "project directory",
+      "management directory",
+      "deployments",
+      "receipt lookup",
+      "same-key POST",
+      "new-key POST",
+      "SSE resubscription"
+    ],
+    "stream_close_upper_bound_ms": 1536,
+    "limit_ms": 5000,
+    "access_unexpired": true,
+    "checks": [
+      "external site published the registered issuer and client on HTTP and HTTPS",
+      "PKCE, real JWKS, workbench audience and PostgreSQL identity",
+      "idle refresh rotated both tokens and preserved principal",
+      "one accepted command, same receipt on replay, first stream event (no worker)",
+      "desktop handshake and authorized project via HTTPS after rotation",
+      "denied project, deployment, new command, command replay and resubscription, active stream closed within 1536 ms",
+      "live mapping withdrawal refused admission and recheck before token expiry",
+      "logout revoked credentials, renewal rejected by issuer",
+      "external revocation ended idle desktop session, no further directory traffic",
+      "expired access rejected after verifier clock tolerance"
+    ]
+  },
+  "standalone": [
+    "PKCE, real JWKS, workbench audience and PostgreSQL identity",
+    "idle refresh rotated both tokens and preserved principal",
+    "live mapping withdrawal refused admission and recheck before token expiry",
+    "logout revoked credentials, renewal rejected by issuer",
+    "external revocation ended idle desktop session, no further directory traffic",
+    "expired access rejected after verifier clock tolerance"
+  ],
+  "earlier_runs": [
+    "First browser helper exited unsuccessfully. Exact failure unknown. Added bounded browser diagnostics without credentials.",
+    "The probe used null for the initial cursor. Corrected to the actual desktop call with undefined.",
+    "The unregistered fixture was rejected with CAPABILITY_UNSUPPORTED (422). Registered only the controlled test deployment via the existing catalog fixture. Admission checks remained enabled."
+  ],
+  "limits": [
+    "Desktop main modules, controlled target, no Worker, model request or Harness execution. No OS installation or system credential verification.",
+    "No real customer identity tenant or generic RFC 9068 service. External mode used an independently started Keycloak. The default session regression covers authentication, not the external-mode business routes.",
+    "Revocation is the platform identity mapping withdrawal. An issuer-side refresh revocation alone was checked on renewal. File transfers, cross-platform installation, and designated host remain outstanding."
+  ],
+  "private_log_sha256": {
+    "m103-external-final.log": "b41bbde615a10527b76f84551a616196c4270ef4d1a3431868a8e189a0d3f22d",
+    "m103-external-directories.log": "48b1a07eaca9a8d18eb444937170f90c98278111d01820ca78086d5bf1f6b3e5",
+    "m103-external-standalone.log": "e7046350f1c349b248fd2ee5dd353008ddf0b0eb36ba2c4b5d67317f3567af34",
+    "m103-external-stream.log": "a236646b32347b0e50ff2b5495140220580c54a8b66c8da8d3271c84209dd5c7",
+    "m103-external-enrolled.log": "8be51868db23db7d4f133aef2cc65bcae8bfbab5ba0b87a85af630e305b0f9ea",
+    "m103-external-first.log": "088f3cbca1ce7dcafe335ac94aa5d72fed17c51bfe790fccc2c0fe614b764d95",
+    "m103-external-observe.log": "0e3da1322542657c2e08e8a0c1a1931a2bf10291b90d2ca8f864bc1b122de3ff"
+  }
+}

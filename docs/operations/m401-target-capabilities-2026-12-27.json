@@ -1,0 +1,39 @@
+{
+  "task": "M4-01",
+  "related": [
+    "M3-02"
+  ],
+  "criteria": [
+    "AC-15"
+  ],
+  "date": "2026-12-27",
+  "parent_status": "IMPLEMENTED",
+  "source": "0bbcb10dd5a11d70b19b299eb9ebfe777ab9c1d3",
+  "source_check": {
+    "commit": "0bbcb10dd5a11d70b19b299eb9ebfe777ab9c1d3",
+    "tree": "7730ef3d602d9afbe76fdd0f5f94773a4d60494f",
+    "files": 1319,
+    "approved_for_distribution": false
+  },
+  "environment": "macOS arm64, Node 24.22.1. TypeScript renderer and hidden Electron window with controlled desktop APIs.",
+  "checks": [
+    "Reproduced enabled file selection and reservation before destination capabilities were checked.",
+    "Managed source with workspace VM stop and approvals, external target with logical stop, disabled approval and unknown file support. A delayed source response cannot clear target restrictions. Refresh while pending prevents creation.",
+    "After explicit removal of both requirements, text-only handoff is enabled. File selection requires destination evidence. Loss of support while reopening a reserved handoff blocks sending and preserves draft and attachment until user deselects it. Restoring support does not silently reselect files. No automatic submission."
+  ],
+  "reused_control_plane": {
+    "source": "241a8e6a8bf6d1aca60fa5275a6ef2dc9d715025",
+    "https_log_sha256": "7ffcf42ec2c3b8817e822f963f7ac348d26e2d5e8add3d49b2510c41692008f9",
+    "scope": "Unchanged workbench API suite previously verified 422 CAPABILITY_UNSUPPORTED on missing approval, files, strong stop, usage, memory and MCP. Not a joint UI/API run."
+  },
+  "private_log_sha256": {
+    "repro": "b2d4d4b543ee32d733f05446c3ca43c719782b6468f8bacf253156ebe692acd0",
+    "fixed": "d1e253fd7747bdd235d68d155d1c00fd90f01b3570afb0f6abb2fddd250d2f37",
+    "restored": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "race": "3714beb79ff40f1a84730aa541e50c3e815dcbd6bd5df5a46ae3f845503e1551",
+    "source": "be95a536d4ba673662f1e12f2fc6f4a5a3535d4f5f1628f93da8df9052226325"
+  },
+  "remaining": [
+    "Installed clients, real managed and external deployments and full AC-15 qualification on at least three eligible releases. No production service update."
+  ]
+}

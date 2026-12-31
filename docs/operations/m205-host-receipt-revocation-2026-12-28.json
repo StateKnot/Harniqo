@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-28",
+  "phase": "consolidated_acceptance",
+  "task": "M2-05",
+  "related_tasks": [
+    "M0-05",
+    "M2-08",
+    "M2-07",
+    "M4-07"
+  ],
+  "cases": [
+    "AC-07",
+    "AC-08"
+  ],
+  "source": "173e590d91e89b4cb1f876743d96a4fd05cfb5e7",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "host": "Designated Linux acceptance server. Pinned Node 24.22.1. Two separate checks, no live deployment mutation.",
+  "receipt_replay": {
+    "inputs": "lan-workspace-resume-2026-12-28.json#broker_host_stop",
+    "evidence_hashes_matched": 2,
+    "original_proofs_verified_by_control_plane": 2,
+    "supervisor": "Original generation 2 launch claims from the stopped Broker journal. Replayed signed observations through stepWorkspaceVm. The assignment wrapper and callback are synthetic. Used a serialized checkpoint for recoveryReceipt and vmStopReport.",
+    "assertions": [
+      "Expired launch blocked",
+      "Generation 1 receipt from the same workspace refused on revoke and recovery",
+      "Generation 2 accepted and recovered report verified by verifyBrokerStop",
+      "No repeat revoke after stop proof recorded",
+      "Acknowledged receipt not exported again"
+    ],
+    "probe_sha256": "22b9cc9d73a94754cc3135d0bcff5432796bda24c32828b717ce95cfc55f014b",
+    "first_probe_sha256": "6b019e237c5cf4d16f00e8c6ad32fbf1a197a7d0ee79018644ee450c5a42de98",
+    "correction": "The first fixture rounded the outer lease down to milliseconds and failed vm_lease_mismatch for fractional seconds in the original Python launch. Rounded the synthetic outer deadline up to the next millisecond. Original proofs and launch claims unchanged. SQL issued leases use integral seconds."
+  },
+  "gateway_revocation": {
+    "command": "node --test apps/control-plane/workbench-routes.integration.ts",
+    "postgres": "17.10",
+    "image_id": "sha256:af194ccf3e2d7fe367012c7b88ce8b816c5c889b18a5b316799a1f0d7eac746a",
+    "harbor": "0.30.0",
+    "isolation": "Temporary database, distinct roles, loopback HTTPS, controlled SSE upstream, simulated guest and stop signatures. The cancellation uses the workbench API.",
+    "observed": {
+      "exit": 0,
+      "tests": 1,
+      "skipped": 0,
+      "provider_requests": 1,
+      "both_streams_closed_ms": 950,
+      "deadline_ms": 4000,
+      "confirmed_responses": 0,
+      "model_after_stop": 403,
+      "tool_step_after_stop": 403,
+      "temporary_database_removed": true
+    },
+    "other_assertions": {
+      "frozen_input_bytes": 300123,
+      "offsets": [
+        0,
+        130000,
+        260000
+      ],
+      "starts": 1,
+      "shared_worker": {
+        "opencode_turns": 2,
+        "openclaw_sends": 1,
+        "missing_ca_isolated": true,
+        "reconciled": true,
+        "controlled_adapters": true
+      }
+    },
+    "private_log_sha256": "2be1b4f6131929373126bcbd6e6f68b4cc868800b654f74a17f4c17ca9456a94"
+  },
+  "remaining": [
+    "Single real managed VM assignment through Supervisor, authenticated Runner API, database receipt and final status",
+    "Real VM model egress, provider accounting and simultaneous cancellation under production policy",
+    "Live multi-Harness and cross-platform acceptance"
+  ]
+}

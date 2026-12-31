@@ -1,0 +1,41 @@
+{
+  "date_utc": "2026-12-29",
+  "tasks": [
+    "M6-07",
+    "M1-04"
+  ],
+  "cases_partial": [
+    "AC-03"
+  ],
+  "source": "6e998d77be332fa535868c69a3afebe20371d406",
+  "previous": "m607-installed-save-2026-12-29.json",
+  "scope": "macOS arm64，Electron 工作台和评测界面，受控桌面接口。未启动安装版，未调用模型。原安装版确认过撤权后阻止保存。本次补充切换项目的界面行为。",
+  "finding": "工作台按选中项目过滤评测目录。该项目撤权后，评测区提示没有可读取的项目，原有刷新操作只能重新查询当前项目。即使账号保留其他项目也无法从这里选择。",
+  "change": "区分当前项目无可读评测内容和账号无项目。评测区提供“刷新并选择工作台项目”，重新读取账号目录并将焦点交给项目选择框。保留显式选择和草稿保护。同步更新安装版验收流程与操作说明。",
+  "checks": {
+    "red": "使用原界面重现导出撤权后工作台选择入口缺失。",
+    "typecheck": [
+      "main",
+      "renderer",
+      "test"
+    ],
+    "desktop_tests_passed": 245,
+    "electron": "先进入有三个部署的项目，打开报告并导出。受控接口返回 access_denied，原项目的评测目录变为空。确认保存失败提示，旧报告与原实验编号消失。通过新入口刷新，仅剩一个只读项目时仍需手动选择。切换后原部署消失，评测区初始折叠。展开后只见只读项目和空实验列表。再撤销最后的项目，工作台明确提示无项目。",
+    "experiment_requests_after_denial": [
+      "list on remaining project"
+    ],
+    "replayed_export": false,
+    "installed_switch_verified": false,
+    "model_calls": 0,
+    "baseline_credit": 0
+  },
+  "private_logs_sha256": {
+    "before.log": "7fddb199357e1ec79ecb45c5ef5f196b69fbb784d10463915b04d0e62881b41c",
+    "final.log": "54ebb257795584d75fa5cb1ab14c5d0123549238ababc2aac4ff8908cc0c5656"
+  },
+  "remaining": [
+    "局域网连接超时，备用转发在 SSH 握手前断开。待核实上轮临时服务、容器及评分资源的回收情况。",
+    "使用修复后的安装版和真实控制面复验撤权后切换只读项目、无文件写入和无重复下发。",
+    "M6-07 保留完整授权矩阵和实际到期清理。M6-08 保留正式候选、实际模型与参数证明、180 项自然基线和单列可靠性实验。"
+  ]
+}

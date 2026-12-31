@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "plugin-letta",
+  "version": "1.0.0",
+  "protocol": "letta",
+  "path": "/v1/agents/agent-REPLACE/messages",
+  "health": "/v1/health/"
+}

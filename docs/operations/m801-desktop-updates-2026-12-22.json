@@ -1,0 +1,21 @@
+{
+  "task": "M8-01",
+  "source": "0412c58c921ea2862e751dad856ed0ebdc8489d1",
+  "phase": "development",
+  "parent_status": "IMPLEMENTED",
+  "delivered": "[桌面更新与恢复](../operations/DESKTOP-UPDATES.md)将稳定版和预览版公钥、来源绑定到原生发行包。签名工具核对构建回执和安装包，桌面主进程验证序号、期限与文件摘要，单独确认下载及安装，中断后可重新检查并复用完整包。",
+  "checks": [
+    "三个 TypeScript 配置、18 项回归、macOS 隐藏窗口 IPC 检查与隔离渠道构建通过。",
+    "临时密钥、合成原生回执、内存响应和替代系统安装器覆盖签发、重放、换包、撤回、中断、重试与清理。没有正式签名、上传或安装。",
+    "本机开发构建在源提交前执行，工作区有当前修改。Vite 提示存在大于 500 kB 的分块。"
+  ],
+  "private_report_sha256": {
+    "m801-update-regression.log": "d5ea41b3e204864eac079354c5f58a4481d69f2cfb348cc6e7aeae83fe251e26",
+    "m801-update-build.log": "cbf45774116e8ab20d7ddb8a1aac4edd5c9b50d1020f723b64a27949a0c28634",
+    "m801-update-smoke.log": "f60bd5aefb3616df27377c3818e9acf134a40ebde6c9ed82821b56b5de9c15eb",
+    "m801-update-channel.log": "a28845264afc015a95067efc4d0929a901812f8ae19b2fce7649f7c6c62863f1"
+  },
+  "remaining": [
+    "正式证书、公证与时间戳、受控分发、真实系统安装升级、取消恢复、撤回、用户数据与云端任务连续性均待四组合集中验收。"
+  ]
+}

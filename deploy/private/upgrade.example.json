@@ -1,0 +1,13 @@
+{
+  "platform": "518bfd49-a514-470a-91ba-f17af9c13448",
+  "epoch": "90aae591-9026-42cb-891f-efad4ff04ed0",
+  "intakeRevision": "fbf36843-0952-4e67-8871-a53f68c1d779",
+  "restoredPoint": "/srv/harniqo/restore/verified-point",
+  "receipt": "/srv/harniqo/restore/receipt.json",
+  "receiptSha256": "replace-with-independent-receipt-sha256",
+  "currentControlSha256": "replace-with-current-control-release-sha256",
+  "currentRunnerSha256": "replace-with-current-runner-release-sha256",
+  "candidate": "/srv/harniqo/releases/candidate",
+  "candidateControlSha256": "replace-with-candidate-control-release-sha256",
+  "candidateRunnerSha256": "replace-with-candidate-runner-release-sha256"
+}

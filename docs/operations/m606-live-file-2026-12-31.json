@@ -1,0 +1,110 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-06": "IMPLEMENTED",
+    "M4-01": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "scope": "One exploratory attachment experiment on an isolated site. A file-capable native candidate runs. A text-only plugin remains in the plan without receiving the file or an execution.",
+  "desktop": {
+    "version": "0.1.0",
+    "osVersion": "26.6.2",
+    "arch": "arm64",
+    "sourceCommit": "14ae8e7b3108f2304c938270b689bafff036957e",
+    "sourceDirty": false,
+    "signingMode": "ad-hoc-local",
+    "notarized": false,
+    "installedAsarSha256": "26415ac42b05cc6be9eca42e4d635ccbd1ff562e2ae6dd3b191c6c9c188b15ff"
+  },
+  "serverSource": "0669096babc58cb284b728b39ad562ed0b8de6e4",
+  "actions": [
+    "Saved a confidential single-task subset of Starter 20 through the installed UI. Matched the exact input digest, candidate order, issues and manifest before starting.",
+    "Started once from the installed client after checking the eligible workspace and grading capacity. One command, one execution, no retries.",
+    "Reopened the saved experiment from a fresh signed-in profile. Both the comparison and trial detail matched the prompt, ordered file metadata, reply, and primary grade. The skipped column showed the reason without a reply or grade. No extra execution."
+  ],
+  "input": {
+    "task": "orders",
+    "instruction": "读取附件 orders.txt。仅统计 paid 订单的 amount，按地区求和。只回复一行，格式为 East=整数,West=整数。",
+    "inputSha256": "9b69995d6f0f985210c63cdcc356e323a50e334a624d140c09ef2beb0d15de17",
+    "files": [
+      {
+        "filename": "orders.txt",
+        "sha256": "0fac033f71991e63a140b44ac84aeb7d8d10a730053dd55cc0d5fff814088a97",
+        "size_bytes": 89
+      }
+    ],
+    "allOrderRowsInReadResult": true,
+    "rowsInUserMessage": false
+  },
+  "candidates": [
+    {
+      "harness": "openclaw",
+      "version": "2026.10.8",
+      "runs": 1,
+      "state": "succeeded",
+      "reply": "East=55,West=60",
+      "outputSha256": "cbb721a48b9b48b2d65c1132d1f10b70434d714b82e0d09640ab4c83e7124c71",
+      "grade": {
+        "verifier": "exact_text",
+        "score": 1,
+        "passed": true,
+        "archiveSha256": "91c6112d339be58d3dff9b1093f5fb7d2d572c20b579b9f0d1e0430b64f1fef0",
+        "isolatedKvm": true,
+        "networkInterfaces": 0,
+        "stopReceiptChecked": true
+      }
+    },
+    {
+      "harness": "plugin-langgraph",
+      "version": "1.3.6",
+      "state": "incompatible",
+      "issues": [
+        "files"
+      ],
+      "displayedReason": "未派发 · 文件读写能力不足",
+      "runs": 0,
+      "attempts": 0,
+      "grades": 0,
+      "billing": "no_run"
+    }
+  ],
+  "firstAndFinal": {
+    "planned": 2,
+    "valid": 1,
+    "passed": 1,
+    "delivered": 1,
+    "incompatible": 1,
+    "effectiveSuccess": "1/1",
+    "plannedDelivery": "1/2",
+    "validCoverage": "1/2"
+  },
+  "usage": {
+    "modelRoute": "qwen3.8-flash",
+    "gatewayResponses": 4,
+    "readContinuations": 3,
+    "input": 15046,
+    "output": 382,
+    "total": 15428,
+    "execution": "unpriced",
+    "grading": "unpriced"
+  },
+  "privateEvidenceSha256": {
+    "save": "6af30bad9a863b8c31f12789e7caad26a38e14bd60d8cc99aac0bda4a803493b",
+    "start": "88127028c2ec2343a5acd2bdf67e4ff4d63fb45adfa1a58930c2514dae5439c2",
+    "read": "4c064648783eb5bbdba9f7cf9ca904928737b45b020038b254003756131bd6c4",
+    "order-result": "73aa9785866a1bb4e018ccec0b1d7b60e22ac3fb7a3837ea99354e7d561bf9e7",
+    "order-report": "b1c81e538b24208e27fe4e97ab9a664abd55433f17572811e0a8d7b49d7b5d22",
+    "order-grade": "91c6112d339be58d3dff9b1093f5fb7d2d572c20b579b9f0d1e0430b64f1fef0",
+    "confirmed": "9d2e89ae1161961e195036785a7c6f06cf73e2edc6b2a9d360d18f998ad9273e"
+  },
+  "checks": [
+    "Renderer reproduced a missing reason for the incompatible candidate. After the change, the displayed issue belongs only to that trial. The cancelled candidate retains its separate state.",
+    "Desktop type checks and 261 tests passed on macOS. Four loopback tests needed a local listener and passed with it enabled.",
+    "Compared the actual snapshot with the reviewed input and the tool results. All four gateway responses belonged to one authorized execution. Token counts matched the attempt ledger. The plugin had no Run, Attempt, or grade.",
+    "Preserved the checked hashes, grade archive and report outside the build cache. Stopped the temporary stack and SSH forward. Removed the test-only desktop package and grading layers."
+  ],
+  "limits": [
+    "No file support added to the text-only plugin. No new plugin counted. No daily service or client upgrade.",
+    "No signed release, Windows/Linux live site, stable three-candidate comparison, full 180-trial baseline or monetary settlement qualification."
+  ]
+}

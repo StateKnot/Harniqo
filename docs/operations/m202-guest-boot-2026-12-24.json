@@ -1,0 +1,40 @@
+{
+  "task": "M2-02",
+  "related_tasks": [
+    "M0-05"
+  ],
+  "date": "2026-12-24",
+  "phase": "consolidated_acceptance",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "source": "5c833e392469259402fcc0a7054dba6424515a28",
+  "qualification_source": "5415a69f2a1800bb379215131945f559f64ea873",
+  "site_before_fix": {
+    "date": "2026-12-23",
+    "base_sha256": "6f05c8cb74262af1ed07c804d4446a62bc6c5038a4c2333326cffa4895f94603",
+    "provider": "scripted",
+    "attempt": "first cold boot",
+    "phase": "ready",
+    "result": "FAIL",
+    "last_probe": "unavailable",
+    "model_requests": 0,
+    "steps": 0,
+    "diagnostic": "独立诊断启动显示网卡地址和数据盘已就绪，workspace-guest.service 为 inactive/dead，重试 0 次。两轮日志均显示所建临时域已回收。诊断镜像未参与验收。"
+  },
+  "change": "Ubuntu Noble 的 cloud-final.service 在 multi-user.target 之后运行。把等待 cloud-final 的工作区服务挂到 cloud-init.target，避免形成启动循环。原基础盘不包含此修复。",
+  "checks": [
+    "macOS arm64，Python 3.12 基础盘及验收用例 13 项通过，Node 24.22.1 Guest 种子及重启用例 2 项通过。首次归档因 Guest 源文件尚未提交被拒，提交后按同一规则复验。",
+    "Ubuntu 24.04 arm64 隔离容器，systemd 255.4-1ubuntu8.19。使用实际 cloud-init 单元、镜像安装脚本的 Docker 单元及新旧工作区单元，systemd-analyze verify 两次均返回 0。旧图明确删除 workspace-guest.service/start，新图无循环。未启动 Docker 或 Guest 进程。",
+    "独立 systemd 测试根重现原循环并验证修改后的启动图，加入 Linux CI。双虚机脚本核对 mTLS 身份、一次性文件标记、工具执行、启动回执和停止证明，修复后尚未在现场运行。"
+  ],
+  "limitations": [
+    "2026-12-24 指定服务器局域网 SSH 被拒，转发握手超时或关闭。未同步现场、未重新封盘、未部署，无法确认修复后真实 Guest 首次启动或 Hermes 文件回复。",
+    "下一步在独立工作树重新构建和核验镜像，执行 workspace_pair.py。真实模型、生产 Broker 签名回收、故障隔离、资源限制、恢复和安装版联调仍待验。"
+  ],
+  "private_report_sha256": {
+    "m202-order-committed.log": "e72bfb3aa2b2e975966050d01da8aac67cf853238a93b0ef068aad20d837cd34",
+    "m202-pair-cases.log": "761b04011214ffc91e01629da163b118cf72441fe27b78454a03331e7ff20c06",
+    "m202-boot-systemd.log": "5c5d9a9e4ab55e2d390edeaeefc949f2ed12331c08e69e9899bb0a7709943a87",
+    "m202-boot-noble.log": "5d64b6759887db10beaba13b91aaf6bf8a5e61ec2431e8d3d6e4fade226e119f"
+  }
+}

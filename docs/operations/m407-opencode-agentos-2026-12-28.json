@@ -1,0 +1,119 @@
+{
+  "date": "2026-12-28",
+  "task": "M4-07",
+  "related_tasks": [
+    "M4-03"
+  ],
+  "cases": [
+    "AC-09",
+    "AC-15"
+  ],
+  "phase": "consolidated_acceptance",
+  "source": "e0cafef62b1cfdb69ef2ab4cd43b619e1b07ee4a",
+  "parent_status": "IMPLEMENTED",
+  "qualification_passed": false,
+  "environment": "指定 Ubuntu amd64 主机，OpenCode Server 1.19.5，专用部署、临时项目、Worker、mTLS Connector、PostgreSQL 17.10。内部 Docker 网络，测试程序从宿主回环连接该容器。模型请求经过私有 HTTPS 中继，AgentOS 实例侧使用已授权的虚拟密钥。",
+  "image_id": "sha256:ef392b1148602b61ad4ea1e9dcca9b05337adc3c7ef9fc97434d632c69b8373c",
+  "adapter_sha256": "9791e62cdb2cec1e8a6f311b0d378c64a52f3168fe098df6f1dc5db0e0000e5b",
+  "ca": {
+    "source": "10dd5f7c5b4e85af5da16f7d5e2ee36e471ae058",
+    "networkless_control": "同版原生 Server 连接本地脚本模型。只读挂载私有 CA 后收到鉴权请求，移除后 21 秒超时。",
+    "provision": "固定单张 CA 文件，检查只读挂载与配置摘要。保持原生镜像、入口、口令验证和工具策略。类型与 13 项部署回归通过。",
+    "tests_sha256": "1ad9970c84169591f468fd78cc6eaa786a00f8a6553f1a58ce1c039e3daebd24",
+    "with_sha256": "7313dbc78ca23c8d734504e0d226dd2f78ae211ad657a8d3ae631e8d0e5f56a0",
+    "without_sha256": "932044dbcd97617ec00558e0a5c62b0e9843ddb000401f0260a72f93f0dee962"
+  },
+  "initial_failure": {
+    "real": "首轮回复匹配，原生记录 2762 token，紧接着提交第二轮收到 503 UPSTREAM_UNAVAILABLE。",
+    "controlled": "保留同版原生 Server，切换为持续时间可控的测试上游，每 100 ms 只读观察执行绑定。任务成功时就绪状态尚未恢复。未自动重发命令。",
+    "ms": {
+      "ready_false_while_running": 12452,
+      "succeeded_but_unready": 13052,
+      "followup_503": 13317,
+      "next_ready": 15556
+    },
+    "real_sha256": "45703d47c48e99bee2b04854771ef2ccdbc109d4d30d8d0420c9b2e9666064ce",
+    "controlled_sha256": "0316660873c2b0d7ce979815b98d911377936910711dbb452ee7bf4de62f364f"
+  },
+  "fix": "确认写进程退出后，Worker 在公布终态前按原绑定复核就绪状态。按目标串行处理心跳和复核，避免早发晚到的结果覆盖新状态。复核失败仍可保存已确认的终态，下一轮必须通过既有就绪检查。",
+  "regression": {
+    "suite": "apps/control-plane/workbench-routes.integration.ts",
+    "postgres": "17.10",
+    "exit": 0,
+    "tests": 1,
+    "skipped": 0,
+    "case": "模拟 OpenCode 在退出时丢失就绪标记，首轮成功时验证可用目标数，随后原生续聊。另含共享 Worker 故障隔离、模型归属变更与授权拒绝。",
+    "log_sha256": "4655855b729fcb9a7b2d07a0a7955023c3bd2391e5af195d1ed606356112e969"
+  },
+  "observed": {
+    "harness": "opencode",
+    "identity_without_access_http": 403,
+    "unsupported_tool_approval_http": 422,
+    "commands": 2,
+    "run_ids_distinct": true,
+    "repeated_same_command_key_same_run": [
+      true,
+      true
+    ],
+    "worker_bindings": 2,
+    "upstream_requests": 2,
+    "requested_model": "qwen3.8-flash-group",
+    "agentos_reported_models": [
+      "qwen3.8-flash-group",
+      "qwen3.8-flash-group"
+    ],
+    "upstream_http": [
+      200,
+      200
+    ],
+    "upstream_messages": [
+      2,
+      4
+    ],
+    "terminal_states": [
+      "succeeded",
+      "succeeded"
+    ],
+    "same_native_session": true,
+    "exact_random_code_replies": [
+      true,
+      true
+    ],
+    "code_in_second_instruction": false,
+    "history_and_contiguous_events_checked": true,
+    "events": [
+      8,
+      9
+    ],
+    "usage_source": "opencode_message_usage",
+    "precision": "actual",
+    "native_total_tokens": [
+      2787,
+      2880
+    ],
+    "writer_exited": true,
+    "temporary_resources_released": true,
+    "ms": {
+      "unready_while_running": 12445,
+      "first_success_ready": 13146,
+      "second_accepted": 13448,
+      "second_reconciling": 24859,
+      "second_success_ready": 26361
+    }
+  },
+  "evidence_sha256": {
+    "api_probe": "387388c5f12362371ef2c29adf1e35eaaa20f40fa9ba3dee94bd0dbdcab3a4a2",
+    "site": "44641dd99c0b00dd7a2bd45a7cfb89f7368cc1b896155906006c62cdc79e92c4",
+    "forwarder": "8c55681b92251b4c54ba638ca734a3df60e4099a14e0e6d1dccfa37cc67b6229",
+    "worker": "525f6e6c02cbc589e62b45caa7b1208edf24bcc656579e65a73c8c2fa1deff68",
+    "run": "354beb4612203abae9d3963039753085bcece0224e92489a662e5f6f5d6681b8",
+    "driver": "0a9773780315d91dd293c51a5ad52d2ce6406a97cef63f704b8f6cd381918b78"
+  },
+  "limitations": [
+    "测试工具通过工作台 API 发起，未使用安装版。隔离站点使用测试目录清单和固定目标，未变更常驻服务。",
+    "同键重发覆盖幂等，未切断提交响应。中继缓存完整上游响应，未验首字延迟或流式取消。",
+    "模型名称为网关报告的路由组。原生 token 总数未与计费账单对账。",
+    "安装版、正式发布清单、审批与文件、跨租户隔离和多部署故障仍待验。",
+    "第二轮曾短暂进入 reconciling 并自行收敛。时序数据来自单次运行的只读采样，不作性能保证。"
+  ]
+}

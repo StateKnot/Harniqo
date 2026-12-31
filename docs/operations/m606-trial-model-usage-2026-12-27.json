@@ -1,0 +1,68 @@
+{
+  "task": "M6-06",
+  "parent_status": "IMPLEMENTED",
+  "related": [
+    "M6-08",
+    "AC-21",
+    "AC-22",
+    "PR-01"
+  ],
+  "source": "fc85406def06edfd966ea6acb210fcf7c67689bf",
+  "date": "2026-12-27",
+  "phase": "consolidated_acceptance",
+  "environment": "macOS arm64, Node 24.22.1, Electron 45.2.1, local HTTPS, disposable PostgreSQL 17.11",
+  "before": [
+    "A Hermes run accepted OpenClaw usage. Unknown prices also allowed a total below a measured component.",
+    "Trial usage lacked the planned model comparison and attempt attribution checks."
+  ],
+  "checked": [
+    "Run usage validation for all four Harness sources, including paged results, absent observations and impossible counts. 16 tests passed.",
+    "Electron renderer and desktop TypeScript. A retry reports a different model, an unknown model stays unknown, a native call on an undispatched attempt and a foreign allocation both hide that page while retaining separate details.",
+    "Controlled cancellation before native start. The desktop matched the environment allocation to the report and bill and observed no model usage."
+  ],
+  "controlled_results": [
+    {
+      "scope": "M6-02 desktop matrix",
+      "purpose": "exploratory",
+      "positions": 180,
+      "eligible": 120,
+      "uniqueTrials": 180,
+      "incompatible": 60,
+      "reportMatches": true
+    },
+    {
+      "scope": "M6-06 cancelled trial usage",
+      "allocationMatched": true,
+      "modelRecords": 0
+    },
+    {
+      "scope": "M6-06 desktop experiment",
+      "planned": 180,
+      "valid": 0,
+      "cancelled": 120,
+      "incompatible": 60,
+      "ledgerPages": 6,
+      "bills": 180,
+      "traceEvents": 4
+    },
+    {
+      "scope": "controlled experiment execution",
+      "reportDenominator": 180,
+      "planned": 180,
+      "cancelled": 120,
+      "incompatible": 60,
+      "admitted": 1,
+      "modelCalls": 0
+    }
+  ],
+  "limits": "No native model calls. The controlled 180 entries include cancellations and incompatibilities. Three real stable integrations, cost reconciliation and the independent reliability experiment are pending.",
+  "private_sha256": {
+    "usage-source-red": "3c457675e2a01ba86d3c5cf0429f33341aa7a73ba681d7780e946f84ec895318",
+    "usage-totals-red": "d4b6c7c1a6028ab23223aa7b300cfb33e13d62ee8714e2c78d45a4f764ecf3e7",
+    "usage-ui-red": "d9d4ed9747834113c984e5436ce5c8486834aec9d14b05043f009693afe370c3",
+    "usage-totals-green": "c46fe2816f51d9ff84f36763d2c54db313e23415b81b042dee1aa0f70b8d1f71",
+    "usage-types": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "usage-ui-green": "6a8726365d89853734ed517bc9ba631fa9e61d803902ba1b8f66401fbcb581d5",
+    "usage-https": "b8529897ae3e7393dd4893f73a96519c4d42be82916f6f75a4430de8c49de23b"
+  }
+}
