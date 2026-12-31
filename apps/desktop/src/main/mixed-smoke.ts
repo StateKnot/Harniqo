@@ -55,9 +55,25 @@ type Fixture=NonNullable<ReturnType<typeof mixedDrill>>;
 type Step='PREVIEW'|'PUBLISH'|'PLAN'|'SAVE'|'OPEN'|'START'|'REPORT'|'COMPARE'|'REPLY'|'EXPORT';
 const prompt='Return the sum of 17 and 8 as digits.';
 
+// A text-only trial can still require the deployment's approval capability.
+// Check the visible preflight rows independently. Never authorize a tool here.
+export function mixedApprovals(pins:{required_capabilities:string[];capabilities:string[];approval_enabled:boolean}[],
+  rows:string[],summary:string) {
+  if(pins.length!==2||rows.length!==pins.length) throw Error();
+  let count=0;
+  for(const [i,pin] of pins.entries()) {
+    const required=pin.required_capabilities.includes('tool_approval');
+    if(required&&(!pin.approval_enabled||!pin.capabilities.includes('tool_approval'))) throw Error();
+    if(rows[i]!== (required?'可执行 · 部署要求审批能力':'可执行')) throw Error();
+    if(required) count++;
+  }
+  if(summary!=='可执行 2 · 不兼容 0 · 要求审批 '+count) throw Error();
+  return count;
+}
+
 // Serialized into the installed renderer. Exercise the visible controls and
 // their normal IPC handlers. Do not call a second API to fill missing results.
-async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:string) {
+async function exercise(checkApprovals:typeof mixedApprovals,{targets,source}:Fixture,step:Step,index:number,prompt:string) {
   const wait=async<T>(read:()=>T,timeout=15000)=>{
     const until=performance.now()+timeout;
     do {
@@ -133,13 +149,16 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
   const sha=summary.match(/清单 SHA-256 · ([a-f0-9]{64})/u)?.[1];
   if(!id || !sha || (source && (id!==source.id || sha!==source.sha))
     || !summary.includes('Mixed text · v1 · 探索实验') || !summary.includes('1 项任务 × 2 个候选 × 1 次重复，共 2 项试验')
-    || !summary.includes('可执行 2 · 不兼容 0 · 要求审批 0') || !summary.includes('未启用自动重试')
+    || !summary.includes('未启用自动重试')
     || !summary.includes('最大并发 1 /') || !summary.includes('实验最多 2 次运行')
     || pins.length!==2 || targets.some((t,i)=>pins[i].harness!==t.harness || pins[i].deployment_id!==t.id)) throw Error();
+  const approvalCount=checkApprovals(pins,
+    all(plan,'table[aria-label="计划试验明细"] > tbody > tr > td:nth-child(5)').map(td=>td.textContent!),
+    all(plan,':scope > p').find(p=>p.textContent?.startsWith('可执行 '))?.textContent??'');
   if(step==='SAVE') {
     await click('确认保存实验');
     await wait(()=>panel.textContent?.includes('已保存实验清单 · '+id));
-    return {id,sha};
+    return {id,sha,approvalCount};
   }
   const progress=()=>panel.querySelector('.experiment-execution')?.textContent;
   if(step==='START') {
@@ -167,7 +186,7 @@ async function exercise({targets,source}:Fixture,step:Step,index:number,prompt:s
     // A lost command reply and a failed immediate read put the first
     // automatic read 15s away. Allow for all three requests, never reclick.
     await wait(()=>/^(执行中|执行结束) · 计划 2/u.test(progress()??''),45000);
-    return {id,sha,availability,graders};
+    return {id,sha,availability,graders,approvalCount};
   }
   if(step==='REPORT') {
     await wait(()=>progress()?.includes('执行结束 · 计划 2 · 运行成功 2') &&
@@ -415,7 +434,7 @@ export async function inspectMixed(window:BrowserWindow,fixture:Fixture) {
   const step=async(action:Step,index=0)=>{
     try {
       const args=JSON.stringify([fixture,action,index,prompt]);
-      return await window.webContents.executeJavaScript('('+exercise.toString()+')(...'+args+')',true);
+      return await window.webContents.executeJavaScript('('+exercise.toString()+')('+mixedApprovals.toString()+',...'+args+')',true);
     } catch { throw new SmokeFailure('HARNESS_MIXED_'+action+'_'+index); }
   };
   if(fixture.phase==='save') {

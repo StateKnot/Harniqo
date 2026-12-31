@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { checkOrderRates } from '../src/main/orders-smoke';
-import { checkedResults, mixedDrill } from '../src/main/mixed-smoke';
+import { checkedResults, mixedApprovals, mixedDrill } from '../src/main/mixed-smoke';
 
 test('independently scored replies require distinct receipts, original output hashes and correct named rates',()=>{
   const rows=['24','25'].map((answer,i)=>({
@@ -29,6 +29,21 @@ test('independently scored replies require distinct receipts, original output ha
   assert.throws(()=>checkedResults([first,{...second,answer:'24',output:first.output}],rates));
   assert.doesNotThrow(()=>checkedResults([{...first,answer:'25',passed:true,output:second.output},second],
     rates.map(([name,,,full])=>[name!,full!,full!,full!])));
+});
+
+test('mixed text drill verifies the required approval capability on the exact candidate',()=>{
+  const plain={required_capabilities:['new_session'],capabilities:['new_session'],approval_enabled:false};
+  const tool={required_capabilities:['new_session','tool_approval'],capabilities:['new_session','tool_approval'],approval_enabled:true};
+  const summary='可执行 2 · 不兼容 0 · 要求审批 ';
+  const row='可执行',approval='可执行 · 部署要求审批能力';
+  assert.equal(mixedApprovals([plain,plain],[row,row],summary+0),0);
+  assert.equal(mixedApprovals([tool,plain],[approval,row],summary+1),1);
+  assert.equal(mixedApprovals([tool,tool],[approval,approval],summary+2),2);
+  assert.throws(()=>mixedApprovals([tool,plain],[row,approval],summary+1));
+  assert.throws(()=>mixedApprovals([tool,plain],[approval,row],summary+0));
+  assert.throws(()=>mixedApprovals([tool,plain],['可执行 · 任务要求审批能力',row],summary+1));
+  assert.throws(()=>mixedApprovals([{...tool,approval_enabled:false},plain],[approval,row],summary+1));
+  assert.throws(()=>mixedApprovals([{...tool,capabilities:[]},plain],[approval,row],summary+1));
 });
 
 test('mixed desktop drill pins distinct native and plugin deployments and binds restart to the saved manifest',()=>{
