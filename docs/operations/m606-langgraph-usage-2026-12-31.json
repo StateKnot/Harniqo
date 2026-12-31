@@ -1,0 +1,41 @@
+{
+  "dateUTC": "2026-12-31",
+  "tasks": {
+    "M6-06": "IMPLEMENTED"
+  },
+  "qualificationPassed": false,
+  "source": "2f54787e89bbb8d05285dc0454e60a9a15dcd266",
+  "scope": "Single LangGraph SDK turn on the designated Linux site. A dedicated sandbox wrapper invokes the versioned SDK bridge with the pinned Python dependency set. A process provider and the SQLite connector read the original result again after reopening.",
+  "sdk": {
+    "langgraph": "1.3.6",
+    "langchain-openai": "1.8.11",
+    "langchain-core": "1.9.8",
+    "pythonImage": "sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258"
+  },
+  "check": {
+    "modelRoute": "qwen3.8-flash",
+    "turn": "Return the sum of 17 and 8 as digits.",
+    "reply": "25",
+    "gatewayCalls": 1,
+    "providerPosts": 1,
+    "sameRunAfterReopen": true,
+    "matchedGatewayAndSdkAndConnector": true,
+    "tokens": {
+      "input": 111,
+      "output": 40,
+      "total": 151
+    },
+    "price": null
+  },
+  "privateResultSha256": "93ffdb474d106e0d65c506728952b7a4e3a72bfb78112d371ae01ecfd275af98",
+  "regression": {
+    "before": "Two failing cases lost counts on the initial and recovered receipt.",
+    "after": "Both now preserve complete valid counters. Missing, inconsistent, partial or malformed data does not turn into measured usage.",
+    "pluginSuitePassed": 26,
+    "controlPlaneTypes": true
+  },
+  "limits": [
+    "The installed macOS export captured before this fix still has unknown LangGraph usage. No backfill or re-pricing.",
+    "This single new live gateway check ends at the adapter. It does not cover a post-change live desktop report, a monetary settlement or every other plugin."
+  ]
+}

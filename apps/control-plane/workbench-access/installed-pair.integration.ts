@@ -151,9 +151,23 @@ export async function verifyInstalledPair(owner:Kysely<unknown>,env:DedicatedEnv
       WHERE v.experiment_id=${plan.id} ORDER BY v.ordinal`.execute(owner);
     assert.equal(rows.length,2);
     assert.equal(mixed.rows.length,2);
+    // The LangGraph connector was restarted between submission and reply.
+    // Its original SDK counts must reach the installed client's ledger once.
+    const audit=await json(join(folder,'harniqo-audit-'+plan.id+'.json'));
+    assert.equal(audit.manifest_sha256,plan.sha);
+    assert.equal(audit.report.ledger.length,1);
+    const ledger=audit.report.ledger[0];
+    assert.equal(ledger.items.length,2);
     for(const [index,row] of rows.entries()) {
       assert.equal(row.harness,index===0?'openclaw':'plugin-langgraph');
       assert.equal(row.output_text,index===0?'24':'25');
+      const entry=ledger.items[index];
+      assert.equal(entry.run_id,row.run_id);
+      assert.equal(entry.attempts.length,1);
+      assert.equal(entry.attempts[0].attempt_id,row.agent_attempt_id);
+      if(row.harness==='plugin-langgraph') {
+        assert.partialDeepStrictEqual(entry.attempts[0],{input_tokens:8,output_tokens:5,total_tokens:13});
+      }
       // Comparison, trial detail, archive viewer and export each read the
       // same grade. The fresh offline process cannot access the platform.
       assert.equal(archiveReads.get(row.id),4);
