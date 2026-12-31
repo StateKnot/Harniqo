@@ -160,9 +160,9 @@ function Snapshot({report:rerun,close}:{report:LocalReport;close:()=>void}) {
         <button type="button" disabled={offset+20>=filtered.length} onClick={()=>move(offset+20)}>下一页</button>
       </>}
     </div>
-    <table aria-label="本地试验明细">
+    <div className="local-trials"><table aria-label="本地试验明细">
       <thead><tr><th>试验</th><th>候选</th><th>任务 / 重复</th><th>首次 / 最终</th><th>独立评分</th><th>交付</th>
-        {source&&<th>判定变化（来源 → 重跑）</th>}
+        {source&&<th>判定变化<br/><small>来源 → 重跑</small></th>}
         {traceCount>0&&<th>轨迹</th>}{accounting&&<th>账单</th>}</tr></thead>
       <tbody key={report.manifest}>{filtered.slice(offset,offset+20).map(row=><Fragment key={row.ordinal}><tr>
         <td>{row.ordinal}</td><td>{name(row.candidate)}</td><td>{row.task} / {row.repetition}</td>
@@ -204,7 +204,7 @@ function Snapshot({report:rerun,close}:{report:LocalReport;close:()=>void}) {
         </table>
       </td></tr>}
       </Fragment>)}</tbody>
-    </table>
+    </table></div>
     <p>清单 SHA-256 · <code>{report.manifest}</code></p>
   </dialog>;
 }

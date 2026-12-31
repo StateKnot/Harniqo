@@ -324,6 +324,10 @@ button { margin-left: 14px; border: 1px solid #87969f; border-radius: 5px; paddi
 .local-trace strong {color:#1f5149;}
 .local-report .actions {margin:12px 0;}
 .local-report .rerun-pair {padding:1px 14px;background:#f5f8f7;border-left:3px solid #2f665b;}
+.local-trials {overflow-x:auto;}
+.local-trials > table > thead th {white-space:nowrap;}
+.local-trials > table > tbody > tr > td:not([colspan]) {word-break:keep-all;overflow-wrap:normal;text-wrap:balance;}
+.local-trials td details summary {word-break:keep-all;overflow-wrap:normal;text-wrap:balance;}
 .local-report summary,.candidate-conditions summary {cursor:pointer;color:#1f5149;}
 .candidate-conditions {background:#eef3f2;border-radius:8px;padding:10px 14px;margin:12px 0;}
 .candidate-conditions details {margin:0;overflow-x:auto;}

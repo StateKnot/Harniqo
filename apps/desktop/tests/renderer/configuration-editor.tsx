@@ -640,6 +640,12 @@ async function localLedger() {
   click('打开本地实验报告');
   await until('only outcomes affect the difference count',()=>textIncludes('1 / 180 项试验的判定有变化')&&
     textIncludes('当前查看重跑报告')&&!textIncludes('21 条事件'));
+  const dialog=root.querySelector<HTMLDialogElement>('dialog.local-report')!;
+  const heading=dialog.querySelector('table[aria-label="本地试验明细"] thead th')!;
+  const range=document.createRange();
+  range.selectNodeContents(heading);
+  if(range.getClientRects().length!==1||dialog.scrollWidth>dialog.clientWidth+1)
+    throw Error('paired trial headings wrap or push report controls outside the dialog');
   root.querySelector<HTMLInputElement>('dialog .actions input[type=checkbox]')!.click();
   await until('last changed trial keeps its ordinal',()=>textIncludes('共 1 项')&&
     textIncludes('附加评审 · 无 → 未通过')&&!!root.querySelector('[aria-label="试验 180 的费用明细"]'));
